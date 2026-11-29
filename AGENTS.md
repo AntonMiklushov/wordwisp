@@ -1,0 +1,28 @@
+# Wordwisp project rules
+
+Wordwisp is a free, open-source (GPL-3.0), offline Android word game.
+Read `docs/CONCEPT.md` before changing behavior.
+
+## Code
+
+- Minimal and compact. Prefer the fewest mechanisms that meet the
+  requirement. One code path shared by all game modes beats parallel
+  pipelines. Delete what is unused.
+- Code, comments, docs, and commit messages are in English.
+- `:engine` is pure Kotlin/JVM with no Android imports. Game logic lives
+  there and is covered by JVM tests.
+- Determinism: a level is fully determined by (generator version,
+  dictionary version, mode, seed). Use the in-repo PRNG, never
+  `java.util.Random`, hash-map iteration order, or wall-clock budgets.
+- FOSS dependencies only. No network code; the app has no `INTERNET`
+  permission.
+- All visual and audio assets are generated in code. No bitmaps, no audio
+  files. The only bundled asset besides data is the Lexend font.
+
+## Build
+
+- The checkout lives on a `noexec` CIFS mount: run the wrapper as
+  `sh ./gradlew ...`.
+- Toolchain: `JAVA_HOME=/home/admin/toolchain/jdk-17`,
+  `ANDROID_HOME=/home/admin/toolchain/android-sdk`.
+- Check: `sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run`.
