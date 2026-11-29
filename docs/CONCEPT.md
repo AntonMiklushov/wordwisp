@@ -499,6 +499,15 @@ Testing:
 6. **M5 Release.** Signing, fastlane metadata, reproducible-build check,
    and F-Droid submission.
 
+## Out of scope for now
+
+Decided 2026-11-29: no online features, no accounts, no leaderboard, and
+no telemetry. The app has no `INTERNET` permission. Crash reports, if
+added, go through a user-initiated share of the error text. If online
+play returns later, the preferred shape is opt-in, nickname plus device
+key without email, a shared-seed Daily Bloom board, and a FOSS server
+that re-simulates submitted runs with `:engine`.
+
 ## Open questions
 
 - Which bundled typeface.
@@ -507,5 +516,7 @@ Testing:
   only from the difficulty axes.
 - F-Droid's inclusion policy expects about three months of active
   development before submission.
+- Daily Bloom: one shared-seed Bloom run per day, compared through share
+  text only.
 - Word definitions on tap. This needs an offline dictionary with a free
   licence, such as WordNet, and adds size. Planned for later, not v1.
