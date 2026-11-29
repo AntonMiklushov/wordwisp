@@ -66,6 +66,30 @@ Controls besides tracing:
   is a harder "peak", and the next level drops back.
 - Endless play never affects the daily streak.
 
+### Bloom (timed)
+
+Working name. A survival mode where the grid grows.
+
+- Starts with a 4-letter wheel and a small grid.
+- When the grid is filled, one letter joins the wheel. The new wheel is a
+  word one letter longer whose letters contain the previous ones. New
+  words attach to the already filled grid and cross its letters.
+- At 8 letters the wheel stops growing: each stage swaps one letter (one
+  leaves, one arrives), and the oldest part of the grid dissolves, so the
+  grid always fits the screen. The mode never runs out.
+- An HP bar drains continuously, and faster with each stage. A grid word
+  restores HP in proportion to its length; a bonus word restores less. A
+  miss costs nothing. A hint costs HP. Shuffle is free.
+- Words get longer and rarer with each stage.
+- The game pauses whenever the app leaves the foreground.
+- Score: stage reached, words found, and time. The best result is stored
+  on the device only. Bloom never affects streaks.
+- Motion: new cells grow in on springs as a wave along each word, and the
+  camera eases out to fit the larger grid. The new letter flies into the
+  wheel while the others slide apart along the circle. Dissolving cells
+  fade and shrink. The HP bar flows smoothly; when it is low it pulses
+  with a soft heartbeat haptic.
+
 ### Custom grid
 
 - The player draws a shape on an editor grid by tapping or dragging over
@@ -361,7 +385,7 @@ Candidate metrics, to be tuned against levels the owner rates:
 ## Screens
 
 - **Home:** daily card (number, weekday, streak), Endless with tier
-  picker, Custom grid, Stats, Settings.
+  picker, Bloom, Custom grid, Stats, Settings.
 - **Grid editor:** draw a shape, see rule violations live, generate,
   share or enter a shape code.
 - **Game:** grid, current word, wheel, Shuffle, Hint, bonus counter.
