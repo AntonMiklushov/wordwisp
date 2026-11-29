@@ -230,8 +230,10 @@ Pure Kotlin. No Android imports.
    nouns, or abbreviations are excluded.
 4. **Lay out the crossword.** Place the longest word first. For each next
    word, try every legal crossing with placed letters. A crossing is legal
-   when every touched cell is empty or holds the same letter, no two words
-   touch side by side, and word ends are not extended. Score layouts by
+   when every touched cell is empty or holds the same letter and word ends
+   are not extended. In open tiers (Easy, Medium) no two words touch side
+   by side. In dense tiers (Hard, Expert) parallel words may touch, but
+   only when every new run of two or more letters is itself a grid word. Score layouts by
    crossings and by bounding-box fit to a portrait screen. Try several
    orders and keep the best. Drop a word that cannot be placed and try a
    replacement.
