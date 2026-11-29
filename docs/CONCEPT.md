@@ -1,0 +1,407 @@
+# Concept
+
+Working title: **Word Tracer**, tagline **"the clean one"**. Name and
+`applicationId` are not final.
+
+A free, open-source (GPL-3.0), offline word game for Android. The player
+traces letters on a wheel to form words that fill a small crossword. Levels
+are generated, not hand-made, so play never runs out. A shared daily puzzle
+with a streak gives a reason to come back each day.
+
+"Clean" has three meanings, and every decision below serves at least one:
+
+1. **Clean look.** No textures, no bitmaps, no photos. Every pixel comes
+   from code: shapes, strokes, a generated palette, synthesized sound.
+2. **Clean deal.** No ads, no tracking, no accounts, no coins, no
+   purchases. The app requests no Android permissions, not even `INTERNET`.
+3. **Clean solve.** Solving the daily without hints is the top achievement
+   and has its own streak.
+
+This is a game in an established genre (letter wheel plus crossword). It
+copies no specific game's name, art, themes, level layouts, or progression.
+In particular it has no landmark, travel, or scenery themes.
+
+## Core loop
+
+1. The screen shows a crossword grid (top) and a letter wheel (bottom).
+2. The player drags across wheel letters. A line follows the finger and the
+   current word shows above the wheel.
+3. On release:
+   - **Grid word:** its cells fill in. Crossing cells fill for both words.
+   - **Bonus word:** a valid English word that is not in the grid. It counts
+     toward the bonus total and the bonus list.
+   - **Already found:** the matching cells pulse.
+   - **Not a word:** the line shakes and fades.
+4. The level ends when every grid word is found.
+
+Controls besides tracing:
+
+- **Shuffle** rearranges the wheel letters.
+- **Hint** reveals one letter of an unfound word. Hints are free and
+  unlimited. Using one only removes the "clean" mark from that solve. There
+  is no currency.
+- **Tap mode** lets the player tap letters one by one instead of dragging,
+  for accessibility.
+
+## Modes
+
+### Daily
+
+- One puzzle per calendar day, the same for every player.
+- The day uses the device's local date. Puzzle `#1` is the launch date.
+- Difficulty rises through the week, from Monday (easiest) to Sunday
+  (hardest).
+- The archive lists past dailies. Archive play does not change streaks.
+
+### Endless
+
+- The player picks a tier: Easy, Medium, Hard, or Expert.
+- Each tier is an unbounded numbered ladder: level 1, 2, 3, and so on.
+- Within a tier, difficulty ramps slowly with a sawtooth. Every fifth level
+  is a harder "peak", and the next level drops back.
+- Endless play never affects the daily streak.
+
+## Streaks and stats
+
+Daily stats, all computed from a stored list of daily results:
+
+- Played, completed, current streak, max streak.
+- Current and max **clean** streak (no hints used).
+- Solve-time distribution.
+
+Streak rules:
+
+- A day counts once its daily is completed on that local date.
+- Missing a day resets the current streak to zero. There are no streak
+  freezes.
+- The app does not police clock changes. It is offline and has no
+  leaderboard, so cheating only affects the cheater.
+
+Share text contains no spoilers and is sent through the Android share sheet,
+so the app still needs no network permission. Example:
+
+```
+Word Tracer #42 · Thu
+🟩🟩🟩🟨🟩🟩🟩  7/7
++3 bonus · 1 hint · streak 12
+```
+
+One square per grid word: green when found unaided, yellow when a hint
+touched it.
+
+## Difficulty model
+
+Difficulty has several independent axes. A tier is a preset over all of
+them, and the endless ramp moves within the tier's ranges.
+
+| Axis | Easier | Harder |
+| --- | --- | --- |
+| Wheel letters | 4–5 | 7–8 |
+| Grid words | 3–5 | 10–14 |
+| Minimum word length | 3 | 4 |
+| Word rarity (frequency-rank cap for grid words) | top ~5k | top ~40k |
+| Crossings per word | many (more help) | few |
+| Letters revealed at start | some | none |
+| Plural pairs (`CAT` and `CATS`) | allowed | limited |
+
+The generator also computes a numeric difficulty score for each level from
+these features. The `tools` CLI reports score distributions, so the tiers can
+be tuned with data instead of guesswork. Playtesting calibrates the score
+later.
+
+## Level generator
+
+Pure Kotlin. No Android imports.
+
+1. **Pick a root word** of the wheel length from the common list, within
+   the rarity cap. Its letters, as a multiset, become the wheel.
+2. **List candidate words.** These are all dictionary words that the
+   multiset can spell and that meet the minimum length. A letter-count
+   subset check over the whole word list is fast enough to run on a phone.
+3. **Choose grid words** from the candidates within the tier's rarity cap.
+   The root word is always included. Words that are offensive, proper
+   nouns, or abbreviations are excluded.
+4. **Lay out the crossword.** Place the longest word first. For each next
+   word, try every legal crossing with placed letters. A crossing is legal
+   when every touched cell is empty or holds the same letter, no two words
+   touch side by side, and word ends are not extended. Score layouts by
+   crossings and by bounding-box fit to a portrait screen. Try several
+   orders and keep the best. Drop a word that cannot be placed and try a
+   replacement.
+5. **Everything else is bonus.** Candidate words that are valid but not in
+   the grid are accepted as bonus words.
+
+Invariants that tests must enforce:
+
+- The same seed and generator version give the same level.
+- Every grid word and every bonus word is in the dictionary.
+- The wheel can spell every grid word.
+- The grid is connected, and every run of two or more adjacent letters in
+  the grid is one of the grid words.
+- The layout fits the maximum grid size.
+- Generation finishes within a fixed time bound on JVM.
+
+Randomness comes from an in-repo PRNG (SplitMix64) seeded explicitly. Code
+never depends on hash-map iteration order or on `java.util.Random`.
+
+### Stability contract
+
+- **Daily puzzles are pre-generated** at build time by the `tools` CLI and
+  shipped as a data file, about ten years of puzzles in a few hundred
+  kilobytes. A later generator or dictionary change therefore cannot change
+  a past or future daily. A test checks the file against the generator
+  version that produced it.
+- **Endless levels are generated on the device.** They may change between
+  app versions. A saved, in-progress level stores its full content, so an
+  update never changes it under the player.
+
+## Words
+
+Provisional sources, from research on 2026-11-29. M1 makes the final
+choice after building and inspecting the actual pools.
+
+- **Commonness tiers for grid words:** SCOWL size levels (10 to 70), under
+  Kevin Atkinson's MIT-like licence. The levels include inflected forms
+  (`NOTES`, `STONES`) and map naturally to difficulty tiers. Lemma-only
+  lists such as NGSL are too small and lack inflections.
+- **Rank within a tier:** Google Books Ngram English unigram exports
+  (CC BY 3.0), aggregated at build time. Only derived ranks ship.
+- **Bonus words:** ENABLE (public domain), possibly intersected with or
+  extended by 12dicts `3of6game` (public domain).
+- **Filter:** LDNOOBW English (CC BY 4.0), plus a reviewed in-repo list.
+  Matching words are never grid words and are not shown as bonus words.
+
+Rejected: anything with a non-commercial or research-only clause, which
+covers Google Books Syntactic Ngrams, Norvig `count_1w`, SUBTLEX-US
+standalone, and wordfreq until its data provenance is resolved.
+
+All source lists live in `data/` with their licence texts. The `tools` CLI
+builds one compact asset from them: word, frequency rank, and flags. The
+engine is language-agnostic, so another language means another dictionary
+asset.
+
+## Visual design
+
+- **Shapes only.** Circles, rounded squares, and strokes with round caps.
+  Flat color with no gradients, textures, or images. Shadows are avoided.
+- **Generated pastel palette.** One neutral background and ink, plus one
+  soft accent hue per tier and per weekday (mint, periwinkle, mauve,
+  peach). Colors come from an OKLCH generator with high lightness and low
+  chroma, never neon. Filled surfaces are pastel with dark ink on top. A
+  slightly deeper tone of the same hue is used for strokes and small
+  marks. Contrast stays AA in both themes. Light and dark themes are both
+  supported.
+- **Typography.** Lexend, bundled (SIL Open Font License), for letters
+  and UI, so the game looks the same on every device.
+- **Wheel.** A soft disc with letters on it. Selected letters get a
+  pastel disc. The trace is not a straight line: selected discs merge
+  into each other like a liquid. A neck of the same color stretches from
+  the last selected disc toward the finger, thins as it stretches, and
+  snaps with a small elastic wobble when the finger reaches the next
+  letter or backs off. It is drawn as an analytic metaball path, so it
+  stays sharp at any size and needs no blur shader.
+- **Grid.** Hairline rounded cells. A found word fills cell by cell.
+- **Motion.** Short (150–250 ms) and ease-out. Respects the system
+  "remove animations" setting.
+- **Sound.** Synthesized at runtime: short, deep, soft clicks in the
+  spirit of a well-tuned system UI (the owner's reference is GrapheneOS).
+  Details in Game feel.
+- **Haptics.** Light. Details in Game feel.
+- **Icon.** A vector adaptive icon: a few dots on a circle joined by one
+  stroke. Includes a monochrome layer for themed icons.
+
+## Game feel
+
+Feel is a first-class requirement, not end-of-project polish. Every player
+action gets an immediate, proportionate response in at least two channels:
+motion, haptics, and sound. Nothing waits on a loading screen.
+
+### Input
+
+- **Generous hit areas.** A letter selects when the finger enters a circle
+  larger than the drawn letter. Hit areas never overlap.
+- **Backtracking.** Dragging back onto the previous letter deselects the
+  last letter, so a slip is fixed without lifting the finger.
+- **Cancel.** Releasing outside the wheel with one letter or none selected
+  cancels without penalty.
+- **Smooth trace.** The trace line follows the finger every frame, with
+  light smoothing and no visible lag. It snaps to letter centers once they
+  are selected.
+- **High refresh rate.** Animations run at the display rate (90 or 120 Hz
+  where available). Frame drops on a mid-range phone count as bugs.
+
+### Haptics
+
+Uses `VibrationEffect` composition primitives where the device supports
+them, and falls back to `HapticFeedbackConstants` otherwise. Respects the
+system touch-feedback setting and has its own off switch.
+
+| Event | Haptic |
+| --- | --- |
+| Letter selected | Light tick |
+| Letter deselected (backtrack) | Softer low tick |
+| Grid word found | Click, then a short rise |
+| Bonus word found | Double light tick |
+| Already found | One soft tick |
+| Not a word | Low thud, gentle rather than punishing |
+| Shuffle | Quick tick per letter as it moves |
+| Hint | One click when the letter lands |
+| Level complete | Rising sequence timed to the celebration |
+| Streak extended | One strong click on the streak counter |
+
+### Sound
+
+- Synthesized at runtime on a low-latency path, with no audio files.
+- The voice is a deep, soft click: a short low sine body with a fast pitch
+  drop, plus a tiny band-passed noise transient, under a gentle low-pass.
+  The reference is the system click feel of GrapheneOS. Nothing is
+  melodic or bright.
+- Each next traced letter clicks a few percent higher, so a word still
+  feels like it rises. Backtracking clicks slightly lower and softer.
+- A found word is a deeper double click with a faint warm tail. The
+  completed level is a short cascade of clicks and one low warm chord.
+- A miss is a muted low thump, never a buzzer.
+- Sound uses the media stream and has its own switch.
+- Every sound is paired with a light haptic, and the two are timed
+  together.
+
+### Motion
+
+- Spring-based animation for anything that moves, short ease-out for
+  fades.
+- **Found word:** the letters fly from the wheel into their grid cells,
+  and the cells fill in a quick wave along the word.
+- **Bonus word:** the word shrinks into the bonus counter, which bumps.
+- **Already found:** the existing cells pulse once.
+- **Not a word:** the current word shakes slightly and fades.
+- **Shuffle:** letters slide along the circle to their new places.
+- **Hint:** the revealed letter drops into its cell.
+- **Level complete:** generated geometric particles (dots and short
+  strokes in the palette), one arpeggio, then the result card slides up.
+- The system "remove animations" setting replaces motion with simple
+  fades. Haptics and sound remain.
+
+### Flow
+
+- Cold start to playable in under one second on a mid-range phone.
+- The app resumes exactly where the player left off, mid-level included.
+- Endless advances to the next level after a short pause, with no
+  confirmation dialogs.
+- The first level teaches by doing: a ghost finger traces the first word.
+  There are no text tutorials.
+- No dialogs during play. Settings changes apply immediately.
+
+### Tuning
+
+- A hidden developer screen ("feel lab") exposes hit radius, smoothing,
+  spring stiffness, haptic strengths, and sound parameters as live sliders,
+  so tuning happens on a real device rather than in code.
+- A device checklist covers every event in the haptics table. The owner
+  runs it on a physical phone before each release, because the build host
+  has no usable emulator and JVM tests cannot judge feel.
+
+## Adaptive layout
+
+The game must look right on every window size and aspect ratio, from a
+small phone to a tablet, in split screen, and on foldables.
+
+- One layout rule set driven by the current window size, not by device
+  type: stacked (grid above wheel) for tall windows, side by side (grid
+  left, wheel right) for wide ones.
+- The wheel and the grid cells size themselves to the space left, within
+  comfortable limits for thumbs and for reading.
+- Foldables: unfolding or folding never restarts the level, loses input,
+  or replays animations. The layout animates to the new size. In tabletop
+  posture (half folded, hinge horizontal), the grid sits above the hinge
+  and the wheel below it. Nothing interactive sits on a hinge.
+- Rotation and multi-window resizing behave the same way.
+- JVM screenshot tests cover a fixed matrix of window sizes: small phone,
+  phone, phone landscape, fold cover, fold open, tabletop, split screen,
+  and tablet.
+
+## Level quality
+
+Generated levels must be fun to look at and to solve, not just valid. A
+sparse staircase of short words from one anagram family is a failure.
+The generator measures each candidate level and keeps the best one.
+Candidate metrics, to be tuned against levels the owner rates:
+
+- Crossings per word, and the share of words with two or more crossings.
+- Bounding-box fill and aspect ratio fit to the screen.
+- No dangling tails: few long words that touch the grid at one cell only.
+- Word-length mix: limited share of three-letter words.
+- Variety: caps on near-duplicates such as plural pairs and words that
+  share a long prefix.
+- Letter choice: the wheel spells many good words, not one anagram set.
+
+## Screens
+
+- **Home:** daily card (number, weekday, streak), Endless with tier
+  picker, Stats, Settings.
+- **Game:** grid, current word, wheel, Shuffle, Hint, bonus counter.
+- **Result:** words, bonus count, time, Share (daily), Next (endless).
+- **Stats:** the daily stats above.
+- **Archive:** past dailies.
+- **Settings:** theme, sound, haptics, tap mode, about and licences.
+
+## Accessibility
+
+- Tap mode as an alternative to dragging.
+- TalkBack labels for the wheel, the grid, and the controls.
+- Touch targets of at least 48 dp. Text scales with the system setting.
+- Found and hinted states never rely on color alone.
+
+## Architecture
+
+Gradle multi-module project, Kotlin DSL, version catalog, FOSS
+dependencies only:
+
+- `:engine` is pure Kotlin/JVM and holds the PRNG, dictionary, generator,
+  layout, difficulty, game state machine, daily calendar, and streak
+  logic. It can become Kotlin Multiplatform later.
+- `:app` is the Android app: Compose UI, Canvas drawing, persistence,
+  sound synthesis, and haptics.
+- `:tools` is a JVM CLI that builds the dictionary asset, generates
+  dailies, prints levels as ASCII, and reports difficulty statistics.
+
+Testing:
+
+- `:engine` gets JVM unit and property tests, for example over thousands
+  of seeds.
+- `:app` gets JVM screenshot and UI tests (Robolectric-based), because the
+  build host has no usable emulator.
+- Before each release, the owner smoke-tests the APK on a physical device.
+
+## Distribution
+
+- F-Droid first: fastlane metadata in the repo, reproducible builds, no
+  proprietary dependencies, no anti-features.
+- Google Play optional, from the same source and build.
+
+## Milestones
+
+1. **M0 Toolchain.** Install the JDK and Android SDK, scaffold the
+   modules, and build an empty APK.
+2. **M1 Engine.** Dictionary pipeline, generator, layout, and difficulty,
+   with property tests and ASCII output from `tools`.
+3. **M2 Playable.** Game screen with wheel, grid, tracing, bonus words,
+   shuffle, hint, and save/resume. Endless mode. Core game feel ships
+   here: input forgiveness, haptics, sound, the main animations, and the
+   feel lab.
+4. **M3 Daily.** Pre-generated dailies, streaks, stats, share, and archive.
+5. **M4 Polish.** Feel tuning on devices, celebration effects, palette
+   refinement, icon, accessibility, and dark theme.
+6. **M5 Release.** Signing, fastlane metadata, reproducible-build check,
+   and F-Droid submission.
+
+## Open questions
+
+- Final name and `applicationId`.
+- Which bundled typeface.
+- Endless level variety beyond difficulty, such as one long target word or
+  hidden word lengths. Decided for v1: one mechanic, with variety coming
+  only from the difficulty axes.
+- F-Droid's inclusion policy expects about three months of active
+  development before submission.
+- Word definitions on tap. This needs an offline dictionary with a free
+  licence, such as WordNet, and adds size. Planned for later, not v1.

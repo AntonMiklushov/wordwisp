@@ -1,0 +1,996 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Word Tracer Mockup</title>
+<!--
+  Interactive design mockup of the game screen. Not production code.
+  Everything on screen is drawn from shapes, strokes and a generated
+  OKLCH palette. Sound is synthesized with Web Audio; haptics use
+  navigator.vibrate (Android Chrome only).
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --hue: 250;
+    --font: "Lexend";
+    --bg: oklch(0.985 0.004 var(--hue));
+    --surface: oklch(0.955 0.007 var(--hue));
+    --hairline: oklch(0.86 0.01 var(--hue));
+    --ink: oklch(0.24 0.014 var(--hue));
+    --muted: oklch(0.54 0.012 var(--hue));
+    --accent: oklch(0.86 0.065 var(--hue));
+    --accent-strong: oklch(0.62 0.085 var(--hue));
+    --on-accent: oklch(0.27 0.03 var(--hue));
+    --page: oklch(0.93 0.006 var(--hue));
+    --frame: oklch(0.2 0.01 var(--hue));
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: oklch(0.17 0.009 var(--hue));
+      --surface: oklch(0.215 0.011 var(--hue));
+      --hairline: oklch(0.33 0.013 var(--hue));
+      --ink: oklch(0.94 0.006 var(--hue));
+      --muted: oklch(0.68 0.01 var(--hue));
+      --accent: oklch(0.8 0.065 var(--hue));
+      --accent-strong: oklch(0.76 0.075 var(--hue));
+      --on-accent: oklch(0.2 0.02 var(--hue));
+      --page: oklch(0.12 0.006 var(--hue));
+      --frame: oklch(0.3 0.01 var(--hue));
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: oklch(0.17 0.009 var(--hue));
+    --surface: oklch(0.215 0.011 var(--hue));
+    --hairline: oklch(0.33 0.013 var(--hue));
+    --ink: oklch(0.94 0.006 var(--hue));
+    --muted: oklch(0.68 0.01 var(--hue));
+    --accent: oklch(0.8 0.065 var(--hue));
+    --accent-strong: oklch(0.76 0.075 var(--hue));
+    --on-accent: oklch(0.2 0.02 var(--hue));
+    --page: oklch(0.12 0.006 var(--hue));
+    --frame: oklch(0.3 0.01 var(--hue));
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font), system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 32px 16px;
+  }
+
+  /* Device frame. Inner size comes from the selected preset. */
+  .phone {
+    border-radius: 44px;
+    padding: 10px;
+    background: var(--frame);
+    flex: none;
+    max-width: 100%;
+  }
+  .screen {
+    position: relative;
+    width: 390px;
+    height: 844px;
+    max-width: 100%;
+    border-radius: 34px;
+    overflow: hidden;
+    background: var(--bg);
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "top" "grid" "play";
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  /* Side by side: grid left, wheel right. */
+  .screen.wide {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "top top" "grid play";
+  }
+  /* Tabletop posture: grid above the hinge, wheel below it. */
+  .screen.tabletop { grid-template-rows: auto minmax(0, 1fr) 50%; }
+  .hinge {
+    display: none;
+    position: absolute; left: 0; right: 0; top: 50%; height: 0;
+    border-top: 1.5px dashed var(--hairline);
+    pointer-events: none; z-index: 4;
+  }
+  .screen.tabletop .hinge { display: block; }
+
+  @media (max-width: 460px) {
+    body { padding: 0; gap: 0; }
+    .phone { padding: 0; border-radius: 0; background: none; }
+    .screen { width: 100vw !important; height: 100svh !important; border-radius: 0; }
+    .panel { margin: 16px; }
+  }
+
+  /* Top bar */
+  .top {
+    grid-area: top;
+    height: 64px;
+    margin-top: 20px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .screen.short .top { margin-top: 4px; height: 52px; }
+  .icon-btn {
+    width: 44px; height: 44px;
+    border: none; border-radius: 50%;
+    background: transparent; color: var(--ink);
+    display: grid; place-items: center;
+    cursor: pointer;
+    transition: background 150ms ease-out, transform 150ms ease-out;
+  }
+  .icon-btn:active { transform: scale(0.92); background: var(--surface); }
+  .title { flex: 1; line-height: 1.2; min-width: 0; }
+  .title b { display: block; font-weight: 600; font-size: 17px; }
+  .title span { font-size: 13px; color: var(--muted); }
+  .streak {
+    display: flex; align-items: center; gap: 6px;
+    height: 32px; padding: 0 12px 0 8px;
+    border-radius: 16px;
+    background: var(--surface);
+    font-weight: 600; font-size: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+  .bump { animation: bump 420ms cubic-bezier(.3,1.6,.5,1); }
+
+  /* Grid */
+  .grid-area { grid-area: grid; display: grid; place-items: center; padding: 8px 16px; min-height: 0; min-width: 0; }
+  .grid { position: relative; }
+  .cell {
+    position: absolute;
+    border-radius: 24%;
+    border: 1.5px solid var(--hairline);
+    display: grid; place-items: center;
+    font-weight: 500;
+    color: var(--on-accent);
+    transition: background 220ms ease-out, border-color 220ms ease-out, color 220ms ease-out;
+  }
+  .cell span { transform: scale(0); transition: transform 260ms cubic-bezier(.3,1.5,.5,1); }
+  .cell.filled { background: var(--accent); border-color: var(--accent); }
+  .cell.filled span, .cell.hinted span { transform: scale(1); }
+  .cell.hinted { color: var(--accent-strong); border-color: var(--accent-strong); border-style: dashed; }
+  .cell.filled.hinted { color: var(--on-accent); border-style: solid; }
+  .cell.pulse { animation: pulse 380ms ease-out; }
+
+  /* Play column: current word and wheel */
+  .play { grid-area: play; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; padding-bottom: 16px; }
+  .word-row { height: 56px; display: grid; place-items: center; flex: none; }
+  .word {
+    height: 44px; padding: 0 18px;
+    border-radius: 22px;
+    background: var(--accent); color: var(--on-accent);
+    font-weight: 500; font-size: 24px; letter-spacing: 0.1em;
+    display: flex; align-items: center;
+    transform: scale(0.6); opacity: 0;
+    transition: transform 160ms ease-out, opacity 160ms ease-out;
+  }
+  .word.show { transform: scale(1); opacity: 1; }
+  .word.shake { animation: shake 320ms ease-out; }
+  .wheel-area { position: relative; flex: none; display: grid; place-items: center; }
+  .wheel { display: block; touch-action: none; cursor: pointer; }
+  .wheel .base { fill: var(--surface); }
+  .wheel .goo { fill: var(--accent); }
+  .wheel .disc { fill: transparent; transition: fill 120ms ease-out; }
+  .wheel .glyph { fill: var(--ink); font-weight: 500; font-size: 34px; text-anchor: middle; dominant-baseline: central; transition: fill 120ms ease-out; }
+  .wheel .glyph.on { fill: var(--on-accent); }
+  .side {
+    position: absolute; bottom: -4px;
+    width: 52px; height: 52px;
+    border-radius: 50%; border: none;
+    background: var(--surface); color: var(--ink);
+    display: grid; place-items: center;
+    cursor: pointer;
+    font: inherit;
+    transition: transform 150ms ease-out;
+  }
+  .side:active { transform: scale(0.9); }
+  .side.left { left: -14px; }
+  .side.right { right: -14px; }
+  .side small {
+    position: absolute; top: -4px; right: -4px;
+    min-width: 22px; height: 22px; padding: 0 6px;
+    border-radius: 11px;
+    background: var(--accent); color: var(--on-accent);
+    font-size: 12px; font-weight: 600; line-height: 22px; text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fly {
+    position: absolute; z-index: 5;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    background: var(--accent); color: var(--on-accent);
+    font-weight: 500;
+    pointer-events: none;
+  }
+  canvas.fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }
+
+  /* Result sheet */
+  .sheet {
+    position: absolute; left: 50%; bottom: 0; z-index: 7;
+    width: min(100%, 480px);
+    padding: 24px 24px 32px;
+    border-radius: 28px 28px 0 0;
+    background: var(--surface);
+    transform: translate(-50%, 105%);
+    transition: transform 420ms cubic-bezier(.2,.9,.2,1);
+  }
+  .sheet.open { transform: translate(-50%, 0); }
+  .sheet h2 { margin: 0 0 4px; font-size: 26px; font-weight: 600; }
+  .sheet p { margin: 0 0 16px; color: var(--muted); font-size: 15px; }
+  .stats { display: flex; gap: 8px; margin-bottom: 16px; }
+  .stat { flex: 1; background: var(--bg); border-radius: 16px; padding: 10px 12px; min-width: 0; }
+  .stat b { display: block; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: var(--muted); }
+  .squares { display: flex; gap: 6px; margin-bottom: 20px; }
+  .sq { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); }
+  .sq.h { background: transparent; border: 2px dashed var(--accent-strong); }
+  .actions { display: flex; gap: 10px; }
+  .btn {
+    flex: 1; height: 52px;
+    border-radius: 26px; border: none;
+    font: inherit; font-weight: 500; font-size: 17px;
+    cursor: pointer;
+    background: var(--bg); color: var(--ink);
+    transition: transform 150ms ease-out;
+  }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn:active { transform: scale(0.96); }
+
+  /* Review panel */
+  .panel { width: 360px; max-width: 100%; background: var(--bg); border-radius: 24px; padding: 20px; font-size: 15px; }
+  .panel h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .panel .sub { color: var(--muted); margin: 0 0 8px; font-size: 14px; }
+  .panel label.row { display: block; margin: 14px 0 6px; font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .seg button {
+    min-height: 36px; padding: 0 14px;
+    border-radius: 18px; border: 1.5px solid var(--hairline);
+    background: transparent; color: var(--ink);
+    font: inherit; font-size: 14px; cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .panel ul { margin: 16px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+
+  @keyframes pulse { 0% { transform: scale(1); } 40% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  @keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-7px); } 40% { transform: translateX(6px); }
+    60% { transform: translateX(-4px); } 80% { transform: translateX(2px); }
+  }
+  .reduced * { animation-duration: 1ms !important; }
+  .still * { transition-duration: 0ms !important; }
+</style>
+</head>
+<body>
+
+<div class="phone">
+  <div class="screen" id="screen">
+    <div class="top">
+      <button class="icon-btn" aria-label="Back">
+        <svg width="22" height="22" viewBox="0 0 22 22"><path d="M14 4 L7 11 L14 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="title"><b>Daily #42</b><span>Thursday</span></div>
+      <div class="streak" id="streak" aria-label="Streak">
+        <svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="none" stroke="var(--hairline)" stroke-width="2.4"/><path d="M9 2 A7 7 0 1 1 2.6 12" fill="none" stroke="var(--accent-strong)" stroke-width="2.4" stroke-linecap="round"/></svg>
+        <span id="streakNum">11</span>
+      </div>
+    </div>
+
+    <div class="grid-area" id="gridArea"><div class="grid" id="grid"></div></div>
+
+    <div class="play" id="play">
+      <div class="word-row"><div class="word" id="word" aria-live="polite"></div></div>
+      <div class="wheel-area" id="wheelArea">
+        <svg class="wheel" id="wheel" viewBox="0 0 300 300" role="group" aria-label="Letter wheel">
+          <circle class="base" cx="150" cy="150" r="146"/>
+          <path class="goo" id="goo" d=""/>
+          <g id="letters"></g>
+          <g aria-label="Shuffle">
+            <circle cx="150" cy="150" r="26" fill="var(--bg)"/>
+            <path d="M138 143 h6 c6 0 8 14 14 14 h5 M159 152 l4 5 l-4 5 M138 157 h6 c2 0 3 -1 4 -3 M152 146 c1 -2 3 -3 6 -3 h5 M159 138 l4 5 l-4 5"
+                  fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+        </svg>
+        <button class="side left" id="bonus" aria-label="Bonus words">
+          <svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8 v8 M8 12 h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <small id="bonusNum">0</small>
+        </button>
+        <button class="side right" id="hint" aria-label="Hint">
+          <svg width="24" height="24" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3.2 2.6"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="hinge"></div>
+    <canvas class="fx" id="fx"></canvas>
+
+    <div class="sheet" id="sheet">
+      <h2>Solved</h2>
+      <p>Daily #42 · Thursday</p>
+      <div class="stats">
+        <div class="stat"><b id="sWords">6/6</b><span>words</span></div>
+        <div class="stat"><b id="sBonus">0</b><span>bonus</span></div>
+        <div class="stat"><b id="sHints">0</b><span>hints</span></div>
+        <div class="stat"><b id="sTime">0:00</b><span>time</span></div>
+      </div>
+      <div class="squares" id="squares"></div>
+      <div class="actions">
+        <button class="btn" id="shareBtn">Share</button>
+        <button class="btn primary" id="againBtn">Play again</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <h1>Mockup controls</h1>
+  <p class="sub">Not part of the app. Use these to compare options.</p>
+
+  <label class="row">Screen</label>
+  <div class="seg" id="deviceSeg"></div>
+
+  <label class="row">Sound</label>
+  <div class="seg" id="soundSeg"></div>
+
+  <label class="row">Tier accent</label>
+  <div class="seg" id="tierSeg"></div>
+
+  <label class="row">Theme</label>
+  <div class="seg" id="themeSeg"></div>
+
+  <label class="row">Typeface</label>
+  <div class="seg" id="fontSeg"></div>
+
+  <label class="row">Other</label>
+  <div class="seg" id="fbSeg"></div>
+
+  <ul>
+    <li>Drag across the letters. Drag back one letter to undo it.</li>
+    <li>Grid words: STONE, NOTES, SENT, TONE, SET, TON. Bonus words include NOTE, ONSET, NEST.</li>
+    <li>The center button shuffles. The right button reveals one letter.</li>
+    <li>Switching screens keeps the level state, as a fold or unfold must.</li>
+    <li>Haptics work only in Chrome on Android. Sound needs one tap first.</li>
+  </ul>
+</div>
+
+<script>
+"use strict";
+
+/* ---------- Level data (layout verified offline) ---------- */
+const LETTERS = ["S", "T", "O", "N", "E"];
+const WORDS = [
+  { w: "STONE", r: 0, c: 0, d: "H" },
+  { w: "NOTES", r: 0, c: 3, d: "V" },
+  { w: "SENT",  r: 0, c: 0, d: "V" },
+  { w: "TONE",  r: 3, c: 0, d: "H" },
+  { w: "SET",   r: 4, c: 3, d: "H" },
+  { w: "TON",   r: 4, c: 5, d: "V" },
+];
+const BONUS = new Set(["NOTE", "ONSET", "TONES", "STENO", "NEST", "NETS", "TENS", "ONES", "NOSE", "EONS", "TOES",
+  "TONS", "ONE", "NET", "TEN", "TOE", "SON", "NOT", "EON", "ONS", "NOES", "SETON"]);
+
+/* ---------- State ---------- */
+const S = {
+  order: [0, 1, 2, 3, 4],
+  angles: [],
+  sel: [],
+  pointer: null,
+  dragging: false,
+  found: new Set(),
+  hinted: new Set(),
+  revealed: new Set(),
+  bonusFound: new Set(),
+  hints: 0,
+  start: null,
+  sound: "clicks",
+  haptics: true,
+  reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+};
+
+/* ---------- Geometry (wheel in viewBox units) ---------- */
+const CX = 150, CY = 150, RING = 96, DISC = 31, HIT = 44;
+function baseAngle(slot) { return -Math.PI / 2 + slot * 2 * Math.PI / LETTERS.length; }
+for (let i = 0; i < LETTERS.length; i++) S.angles[i] = baseAngle(i);
+function slotPos(slot) { const a = S.angles[slot]; return [CX + RING * Math.cos(a), CY + RING * Math.sin(a)]; }
+
+const cells = new Map();
+WORDS.forEach((x, wi) => {
+  x.cells = [];
+  for (let i = 0; i < x.w.length; i++) {
+    const r = x.r + (x.d === "V" ? i : 0), c = x.c + (x.d === "H" ? i : 0), k = r + "," + c;
+    if (!cells.has(k)) cells.set(k, { ch: x.w[i], r, c, words: [] });
+    cells.get(k).words.push(wi);
+    x.cells.push(k);
+  }
+});
+const ROWS = Math.max(...[...cells.values()].map(v => v.r)) + 1;
+const COLS = Math.max(...[...cells.values()].map(v => v.c)) + 1;
+
+const $ = id => document.getElementById(id);
+const screen = $("screen"), gridEl = $("grid"), wordEl = $("word"), gooEl = $("goo"), lettersG = $("letters"), wheel = $("wheel");
+
+/* ---------- Adaptive layout ----------
+   One rule set for every window: pick stacked or side-by-side from the
+   aspect ratio, then size the wheel and the grid cells to the space left.
+   Tabletop splits at the hinge. */
+const DEVICES = [
+  ["Phone", 390, 844], ["Small phone", 360, 640], ["Landscape", 844, 390],
+  ["Fold cover", 344, 882], ["Fold open", 712, 820], ["Tabletop", 712, 820, "tabletop"],
+  ["Split screen", 412, 460], ["Tablet", 1180, 820],
+];
+let posture = "";
+function layout() {
+  const sr = screen.getBoundingClientRect();
+  const w = sr.width, h = sr.height;
+  screen.classList.toggle("wide", posture !== "tabletop" && w > h * 0.85);
+  screen.classList.toggle("tabletop", posture === "tabletop");
+  screen.classList.toggle("short", h < 520);
+  const wide = screen.classList.contains("wide");
+  const topH = $("screen").querySelector(".top").getBoundingClientRect().height + (h < 520 ? 4 : 20);
+  let playW, playH;
+  if (wide) { playW = w / 2; playH = h - topH; }
+  else if (posture === "tabletop") { playW = w; playH = h / 2; }
+  else { playW = w; playH = null; }
+  // Wheel: as large as fits, within comfortable thumb reach.
+  let wheelSize;
+  if (playH === null) {
+    // Stacked: the wheel takes up to ~42% of the height and leaves the rest for the grid.
+    wheelSize = Math.min(playW - 64, (h - topH) * 0.42, 420);
+  } else {
+    wheelSize = Math.min(playW - 64, playH - 56 - 40, 440);
+  }
+  wheelSize = Math.max(170, Math.floor(wheelSize));
+  wheel.style.width = wheel.style.height = wheelSize + "px";
+  $("wheelArea").style.width = wheelSize + "px";
+  $("wheelArea").style.height = wheelSize + "px";
+  layoutGrid();
+}
+let cellSize = 48, gap = 6;
+function layoutGrid() {
+  const area = $("gridArea").getBoundingClientRect();
+  const w = area.width - 32, h = area.height - 16;
+  gap = Math.max(4, Math.round(Math.min(w, h) / 70));
+  cellSize = Math.floor(Math.min(84, (w - gap * (COLS - 1)) / COLS, (h - gap * (ROWS - 1)) / ROWS));
+  gridEl.style.width = (COLS * cellSize + (COLS - 1) * gap) + "px";
+  gridEl.style.height = (ROWS * cellSize + (ROWS - 1) * gap) + "px";
+  for (const v of cells.values()) {
+    Object.assign(v.el.style, {
+      left: v.c * (cellSize + gap) + "px", top: v.r * (cellSize + gap) + "px",
+      width: cellSize + "px", height: cellSize + "px", fontSize: Math.round(cellSize * 0.5) + "px",
+    });
+  }
+}
+function setDevice([, w, h, p]) {
+  posture = p || "";
+  screen.style.width = w + "px";
+  screen.style.height = h + "px";
+  screen.style.borderRadius = Math.min(w, h) > 600 ? "24px" : "34px";
+  requestAnimationFrame(layout);
+}
+new ResizeObserver(() => layout()).observe(screen);
+
+/* ---------- Grid and wheel ---------- */
+function buildGrid() {
+  gridEl.innerHTML = "";
+  for (const v of cells.values()) {
+    v.el = document.createElement("div");
+    v.el.className = "cell";
+    v.el.innerHTML = "<span>" + v.ch + "</span>";
+    gridEl.appendChild(v.el);
+  }
+}
+const discEls = [], glyphEls = [];
+function buildWheel() {
+  lettersG.innerHTML = "";
+  for (let s = 0; s < LETTERS.length; s++) {
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    const d = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    d.setAttribute("r", DISC); d.setAttribute("class", "disc");
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    t.setAttribute("class", "glyph");
+    g.append(d, t); lettersG.appendChild(g);
+    discEls[s] = d; glyphEls[s] = t;
+  }
+  drawWheel();
+}
+function drawWheel() {
+  for (let s = 0; s < LETTERS.length; s++) {
+    const [x, y] = slotPos(s);
+    discEls[s].setAttribute("cx", x); discEls[s].setAttribute("cy", y);
+    glyphEls[s].setAttribute("x", x); glyphEls[s].setAttribute("y", y);
+    glyphEls[s].textContent = LETTERS[S.order[s]];
+    const on = S.sel.includes(s);
+    discEls[s].classList.toggle("on", on); glyphEls[s].classList.toggle("on", on);
+  }
+  renderGoo();
+}
+
+/* ---------- Goo trace ----------
+   Selected discs melt into each other. Each pair of consecutive discs is
+   joined by an analytic metaball bridge (two cubic curves tangent to both
+   circles), and a small blob follows the finger on a spring, joined to the
+   last disc by a neck that thins as it stretches. Springs give new discs a
+   pop and new bridges a short settle. No blur, so it stays sharp. */
+const G = { blob: null, bv: [0, 0], scale: [], sv: [], spread: new Map(), collapse: null, raf: 0 };
+for (let s = 0; s < LETTERS.length; s++) { G.scale[s] = 1; G.sv[s] = 0; }
+const pairKey = (a, b) => a + ">" + b;
+function circlePath([x, y], r) {
+  return `M${(x - r).toFixed(2)} ${y.toFixed(2)}a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(2 * r).toFixed(2)} 0a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(-2 * r).toFixed(2)} 0Z`;
+}
+// Metaball connector after Hiroyuki Sato's construction.
+function bridgePath(c1, r1, c2, r2, v, handle = 2.4) {
+  const d = Math.hypot(c2[0] - c1[0], c2[1] - c1[1]);
+  if (d <= Math.abs(r1 - r2) || r1 < 0.5 || r2 < 0.5) return "";
+  let u1 = 0, u2 = 0;
+  if (d < r1 + r2) {
+    u1 = Math.acos(Math.min(1, Math.max(-1, (r1 * r1 + d * d - r2 * r2) / (2 * r1 * d))));
+    u2 = Math.acos(Math.min(1, Math.max(-1, (r2 * r2 + d * d - r1 * r1) / (2 * r2 * d))));
+  }
+  const ab = Math.atan2(c2[1] - c1[1], c2[0] - c1[0]);
+  const spread = Math.acos(Math.min(1, Math.max(-1, (r1 - r2) / d)));
+  const a1 = ab + u1 + (spread - u1) * v, a2 = ab - u1 - (spread - u1) * v;
+  const a3 = ab + Math.PI - u2 - (Math.PI - u2 - spread) * v, a4 = ab - Math.PI + u2 + (Math.PI - u2 - spread) * v;
+  const at = (c, r, a) => [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
+  const p1 = at(c1, r1, a1), p2 = at(c1, r1, a2), p3 = at(c2, r2, a3), p4 = at(c2, r2, a4);
+  const k = Math.min(v * handle, Math.hypot(p1[0] - p3[0], p1[1] - p3[1]) / (r1 + r2)) * Math.min(1, d * 2 / (r1 + r2));
+  const h1 = at(p1, r1 * k, a1 - Math.PI / 2), h2 = at(p2, r1 * k, a2 + Math.PI / 2);
+  const h3 = at(p3, r2 * k, a3 + Math.PI / 2), h4 = at(p4, r2 * k, a4 - Math.PI / 2);
+  const f = q => q[0].toFixed(2) + " " + q[1].toFixed(2);
+  return `M${f(p1)}C${f(h1)} ${f(h3)} ${f(p3)}L${f(p4)}C${f(h4)} ${f(h2)} ${f(p2)}Z`;
+}
+function tailShape(last, r) {
+  const d = Math.hypot(G.blob[0] - last[0], G.blob[1] - last[1]);
+  const br = Math.max(9, 17 - d / 28);
+  if (d < r - br * 0.5) return "";
+  const v = Math.max(0.1, Math.min(0.55, 0.6 - (d - r) / 220));
+  return bridgePath(last, r, G.blob, br, v) + circlePath(G.blob, br);
+}
+function renderGoo() {
+  let d = "";
+  if (G.collapse) {
+    const { pts, t } = G.collapse, r = DISC * t;
+    pts.forEach((p, i) => { d += circlePath(p, r); if (i) d += bridgePath(pts[i - 1], r, p, r, 0.5 * t); });
+  } else if (S.sel.length) {
+    const pts = S.sel.map(slotPos);
+    S.sel.forEach((s, i) => {
+      const r = DISC * G.scale[s];
+      d += circlePath(pts[i], r);
+      if (i) {
+        const sp = G.spread.get(pairKey(S.sel[i - 1], s));
+        d += bridgePath(pts[i - 1], DISC * G.scale[S.sel[i - 1]], pts[i], r, sp ? sp.x : 0.5);
+      }
+    });
+    if (S.dragging && G.blob) d += tailShape(pts[pts.length - 1], DISC * G.scale[S.sel[S.sel.length - 1]]);
+  }
+  gooEl.setAttribute("d", d);
+}
+function kick() { if (!G.raf) G.raf = requestAnimationFrame(gooTick); }
+function gooTick() {
+  G.raf = 0;
+  let moving = false;
+  if (S.dragging && S.pointer) {
+    if (!G.blob || S.reduced) { G.blob = S.pointer.slice(); G.bv = [0, 0]; }
+    for (let k = 0; k < 2; k++) {
+      G.bv[k] = (G.bv[k] + (S.pointer[k] - G.blob[k]) * 0.3) * 0.62;
+      G.blob[k] += G.bv[k];
+      if (Math.abs(G.bv[k]) > 0.05) moving = true;
+    }
+  }
+  for (let s = 0; s < LETTERS.length; s++) {
+    if (S.reduced) { G.scale[s] = 1; G.sv[s] = 0; continue; }
+    G.sv[s] = (G.sv[s] + (1 - G.scale[s]) * 0.22) * 0.72;
+    G.scale[s] += G.sv[s];
+    if (Math.abs(G.sv[s]) > 0.0005 || Math.abs(1 - G.scale[s]) > 0.0005) moving = true;
+  }
+  for (const sp of G.spread.values()) {
+    if (S.reduced) { sp.x = 0.5; sp.v = 0; continue; }
+    sp.v = (sp.v + (0.5 - sp.x) * 0.18) * 0.74;
+    sp.x += sp.v;
+    if (Math.abs(sp.v) > 0.0005) moving = true;
+  }
+  if (G.collapse) {
+    G.collapse.t -= S.reduced ? 1 : 0.09;
+    if (G.collapse.t <= 0.05) G.collapse = null; else moving = true;
+  }
+  renderGoo();
+  if (moving || S.dragging) kick();
+}
+function gooSelect(slot, prev) {
+  if (!S.reduced) { G.scale[slot] = 0.72; G.sv[slot] = 0; }
+  if (prev !== undefined) G.spread.set(pairKey(prev, slot), { x: S.reduced ? 0.5 : 0.08, v: 0 });
+  kick();
+}
+function gooRelease() {
+  if (S.sel.length) G.collapse = { pts: S.sel.map(slotPos), t: 1 };
+  G.blob = null; G.spread.clear();
+  kick();
+}
+function currentWord() { return S.sel.map(s => LETTERS[S.order[s]]).join(""); }
+function showWord() { const w = currentWord(); wordEl.textContent = w; wordEl.classList.toggle("show", w.length > 0); }
+
+/* ---------- Audio ----------
+   "Clicks": short, deep, soft clicks. A damped low sine body with a fast
+   pitch drop, plus a tiny band-passed noise transient. Each next letter
+   is a few percent higher, so a word still feels like it is rising.
+   "Tones": the earlier pentatonic variant, kept for comparison. */
+let ac = null, noiseBuf = null, master = null;
+function audio() {
+  if (S.sound === "off") return null;
+  if (!ac) {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    master = ac.createBiquadFilter(); master.type = "lowpass"; master.frequency.value = 3200;
+    master.connect(ac.destination);
+    noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.03), ac.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+  }
+  if (ac.state === "suspended") ac.resume();
+  return ac;
+}
+function click(f0, { gain = 0.3, decay = 0.05, snap = 0.05, delay = 0, snapFreq = 1900 } = {}) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime + delay;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = "sine";
+  o.frequency.setValueAtTime(f0 * 2.2, t);
+  o.frequency.exponentialRampToValueAtTime(f0, t + 0.012);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.0015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+  o.connect(g); g.connect(master);
+  o.start(t); o.stop(t + decay + 0.02);
+  if (snap > 0) {
+    const n = a.createBufferSource(), bp = a.createBiquadFilter(), ng = a.createGain();
+    n.buffer = noiseBuf; bp.type = "bandpass"; bp.frequency.value = snapFreq; bp.Q.value = 1.1;
+    ng.gain.value = snap;
+    n.connect(bp); bp.connect(ng); ng.connect(master);
+    n.start(t); n.stop(t + 0.03);
+  }
+}
+function tone(freq, { dur = 0.22, gain = 0.12, type = "sine", delay = 0 } = {}) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime + delay;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(master);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+const ROOT = 293.66;
+const SCALE = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2, 3];
+const step = i => Math.pow(1.045, Math.min(i, 8));
+const SOUNDS = {
+  clicks: {
+    select: i => click(150 * step(i)),
+    back: i => click(130 * step(i), { gain: 0.18, snap: 0.025 }),
+    found: () => { click(105, { gain: 0.36, decay: 0.09 }); click(158, { gain: 0.26, decay: 0.08, delay: 0.07 }); tone(210, { dur: 0.35, gain: 0.025, delay: 0.07 }); },
+    bonus: () => { click(190, { gain: 0.22 }); click(240, { gain: 0.2, delay: 0.06 }); },
+    again: () => click(140, { gain: 0.16, snap: 0.02 }),
+    miss: () => click(80, { gain: 0.3, decay: 0.08, snap: 0.012, snapFreq: 600 }),
+    hint: () => click(175, { gain: 0.22, decay: 0.06 }),
+    tick: () => click(210, { gain: 0.1, decay: 0.03, snap: 0.03 }),
+    win: () => {
+      [0, 1, 2, 3, 4, 5].forEach(k => click(120 * Math.pow(1.12, k), { gain: 0.24, delay: k * 0.07 }));
+      [110, 165, 220].forEach((f, k) => tone(f, { dur: 0.9, gain: 0.035, delay: 0.45 + k * 0.02 }));
+    },
+  },
+  tones: {
+    select: i => tone(ROOT * SCALE[Math.min(i, 8)], { dur: 0.2, gain: 0.11 }),
+    back: i => tone(ROOT * SCALE[Math.min(i, 8)], { dur: 0.12, gain: 0.06 }),
+    found: () => [0, 2, 4].forEach((n, k) => tone(ROOT * SCALE[n] * 2, { dur: 0.6, gain: 0.07, delay: k * 0.025 })),
+    bonus: () => { tone(ROOT * 3, { dur: 0.18, gain: 0.06 }); tone(ROOT * 4, { dur: 0.22, gain: 0.05, delay: 0.08 }); },
+    again: () => tone(ROOT * 2, { dur: 0.16, gain: 0.05 }),
+    miss: () => tone(ROOT / 2, { dur: 0.22, gain: 0.12, type: "triangle" }),
+    hint: () => tone(ROOT * 2.5, { dur: 0.3, gain: 0.06, type: "triangle" }),
+    tick: () => tone(ROOT * 4, { dur: 0.04, gain: 0.03, type: "triangle" }),
+    win: () => [0, 1, 2, 3, 4, 5, 7].forEach((n, k) => tone(ROOT * SCALE[n] * 2, { dur: 0.5, gain: 0.06, delay: k * 0.075 })),
+  },
+};
+
+/* ---------- Haptics: light, short pulses ---------- */
+function buzz(p) { if (S.haptics && navigator.vibrate) navigator.vibrate(p); }
+const HAPTICS = {
+  select: () => buzz(5), back: () => buzz(3), found: () => buzz([8, 60, 10]), bonus: () => buzz([5, 50, 5]),
+  again: () => buzz(4), miss: () => buzz(14), hint: () => buzz(7), tick: () => buzz(3),
+  win: () => buzz([6, 64, 6, 64, 6, 64, 6, 64, 6, 64, 6, 140, 20]),
+};
+function fb(kind, i) { if (S.sound !== "off") SOUNDS[S.sound][kind](i); HAPTICS[kind](i); }
+
+/* ---------- Input ---------- */
+function toSvg(e) {
+  const r = wheel.getBoundingClientRect();
+  return [(e.clientX - r.left) * 300 / r.width, (e.clientY - r.top) * 300 / r.height];
+}
+function hitSlot([x, y]) {
+  for (let s = 0; s < LETTERS.length; s++) {
+    const [sx, sy] = slotPos(s);
+    if (Math.hypot(x - sx, y - sy) <= HIT) return s;
+  }
+  return -1;
+}
+let shuffling = false;
+wheel.addEventListener("pointerdown", e => {
+  if (shuffling) return;
+  audio();
+  const p = toSvg(e);
+  if (Math.hypot(p[0] - CX, p[1] - CY) < 28) { shuffle(); return; }
+  const s = hitSlot(p);
+  if (s < 0) return;
+  if (!S.start) S.start = performance.now();
+  wheel.setPointerCapture(e.pointerId);
+  S.dragging = true; S.sel = [s]; S.pointer = p; G.blob = null;
+  gooSelect(s);
+  fb("select", 0); showWord(); drawWheel();
+});
+wheel.addEventListener("pointermove", e => {
+  if (!S.dragging) return;
+  const p = toSvg(e); S.pointer = p;
+  const s = hitSlot(p);
+  if (s >= 0) {
+    const n = S.sel.length;
+    if (n >= 2 && s === S.sel[n - 2]) { G.spread.delete(pairKey(s, S.sel[n - 1])); S.sel.pop(); fb("back", n - 2); showWord(); kick(); }
+    else if (!S.sel.includes(s)) { const prev = S.sel[n - 1]; S.sel.push(s); gooSelect(s, prev); fb("select", S.sel.length - 1); showWord(); }
+  }
+  drawWheel();
+});
+function release() {
+  if (!S.dragging) return;
+  S.dragging = false;
+  const word = currentWord(), slots = S.sel.slice();
+  gooRelease();
+  S.sel = []; S.pointer = null;
+  drawWheel();
+  if (word.length < 3) { hideWord(); return; }
+  submit(word, slots);
+}
+wheel.addEventListener("pointerup", release);
+wheel.addEventListener("pointercancel", release);
+
+/* ---------- Word evaluation ---------- */
+function submit(word, slots) {
+  const wi = WORDS.findIndex(x => x.w === word);
+  if (wi >= 0 && !S.found.has(wi)) { foundWord(wi, slots); return; }
+  if (wi >= 0) { fb("again"); pulseWord(wi); hideWord(); return; }
+  if (BONUS.has(word) && !S.bonusFound.has(word)) { bonusWord(word); return; }
+  if (BONUS.has(word)) { fb("again"); bump($("bonus")); hideWord(); return; }
+  fb("miss");
+  wordEl.classList.remove("shake"); void wordEl.offsetWidth; wordEl.classList.add("shake");
+  setTimeout(hideWord, 340);
+}
+function hideWord() { wordEl.classList.remove("show"); }
+function bump(el) { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+function pulseWord(wi) {
+  WORDS[wi].cells.forEach((k, i) => {
+    const el = cells.get(k).el;
+    setTimeout(() => { el.classList.remove("pulse"); void el.offsetWidth; el.classList.add("pulse"); }, i * 40);
+  });
+}
+function fillCell(k) { cells.get(k).el.classList.add("filled"); }
+function foundWord(wi, slots) {
+  S.found.add(wi);
+  fb("found");
+  hideWord();
+  const x = WORDS[wi];
+  const sr = screen.getBoundingClientRect(), wr = wheel.getBoundingClientRect(), scale = wr.width / 300;
+  x.cells.forEach((k, i) => {
+    const cell = cells.get(k), cr = cell.el.getBoundingClientRect();
+    if (S.reduced || cell.el.classList.contains("filled")) { setTimeout(() => fillCell(k), i * 50); return; }
+    const [px, py] = slotPos(slots[i]);
+    const fromX = wr.left - sr.left + px * scale, fromY = wr.top - sr.top + py * scale;
+    const size = DISC * 2 * scale;
+    const fly = document.createElement("div");
+    fly.className = "fly"; fly.textContent = x.w[i];
+    Object.assign(fly.style, { width: size + "px", height: size + "px", left: fromX - size / 2 + "px", top: fromY - size / 2 + "px", fontSize: 34 * scale + "px" });
+    screen.appendChild(fly);
+    const dx = cr.left - sr.left + cr.width / 2 - fromX, dy = cr.top - sr.top + cr.height / 2 - fromY;
+    fly.animate([
+      { transform: "translate(0,0) scale(1)", borderRadius: "50%" },
+      { transform: `translate(${dx}px,${dy}px) scale(${cr.width / size})`, borderRadius: "24%" },
+    ], { duration: 380, delay: i * 45, easing: "cubic-bezier(.3,.7,.2,1)", fill: "forwards" })
+      .onfinish = () => { fillCell(k); fly.remove(); };
+  });
+  if (S.found.size === WORDS.length) setTimeout(win, 380 + x.w.length * 45 + 250);
+}
+function bonusWord(word) {
+  S.bonusFound.add(word);
+  fb("bonus");
+  const b = $("bonus"), br = b.getBoundingClientRect(), wr = wordEl.getBoundingClientRect();
+  if (S.reduced) hideWord();
+  else {
+    const dx = br.left + br.width / 2 - (wr.left + wr.width / 2), dy = br.top + br.height / 2 - (wr.top + wr.height / 2);
+    wordEl.animate([{ transform: "translate(0,0) scale(1)", opacity: 1 }, { transform: `translate(${dx}px,${dy}px) scale(0.2)`, opacity: 0 }],
+      { duration: 360, easing: "cubic-bezier(.4,0,.2,1)" }).onfinish = hideWord;
+  }
+  setTimeout(() => { $("bonusNum").textContent = S.bonusFound.size; bump(b); }, S.reduced ? 0 : 340);
+}
+
+/* ---------- Hint ---------- */
+$("hint").addEventListener("click", () => {
+  audio();
+  for (let wi = 0; wi < WORDS.length; wi++) {
+    if (S.found.has(wi)) continue;
+    const k = WORDS[wi].cells.find(k => !cells.get(k).el.classList.contains("filled") && !S.revealed.has(k));
+    if (!k) continue;
+    if (!S.start) S.start = performance.now();
+    S.hints++; S.revealed.add(k);
+    cells.get(k).words.forEach(w => S.hinted.add(w));
+    cells.get(k).el.classList.add("hinted");
+    fb("hint");
+    WORDS.forEach((x, j) => {
+      if (!S.found.has(j) && x.cells.every(c => S.revealed.has(c) || cells.get(c).el.classList.contains("filled"))) {
+        S.found.add(j); x.cells.forEach((c, i) => setTimeout(() => fillCell(c), i * 50));
+        if (S.found.size === WORDS.length) setTimeout(win, 700);
+      }
+    });
+    return;
+  }
+});
+
+/* ---------- Shuffle: letters slide along the circle ---------- */
+function shuffle() {
+  if (shuffling) return;
+  let next;
+  do { next = S.order.slice().sort(() => Math.random() - 0.5); } while (next.join() === S.order.join());
+  const from = S.order.map((_, s) => S.angles[s]);
+  const target = [];
+  next.forEach((li, s) => { target[S.order.indexOf(li)] = baseAngle(s); });
+  for (let s = 0; s < LETTERS.length; s++) {
+    let d = target[s] - from[s];
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    target[s] = from[s] + d;
+  }
+  LETTERS.forEach((_, k) => setTimeout(() => fb("tick"), k * 45));
+  const done = () => { S.order = next; for (let s = 0; s < LETTERS.length; s++) S.angles[s] = baseAngle(s); drawWheel(); shuffling = false; };
+  if (S.reduced) { done(); return; }
+  shuffling = true;
+  const t0 = performance.now(), D = 360;
+  (function frame(t) {
+    const u = Math.min(1, (t - t0) / D), e = 1 - Math.pow(1 - u, 3);
+    for (let s = 0; s < LETTERS.length; s++) S.angles[s] = from[s] + (target[s] - from[s]) * e;
+    drawWheel();
+    if (u < 1) requestAnimationFrame(frame); else done();
+  })(t0);
+}
+
+/* ---------- Win ---------- */
+function win() {
+  fb("win");
+  setTimeout(() => { $("streakNum").textContent = "12"; bump($("streak")); buzz(12); }, 700);
+  if (!S.reduced) particles();
+  const secs = Math.round((performance.now() - (S.start || performance.now())) / 1000);
+  $("sWords").textContent = WORDS.length + "/" + WORDS.length;
+  $("sBonus").textContent = S.bonusFound.size;
+  $("sHints").textContent = S.hints;
+  $("sTime").textContent = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
+  $("squares").innerHTML = WORDS.map((_, i) => `<div class="sq ${S.hinted.has(i) ? "h" : ""}"></div>`).join("");
+  setTimeout(() => $("sheet").classList.add("open"), S.reduced ? 200 : 900);
+}
+$("shareBtn").addEventListener("click", () => {
+  const sq = WORDS.map((_, i) => S.hinted.has(i) ? "🟨" : "🟩").join("");
+  const text = `Word Tracer #42 · Thu\n${sq}  ${WORDS.length}/${WORDS.length}\n+${S.bonusFound.size} bonus · ${S.hints} hint${S.hints === 1 ? "" : "s"} · streak 12`;
+  navigator.clipboard?.writeText(text);
+  $("shareBtn").textContent = "Copied";
+  buzz(5);
+  setTimeout(() => $("shareBtn").textContent = "Share", 1400);
+});
+$("againBtn").addEventListener("click", () => {
+  Object.assign(S, { sel: [], found: new Set(), hinted: new Set(), revealed: new Set(), bonusFound: new Set(), hints: 0, start: null });
+  $("bonusNum").textContent = "0"; $("streakNum").textContent = "11";
+  $("sheet").classList.remove("open");
+  for (const v of cells.values()) v.el.classList.remove("filled", "hinted", "pulse");
+  drawWheel();
+});
+
+/* ---------- Particles: generated shapes, no images ---------- */
+function particles() {
+  const cv = $("fx"), r = screen.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cs = getComputedStyle(document.documentElement);
+  const colors = [cs.getPropertyValue("--accent-strong"), cs.getPropertyValue("--ink"), cs.getPropertyValue("--muted")];
+  const gr = gridEl.getBoundingClientRect();
+  const ox = gr.left - r.left + gr.width / 2, oy = gr.top - r.top + gr.height / 2;
+  const k = Math.max(1, Math.min(r.width, r.height) / 390);
+  const P = Array.from({ length: 70 }, (_, i) => {
+    const a = Math.random() * Math.PI * 2, v = (3 + Math.random() * 6) * k;
+    return { x: ox, y: oy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 3, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3,
+      kind: i % 3, size: (3 + Math.random() * 4) * k, color: colors[i % 5 === 0 ? 1 : (i % 7 === 0 ? 2 : 0)] };
+  });
+  const t0 = performance.now(), D = 1400;
+  (function frame(t) {
+    const u = (t - t0) / D;
+    ctx.clearRect(0, 0, r.width, r.height);
+    if (u >= 1) return;
+    ctx.globalAlpha = 1 - u * u;
+    for (const p of P) {
+      p.vy += 0.18 * k; p.vx *= 0.985; p.vy *= 0.985; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.fillStyle = ctx.strokeStyle = p.color; ctx.lineCap = "round"; ctx.lineWidth = 3 * k;
+      ctx.beginPath();
+      if (p.kind === 0) { ctx.arc(0, 0, p.size, 0, Math.PI * 2); ctx.fill(); }
+      else if (p.kind === 1) { ctx.moveTo(-p.size * 1.4, 0); ctx.lineTo(p.size * 1.4, 0); ctx.stroke(); }
+      else { ctx.roundRect(-p.size, -p.size, p.size * 2, p.size * 2, p.size * 0.5); ctx.fill(); }
+      ctx.restore();
+    }
+    requestAnimationFrame(frame);
+  })(t0);
+}
+
+/* ---------- Review panel ---------- */
+function seg(id, items, pick, initial) {
+  const el = $(id);
+  items.forEach(([label, value]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.setAttribute("aria-pressed", String(value === initial));
+    b.addEventListener("click", () => {
+      [...el.children].forEach(c => c.setAttribute("aria-pressed", "false"));
+      b.setAttribute("aria-pressed", "true");
+      pick(value);
+    });
+    el.appendChild(b);
+  });
+}
+seg("deviceSeg", DEVICES.map(d => [`${d[0]} ${d[1]}×${d[2]}`, d]), setDevice, DEVICES[0]);
+seg("soundSeg", [["Clicks", "clicks"], ["Tones", "tones"], ["Off", "off"]], v => { S.sound = v; fb("select", 0); }, "clicks");
+seg("tierSeg", [["Easy", 165], ["Medium", 250], ["Hard", 315], ["Expert", 45]], h => document.documentElement.style.setProperty("--hue", h), 250);
+seg("themeSeg", [["System", ""], ["Light", "light"], ["Dark", "dark"]], v => {
+  if (v) document.documentElement.setAttribute("data-theme", v); else document.documentElement.removeAttribute("data-theme");
+}, "");
+seg("fontSeg", ["Lexend", "Outfit", "Figtree"].map(f => [f, f]), f => { document.documentElement.style.setProperty("--font", `"${f}"`); setTimeout(layout, 50); }, "Lexend");
+(function () {
+  const el = $("fbSeg");
+  [["Haptics", "haptics"], ["Reduced motion", "reduced"]].forEach(([label, key]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    const sync = () => b.setAttribute("aria-pressed", String(S[key]));
+    sync();
+    b.addEventListener("click", () => { S[key] = !S[key]; sync(); document.body.classList.toggle("reduced", S.reduced); });
+    el.appendChild(b);
+  });
+})();
+
+/* ---------- Boot ---------- */
+buildGrid();
+buildWheel();
+layout();
+document.fonts?.ready.then(layout);
+// Preview hooks for screenshots: ?device=N&theme=dark&demo=1
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (q.has("device")) $("deviceSeg").children[+q.get("device")].click();
+  if (q.get("theme")) $("themeSeg").children[q.get("theme") === "dark" ? 2 : 1].click();
+  if (q.has("demo")) {
+    S.reduced = true; document.body.classList.add("still");
+    [0, 2, 4].forEach(wi => { S.found.add(wi); WORDS[wi].cells.forEach(fillCell); });
+    S.revealed.add("3,1"); cells.get("3,1").el.classList.add("hinted");
+    S.sel = [1, 2, 3]; S.dragging = true; S.pointer = [118, 170]; G.blob = [118, 170]; showWord(); drawWheel();
+  }
+})();
+</script>
+</body>
+</html>
