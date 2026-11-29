@@ -31,6 +31,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":engine"))
     implementation(libs.activity.compose)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
