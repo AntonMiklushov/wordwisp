@@ -54,9 +54,9 @@ internal data class GameProgress(
 ) {
     val bonusCount get() = bonus.size + hidden.size
 
-    fun encode(found: Set<String> = emptySet()) = JSONObject()
+    fun encode() = JSONObject()
         .put("revealed", revealed.packCells()).put("hinted", hinted.packCells())
-        .put("bonus", JSONArray(bonus)).put("hidden", JSONArray(hidden)).put("found", JSONArray(found))
+        .put("bonus", JSONArray(bonus)).put("hidden", JSONArray(hidden))
         .toString()
 
     companion object {
@@ -64,12 +64,14 @@ internal data class GameProgress(
             GameProgress(it.getJSONArray("revealed").cells().toSet(), it.getJSONArray("hinted").cells().toSet(),
                 it.getJSONArray("bonus").strings(), it.getJSONArray("hidden").strings())
         }
-        val saver = Saver<GameProgress, String>(save = { it.encode() }, restore = ::decode)
+        val saver = Saver<GameProgress, String>(save = { it.encode() }, restore = { runCatching { decode(it) }.getOrNull() })
     }
 }
 
 internal val launchDate: LocalDate = LocalDate.of(2026, 11, 30)
-internal fun LocalDate.dailyIndex() = ChronoUnit.DAYS.between(launchDate, this).coerceIn(0, Int.MAX_VALUE.toLong() - 1).toInt()
+private const val DAILY_COUNT = 3_650
+internal fun LocalDate.archiveSize() = ChronoUnit.DAYS.between(launchDate, this).coerceIn(0, DAILY_COUNT.toLong()).toInt()
+internal fun LocalDate.dailyIndex() = archiveSize().coerceAtMost(DAILY_COUNT - 1)
 internal fun dailyDate(index: Int) = launchDate.plusDays(index.toLong())
 internal fun weekday(index: Int) = dailyDate(index).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
 
@@ -93,64 +95,90 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
 
     fun advance(tier: Tier, index: Int, key: String) {
         prefs.edit().putInt("index:${tier.name}", index + 1).remove("level:$key")
-            .remove("progress:$key").remove("start:$key").remove("result:$key").apply()
+            .remove("progress:$key").remove("elapsed:$key").remove("start:$key").remove("result:$key").apply()
     }
 
-    fun level(key: String): Level? = prefs.getString("level:$key", null)?.let { text ->
-        runCatching {
+    fun level(key: String): Level? = runCatching {
+        prefs.getString("level:$key", null)?.let { text ->
             val a = JSONArray(text)
             Level(Tier.valueOf(a.getString(0)), a.getString(1), a.getString(2), a.getJSONArray(3).items {
                 getJSONArray(it).let { w -> Placed(w.getString(0), w.getInt(1), w.getInt(2), w.getInt(3)) }
             }, a.getJSONArray(4).cells(), a.getJSONArray(5).items { getInt(it) }, a.getDouble(6), a.getInt(7), a.getInt(8))
-        }.getOrNull()
-    }
+        }
+    }.getOrNull()
 
     fun start(key: String, level: Level, endless: Boolean, daily: Int?) {
-        if (prefs.contains("start:$key")) return
-        val edit = prefs.edit().putLong("start:$key", System.currentTimeMillis())
-        if (endless) edit.putString("level:$key", JSONArray(listOf(level.tier.name, level.wheel, level.root,
+        val edit = prefs.edit()
+        if (endless && this.level(key) == null) edit.putString("level:$key", JSONArray(listOf(level.tier.name, level.wheel, level.root,
             JSONArray(level.words.map { JSONArray(listOf(it.word, it.r, it.c, it.dir)) }),
             level.reveal.packCells(), JSONArray(level.autoFound), level.difficulty, level.step, level.ops)).toString())
         if (daily != null) edit.putDays("played", days("played") + daily)
         edit.apply()
     }
 
-    fun progress(key: String, level: Level) = prefs.getString("progress:$key", null)?.let {
-        runCatching { GameProgress.decode(it) }.getOrNull()
-    } ?: GameProgress(level.reveal.toSet())
+    private fun savedProgress(key: String) = runCatching {
+        prefs.getString("progress:$key", null)?.let { GameProgress.decode(it) }
+    }.getOrNull()
 
-    fun saveProgress(key: String, progress: GameProgress, found: Set<String>) {
-        prefs.edit().putString("progress:$key", progress.encode(found)).apply()
+    fun progress(key: String, level: Level) = savedProgress(key) ?: GameProgress(level.reveal.toSet())
+
+    fun saveProgress(key: String, progress: GameProgress) {
+        prefs.edit().putString("progress:$key", progress.encode()).apply()
     }
 
-    fun result(key: String): GameResult? = prefs.getString("result:$key", null)?.let {
-        val a = JSONArray(it)
-        GameResult(a.getLong(0), a.getInt(1))
+    fun result(key: String): GameResult? = runCatching {
+        prefs.getString("result:$key", null)?.let {
+            val a = JSONArray(it)
+            GameResult(a.getLong(0), a.getInt(1))
+        }
+    }.getOrNull()
+
+    fun restoreArchive(index: Int) {
+        val key = "daily:$index"
+        val archive = "archive:$index"
+        if (result(key) != null || savedProgress(key) != null) return
+        val progress = savedProgress(archive)
+        val result = result(archive)
+        if (progress == null && result == null) return
+        val edit = prefs.edit()
+        if (progress != null) edit.putString("progress:$key", progress.encode())
+        if (result != null) edit.putString("result:$key", JSONArray(listOf(result.seconds, result.streak)).toString())
+        edit.remove("progress:$archive").remove("result:$archive").remove("start:$archive").apply()
     }
 
-    fun finish(key: String, daily: Int?, now: LocalDate, progress: GameProgress): GameResult {
+    fun elapsed(key: String) = runCatching { prefs.getLong("elapsed:$key", 0) }.getOrDefault(0)
+    fun saveElapsed(key: String, millis: Long) {
+        prefs.edit().putLong("elapsed:$key", millis).apply()
+    }
+
+    fun finish(key: String, daily: Int?, now: LocalDate, progress: GameProgress, millis: Long): GameResult {
         result(key)?.let { return it }
-        val today = now.dailyIndex()
         val edit = prefs.edit()
         val completed = days("completed")
         if (daily != null && now == dailyDate(daily) && completed.add(daily)) {
             edit.putDays("completed", completed)
             if (progress.hinted.isEmpty()) edit.putDays("clean", days("clean") + daily)
         }
-        val end = if (today in completed) today else today - 1
-        val seconds = ((System.currentTimeMillis() - prefs.getLong("start:$key", System.currentTimeMillis())) / 1000)
-            .coerceAtLeast(0)
-        val result = GameResult(seconds, currentRun(completed, end))
-        edit.putString("result:$key", JSONArray(listOf(result.seconds, result.streak)).toString()).apply()
+        val result = GameResult(millis / 1000, currentRun(completed, streakEnd(now, completed)))
+        edit.putString("result:$key", JSONArray(listOf(result.seconds, result.streak)).toString())
+            .remove("elapsed:$key").remove("start:$key").apply()
         return result
     }
 
-    fun stats(today: Int): DailyStats {
+    fun stats(today: LocalDate): DailyStats {
         val completed = days("completed")
         val clean = days("clean")
-        val end = if (today in completed) today else today - 1
+        val end = streakEnd(today, completed)
         return DailyStats(days("played").size, completed.size, currentRun(completed, end), maxRun(completed),
             currentRun(clean, end), maxRun(clean))
+    }
+
+    fun solveTimes() = days("completed").mapNotNull { result("daily:$it")?.seconds }
+
+    private fun streakEnd(now: LocalDate, completed: Set<Int>): Int {
+        val day = now.archiveSize()
+        if (now.isAfter(dailyDate(DAILY_COUNT))) return DAILY_COUNT
+        return if (day in completed) day else day - 1
     }
 
     private fun days(name: String) = prefs.getStringSet("daily:$name", emptySet()).orEmpty()

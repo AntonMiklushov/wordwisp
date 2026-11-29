@@ -1,7 +1,11 @@
 package com.miklushov.wordwisp.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
@@ -60,12 +64,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.miklushov.wordwisp.GameProgress
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
+import com.miklushov.wordwisp.archiveSize
 import com.miklushov.wordwisp.dailyIndex
 import com.miklushov.wordwisp.engine.Cell
 import com.miklushov.wordwisp.engine.Engine
@@ -87,7 +96,41 @@ fun App(engine: Engine, prefs: SharedPreferences, today: () -> LocalDate) {
     val store = remember(prefs) { ProgressStore(prefs) }
     var settings by remember(store) { mutableStateOf(store.settings()) }
     var screen by rememberSaveable { mutableStateOf("home") }
-    val home = { screen = "home" }
+    var date by remember { mutableStateOf(today()) }
+    val observedToday = today()
+    LaunchedEffect(observedToday) { date = observedToday }
+    val currentToday by rememberUpdatedState(today)
+    val context = LocalContext.current
+    val lifecycle = (LocalActivity.current as? LifecycleOwner)?.lifecycle
+    DisposableEffect(context, lifecycle) {
+        val refresh = { date = currentToday() }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = refresh()
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycle?.removeObserver(observer)
+            context.unregisterReceiver(receiver)
+        }
+    }
+    val assets = context.assets
+    val notices by produceState<String?>(null, assets) {
+        value = withContext(Dispatchers.IO) {
+            assets.open("NOTICES.txt").bufferedReader().use { it.readText() }
+        }
+    }
+    val home = {
+        date = today()
+        screen = "home"
+    }
     fun update(next: GameSettings) {
         store.saveSettings(next)
         settings = next
@@ -107,15 +150,16 @@ fun App(engine: Engine, prefs: SharedPreferences, today: () -> LocalDate) {
             }
         }
         Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-            val day = today().dailyIndex()
+            val currentDate = date
+            val day = currentDate.dailyIndex()
             when (screen) {
                 "home" -> Page("home-screen") {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Label("Wordwisp", 30, palette.ink, bold = true)
-                        Label("Streak ${store.stats(day).current}", 16, palette.ink, Modifier.testTag("streak"))
+                        Label("Streak ${store.stats(currentDate).current}", 16, palette.ink, Modifier.testTag("streak"))
                     }
                     Menu("daily", "Daily #${day + 1} · ${weekday(day)}", palette, accent = true) {
-                        screen = "daily:$day"
+                        screen = "daily:${today().dailyIndex()}"
                     }
                     Label("Endless", 22, palette.ink, bold = true)
                     for (tier in Tier.entries) {
@@ -123,16 +167,23 @@ fun App(engine: Engine, prefs: SharedPreferences, today: () -> LocalDate) {
                             screen = "endless:${tier.name}:${store.endlessIndex(tier)}"
                         }
                     }
-                    Menu("archive", "Archive", palette) { screen = "archive" }
-                    Menu("stats", "Stats", palette) { screen = "stats" }
+                    Menu("archive", "Archive", palette) {
+                        date = today()
+                        screen = "archive"
+                    }
+                    Menu("stats", "Stats", palette) {
+                        date = today()
+                        screen = "stats"
+                    }
                     Menu("settings", "Settings", palette) { screen = "settings" }
                 }
                 "archive" -> LazyColumn(Modifier.widthIn(max = 540.dp).fillMaxSize().testTag("archive-screen"),
                     contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Label("Archive", 27, palette.ink, bold = true) }
-                    if (day == 0) item { Label("No past dailies", 16, palette.muted) }
-                    items(day) { offset ->
-                        val index = day - offset - 1
+                    val archiveSize = currentDate.archiveSize()
+                    if (archiveSize == 0) item { Label("No past dailies", 16, palette.muted) }
+                    items(archiveSize) { offset ->
+                        val index = archiveSize - offset - 1
                         Menu("archive:${index + 1}", "#${index + 1} · ${weekday(index)}", palette) {
                             screen = "archive:$index"
                         }
@@ -140,13 +191,18 @@ fun App(engine: Engine, prefs: SharedPreferences, today: () -> LocalDate) {
                     item { Menu("home", "Home", palette, onClick = home) }
                 }
                 "stats" -> Page("stats-screen") {
-                    val stats = store.stats(day)
+                    val stats = store.stats(currentDate)
                     Label("Stats", 27, palette.ink, bold = true)
                     for (text in listOf("Played: ${stats.played}", "Completed: ${stats.completed}",
                         "Current streak: ${stats.current}", "Max streak: ${stats.longest}",
                         "Current clean streak: ${stats.clean}", "Max clean streak: ${stats.longestClean}")) {
                         Label(text, 17, palette.ink)
                     }
+                    Label("Solve times", 17, palette.ink, bold = true)
+                    val times = store.solveTimes()
+                    Label("Under 1 min: ${times.count { it < 60 }}", 16, palette.ink)
+                    Label("1–4 min: ${times.count { it in 60L..<300L }}", 16, palette.ink)
+                    Label("5 min or more: ${times.count { it >= 300 }}", 16, palette.ink)
                     Menu("home", "Home", palette, onClick = home)
                 }
                 "settings" -> Page("settings-screen") {
@@ -162,9 +218,7 @@ fun App(engine: Engine, prefs: SharedPreferences, today: () -> LocalDate) {
                     Menu("home", "Home", palette, onClick = home)
                 }
                 "notices" -> Page("notices") {
-                    val assets = LocalContext.current.assets
-                    val text = remember(assets) { assets.open("NOTICES.txt").bufferedReader().use { it.readText() } }
-                    Label(text, 14, palette.ink, multiline = true)
+                    Label(notices ?: "Loading", 14, palette.ink, multiline = true)
                     Menu("home", "Home", palette, onClick = home)
                 }
                 else -> key(screen) {
@@ -184,10 +238,16 @@ private fun PuzzleScreen(
     val kind = route.substringBefore(':')
     val tier = if (kind == "endless") Tier.valueOf(route.split(':')[1]) else null
     val daily = index.takeIf { kind == "daily" }
+    val progressKey = if (tier == null) "daily:$index" else route
     val loaded by produceState<Result<Level>?>(null, engine) {
-        value = withContext(Dispatchers.Default) {
-            runCatching { if (tier == null) engine.daily(index) else store.level(route) ?: engine.endless(tier, index) }
+        val puzzle = withContext(Dispatchers.Default) {
+            runCatching { if (tier == null) engine.daily(index) else store.level(progressKey) ?: engine.endless(tier, index) }
         }
+        puzzle.getOrNull()?.let {
+            if (tier == null) store.restoreArchive(index)
+            store.start(progressKey, it, tier != null, daily)
+        }
+        value = puzzle
     }
     val level = loaded?.getOrNull()
     if (level == null) {
@@ -195,18 +255,41 @@ private fun PuzzleScreen(
         return
     }
 
-    LaunchedEffect(level) { store.start(route, level, tier != null, daily) }
-    var progress by remember { mutableStateOf(store.progress(route, level)) }
-    var result by remember { mutableStateOf(store.result(route)) }
+    val progressState = remember { mutableStateOf(store.progress(progressKey, level)) }
+    val progress by progressState
+    var result by remember { mutableStateOf(store.result(progressKey)) }
     val subtitle = if (tier == null) "Daily #${index + 1} · ${weekday(index)}" else "${tier.title()} #${index + 1}"
     val solved = result
     if (solved == null) {
+        val lifecycle = (LocalActivity.current as? LifecycleOwner)?.lifecycle
+        var elapsed by remember { mutableLongStateOf(store.elapsed(progressKey)) }
+        var started by remember { mutableStateOf<Long?>(null) }
+        fun pause() {
+            val start = started ?: return
+            elapsed += SystemClock.uptimeMillis() - start
+            started = null
+            store.saveElapsed(progressKey, elapsed)
+        }
+        DisposableEffect(lifecycle) {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> started = SystemClock.uptimeMillis()
+                    Lifecycle.Event.ON_PAUSE -> pause()
+                    else -> Unit
+                }
+            }
+            lifecycle?.addObserver(observer)
+            onDispose {
+                lifecycle?.removeObserver(observer)
+                pause()
+            }
+        }
         PlayGame(level, { word, found -> engine.classify(level, word.lowercase(), found) },
-            onSolved = { result = store.finish(route, daily, today(), progress) },
-            Modifier.testTag("game"), progress, onProgress = { next, found ->
-                progress = next
-                store.saveProgress(route, next, found)
-            }, subtitle)
+            onSolved = {
+                pause()
+                result = store.finish(progressKey, daily, today(), progress, elapsed)
+            },
+            Modifier.testTag("game"), progressState, onProgress = { store.saveProgress(progressKey, it) }, subtitle)
     } else Page("result") {
         Label("Solved", 30, palette.ink, bold = true)
         Label(subtitle, 17, palette.muted)
@@ -289,13 +372,14 @@ internal val LocalGameSettings = staticCompositionLocalOf { GameSettings() }
 @Composable
 fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved: () -> Unit,
                modifier: Modifier = Modifier) {
-    PlayGame(level, classify, onSolved, modifier, GameProgress(level.reveal.toSet()), { _, _ -> })
+    PlayGame(level, classify, onSolved, modifier)
 }
 
 @Composable
 internal fun PlayGame(
     level: Level, classify: (String, Set<String>) -> Trace, onSolved: () -> Unit, modifier: Modifier,
-    initial: GameProgress, onProgress: (GameProgress, Set<String>) -> Unit, subtitle: String? = null,
+    progressState: MutableState<GameProgress>? = null, onProgress: (GameProgress) -> Unit = {},
+    subtitle: String? = null,
 ) {
     val tapMode = LocalGameSettings.current.tapMode
     val palette = rememberPalette(level.tier.ordinal)
@@ -317,7 +401,9 @@ internal fun PlayGame(
                 (rows - 1 - (positions.minOfOrNull { it.r } ?: 0) - (positions.maxOfOrNull { it.r } ?: 0)) / 2f,
             )
         }
-        var progress by rememberSaveable(stateSaver = GameProgress.saver) { mutableStateOf(initial) }
+        var progress by progressState ?: rememberSaveable(stateSaver = GameProgress.saver) {
+            mutableStateOf(GameProgress(level.reveal.toSet()))
+        }
         var showBonus by rememberSaveable { mutableStateOf(false) }
         var completed by rememberSaveable { mutableStateOf(false) }
         var pulse by remember { mutableStateOf(0 to emptyList<Cell>()) }
@@ -330,7 +416,7 @@ internal fun PlayGame(
         val solved = found.size == level.words.size
         fun update(next: GameProgress) {
             progress = next
-            onProgress(next, found)
+            onProgress(next)
         }
         LaunchedEffect(solved) {
             if (solved && !completed) {
@@ -429,24 +515,22 @@ internal fun PlayGame(
                     when (result) {
                         is Trace.Grid -> {
                             val hit = wordCells[result.index]
-                            if (!progress.revealed.containsAll(hit)) {
-                                val stride = grid.cell + grid.gap
-                                val left = (gridWidth - stride * cols + grid.gap + grid.cell) / 2
-                                val top = header + (gridHeight - stride * rows + grid.gap + grid.cell) / 2
-                                flights = flights + with(density) {
-                                    hit.mapIndexedNotNull { i, cell ->
-                                        val start = starts.getOrNull(i)
-                                        if (start == null || cell in progress.revealed) null else Flight(
-                                            cell, cells.getValue(cell), start - origin, Offset(
-                                                (left + stride * (cell.c + gridOffset.x)).toPx(),
-                                                (top + stride * (cell.r + gridOffset.y)).toPx(),
-                                            ), i * 24,
-                                        )
-                                    }
+                            val stride = grid.cell + grid.gap
+                            val left = (gridWidth - stride * cols + grid.gap + grid.cell) / 2
+                            val top = header + (gridHeight - stride * rows + grid.gap + grid.cell) / 2
+                            flights = flights + with(density) {
+                                hit.mapIndexedNotNull { i, cell ->
+                                    val start = starts.getOrNull(i)
+                                    if (start == null || cell in progress.revealed) null else Flight(
+                                        cell, cells.getValue(cell), start - origin, Offset(
+                                            (left + stride * (cell.c + gridOffset.x)).toPx(),
+                                            (top + stride * (cell.r + gridOffset.y)).toPx(),
+                                        ), i * 24,
+                                    )
                                 }
-                                update(progress.copy(revealed = progress.revealed + hit))
-                                if (found.size < level.words.size) feedback(Beat.Grid, 0)
                             }
+                            update(progress.copy(revealed = progress.revealed + hit))
+                            if (found.size < level.words.size) feedback(Beat.Grid, 0)
                         }
                         Trace.Bonus, Trace.Hidden -> {
                             val listed = result == Trace.Bonus
