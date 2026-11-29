@@ -1,7 +1,7 @@
 # Wordwisp
 
 Wordwisp is an open-source Android word game intended for F-Droid.
-It is licensed under GPL-3.0. The app currently displays a placeholder.
+It is licensed under GPL-3.0. The app currently opens a playable demo crossword.
 
 To build, use JDK 17 and an Android SDK with platform 37.1 and Build-Tools 37.0.0.
 Set `JAVA_HOME` and `ANDROID_HOME` to their installation directories on an
@@ -15,3 +15,10 @@ sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run
 ```
 
 The debug APK is generated in `app/build/outputs/apk/debug/`.
+
+## Credits
+
+[Lexend variable font](https://github.com/google/fonts/blob/beda156f5a2abc96ec52442f60bb1ab4d122e38d/ofl/lexend/Lexend%5Bwght%5D.ttf)
+from Google Fonts, commit `beda156f5a2abc96ec52442f60bb1ab4d122e38d`,
+SHA-256 `3add53e641fbc81da64da4bb254285e2831b52b029527bc0714e2b9610832ee6`.
+Licensed under the [SIL Open Font License 1.1](LICENSES/OFL-1.1-Lexend.txt).

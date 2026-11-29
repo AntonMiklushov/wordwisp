@@ -1,0 +1,196 @@
+package com.miklushov.wordwisp.ui
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.os.Build
+import android.view.HapticFeedbackConstants as Haptic
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.random.Random
+
+private const val RATE = 48000
+private const val FRAMES = RATE * 3 / 2
+
+internal enum class Beat { Select, Back, Grid, Bonus, Hidden, Found, Miss, Shuffle, Hint, Win }
+
+@Composable
+internal fun rememberFeedback(): (Beat, Int) -> Unit {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val sound = remember { ClickPlayer() }
+    LaunchedEffect(sound) { withContext(Dispatchers.Default) { sound.prepare() } }
+    DisposableEffect(sound) { onDispose(sound::close) }
+    return remember(view, sound, scope) {
+        { beat, index ->
+            sound.play(beat, index)
+            val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
+            val soft = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_FREQUENT_TICK else Haptic.CLOCK_TICK
+            val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY
+            val thud = if (Build.VERSION.SDK_INT >= 30) Haptic.REJECT else Haptic.LONG_PRESS
+            view.performHapticFeedback(when (beat) {
+                Beat.Select, Beat.Bonus, Beat.Win -> tick
+                Beat.Back, Beat.Found, Beat.Hidden, Beat.Shuffle -> soft
+                Beat.Grid, Beat.Hint -> click
+                Beat.Miss -> thud
+            })
+            when (beat) {
+                Beat.Grid -> scope.launch { delay(70); view.performHapticFeedback(tick) }
+                Beat.Bonus -> scope.launch { delay(60); view.performHapticFeedback(tick) }
+                Beat.Win -> scope.launch {
+                    repeat(5) { delay(70); view.performHapticFeedback(tick) }
+                    delay(100)
+                    view.performHapticFeedback(click)
+                }
+                else -> Unit
+            }
+        }
+    }
+}
+
+private class ClickPlayer {
+    private var bank = emptyMap<Beat, List<ShortArray>>()
+    private var voices = emptyList<AudioTrack>()
+    private var voice = 0
+    private var closed = false
+
+    fun prepare() {
+        val clips = Beat.entries.associateWith { beat ->
+            List(if (beat == Beat.Select || beat == Beat.Back) 8 else 1) { index -> synthesize(beat, index) }
+        }
+        val tracks = List(4) {
+            runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(FRAMES * 2)
+                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                    .build()
+            }.getOrNull()
+        }.filterNotNull()
+        synchronized(this) {
+            if (closed) tracks.forEach(AudioTrack::release)
+            else {
+                voices = tracks
+                bank = clips
+            }
+        }
+    }
+
+    @Synchronized
+    fun play(beat: Beat, index: Int) {
+        val clips = bank[beat] ?: return
+        if (voices.isEmpty()) return
+        val track = voices[voice++ % voices.size]
+        val pcm = clips[index.coerceIn(0, clips.lastIndex)]
+        runCatching {
+            if (track.state == AudioTrack.STATE_INITIALIZED) track.stop()
+            if (track.write(pcm, 0, pcm.size) == pcm.size) {
+                track.reloadStaticData()
+                track.play()
+            }
+        }
+    }
+
+    @Synchronized
+    fun close() {
+        closed = true
+        voices.forEach(AudioTrack::release)
+        voices = emptyList()
+    }
+}
+
+private fun synthesize(beat: Beat, index: Int): ShortArray {
+    val mix = DoubleArray(FRAMES)
+    fun click(f0: Double, gain: Double = .30, decay: Double = .05, snap: Double = .05,
+              delay: Double = 0.0, snapFreq: Double = 1900.0) {
+        val start = (delay * RATE).toInt()
+        val noise = Random(29)
+        val w = 2 * PI * snapFreq / RATE
+        val a = sin(w) / 2.2
+        val b = a / (1 + a)
+        val c = 2 * cos(w) / (1 + a)
+        val d = (1 - a) / (1 + a)
+        var x1 = 0.0
+        var x2 = 0.0
+        var y1 = 0.0
+        var y2 = 0.0
+        var phase = 0.0
+        repeat(((decay + .02) * RATE).toInt()) { i ->
+            val t = i.toDouble() / RATE
+            val envelope = when {
+                t < .0015 -> gain * t / .0015
+                t < decay -> gain * (.0001 / gain).pow((t - .0015) / (decay - .0015))
+                else -> .0001 * (1 - (t - decay) / .02)
+            }
+            phase += 2 * PI * f0 / RATE * 2.2.pow(1 - minOf(1.0, t / .012))
+            val x = if (t < .03) (noise.nextDouble() * 2 - 1) * (1 - t / .03).pow(3) else 0.0
+            val y = b * (x - x2) + c * y1 - d * y2
+            x2 = x1
+            x1 = x
+            y2 = y1
+            y1 = y
+            mix[start + i] += sin(phase) * envelope + snap * y
+        }
+    }
+    fun tail(f: Double, duration: Double, gain: Double, delay: Double) {
+        val start = (delay * RATE).toInt()
+        repeat((duration * RATE).toInt()) { i ->
+            val t = i.toDouble() / RATE
+            val envelope = if (t < .006) gain * t / .006 else gain * (.0001 / gain).pow(t / duration)
+            mix[start + i] += sin(2 * PI * f * t) * envelope
+        }
+    }
+    val step = 1.045.pow(index)
+    when (beat) {
+        Beat.Select -> click(150 * step)
+        Beat.Back -> click(130 * step, .18, snap = .025)
+        Beat.Grid -> {
+            click(105.0, .36, .09)
+            click(158.0, .26, .08, delay = .07)
+            tail(210.0, .35, .025, .07)
+        }
+        Beat.Bonus -> {
+            click(190.0, .22)
+            click(240.0, .20, delay = .06)
+        }
+        Beat.Found -> click(140.0, .16, snap = .02)
+        Beat.Hidden -> click(105.0, .13, snap = .014)
+        Beat.Miss -> click(80.0, .30, .08, .012, snapFreq = 600.0)
+        Beat.Shuffle -> click(210.0, .10, .03, .03)
+        Beat.Hint -> click(175.0, .22, .06)
+        Beat.Win -> {
+            repeat(6) { click(120 * 1.12.pow(it), .24, delay = it * .07) }
+            listOf(110.0, 165.0, 220.0).forEachIndexed { i, f -> tail(f, .9, .035, .45 + i * .02) }
+        }
+    }
+    val w = 2 * PI * 3200 / RATE
+    val a = sin(w) / 1.4142
+    val b = (1 - cos(w)) / (2 * (1 + a))
+    val c = 2 * cos(w) / (1 + a)
+    val d = (1 - a) / (1 + a)
+    var x1 = 0.0
+    var x2 = 0.0
+    var y1 = 0.0
+    var y2 = 0.0
+    return ShortArray(FRAMES) { i ->
+        val x = mix[i]
+        val y = b * (x + 2 * x1 + x2) + c * y1 - d * y2
+        x2 = x1
+        x1 = x
+        y2 = y1
+        y1 = y
+        (y.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+    }
+}
