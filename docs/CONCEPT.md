@@ -152,10 +152,14 @@ generation.
 - Shape rules: every horizontal or vertical run of two or more cells is
   3 to 8 cells long, every cell lies in at least one run, and the shape is
   connected. The editor highlights violations live.
-- The game fills the shape. The wheel size equals the longest run. A root
-  word of that length gives the wheel letters, and every slot gets a
+- The game fills the shape. The wheel has one letter more than the
+  longest run, at most 8 (a longest run of 8 gives an 8-letter wheel). A
+  root word of the wheel length gives the letters, and every slot gets a
   distinct word spellable from them, respecting crossings. Several roots
-  are tried.
+  are tried. Decided 2026-11-29: with a wheel exactly as long as the
+  longest run, every longest slot must be an anagram of the wheel and
+  dense shapes almost never fill (0 of 20 in prototype tests, 17 of 20
+  with one extra letter).
 - If no fill exists, the game says so and highlights the most constrained
   region instead of failing silently.
 - The puzzle is deterministic from (shape, seed), so a shape can be shared
