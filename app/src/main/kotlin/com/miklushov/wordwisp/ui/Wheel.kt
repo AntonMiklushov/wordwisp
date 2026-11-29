@@ -53,11 +53,12 @@ import kotlin.math.sqrt
 
 @Composable
 internal fun PlayArea(
-    letters: String, side: Dp, width: Dp, wordHeight: Dp, controlsBelow: Boolean,
+    incomingLetters: String, side: Dp, width: Dp, wordHeight: Dp, controlsBelow: Boolean,
     bonus: Int, p: Palette, feedback: (Beat, Int) -> Unit,
     modifier: Modifier, onHint: (() -> Unit)?, onBonus: () -> Unit,
     submit: (String, List<Offset>, (Trace) -> Unit) -> Unit,
 ) {
+    var letters by rememberSaveable { mutableStateOf(incomingLetters) }
     var order by rememberSaveable { mutableStateOf(ArrayList(letters.indices.toList())) }
     var from by remember { mutableStateOf(order) }
     var shuffling by remember { mutableStateOf(false) }
@@ -93,6 +94,14 @@ internal fun PlayArea(
     val collapse = remember { Animatable(0f) }
     val dismiss = remember { Animatable(1f) }
     val bonusBump = remember { Animatable(1f) }
+    SideEffect {
+        // Keep the displayed slots until the current drag or tap draft has been submitted.
+        if (letters != incomingLetters && finger == null && selection.isEmpty() && !shuffling) {
+            letters = incomingLetters
+            order = ArrayList(letters.indices.toList())
+            released = emptyList()
+        }
+    }
 
     fun deselect() {
         selection = selection.dropLast(1)

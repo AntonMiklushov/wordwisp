@@ -8,7 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.saveable.Saver
 import com.miklushov.wordwisp.engine.Cell
 import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.Level
@@ -64,7 +63,6 @@ internal data class GameProgress(
             GameProgress(it.getJSONArray("revealed").cells().toSet(), it.getJSONArray("hinted").cells().toSet(),
                 it.getJSONArray("bonus").strings(), it.getJSONArray("hidden").strings())
         }
-        val saver = Saver<GameProgress, String>(save = { it.encode() }, restore = { runCatching { decode(it) }.getOrNull() })
     }
 }
 
@@ -80,7 +78,9 @@ internal data class DailyStats(
     val clean: Int, val longestClean: Int,
 )
 
-internal data class GameResult(val seconds: Long, val streak: Int)
+internal data class GameResult(val seconds: Long, val streak: Int) {
+    fun encode() = JSONArray(listOf(seconds, streak)).toString()
+}
 
 internal class ProgressStore(private val prefs: SharedPreferences) {
     fun settings() = GameSettings(prefs.getBoolean("tapMode", false), prefs.getBoolean("sound", true),
@@ -95,7 +95,7 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
 
     fun advance(tier: Tier, index: Int, key: String) {
         prefs.edit().putInt("index:${tier.name}", index + 1).remove("level:$key")
-            .remove("progress:$key").remove("elapsed:$key").remove("start:$key").remove("result:$key").apply()
+            .remove("progress:$key").remove("elapsed:$key").remove("result:$key").apply()
     }
 
     fun level(key: String): Level? = runCatching {
@@ -140,8 +140,8 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
         if (progress == null && result == null) return
         val edit = prefs.edit()
         if (progress != null) edit.putString("progress:$key", progress.encode())
-        if (result != null) edit.putString("result:$key", JSONArray(listOf(result.seconds, result.streak)).toString())
-        edit.remove("progress:$archive").remove("result:$archive").remove("start:$archive").apply()
+        if (result != null) edit.putString("result:$key", result.encode())
+        edit.remove("progress:$archive").remove("result:$archive").apply()
     }
 
     fun elapsed(key: String) = runCatching { prefs.getLong("elapsed:$key", 0) }.getOrDefault(0)
@@ -158,8 +158,8 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
             if (progress.hinted.isEmpty()) edit.putDays("clean", days("clean") + daily)
         }
         val result = GameResult(millis / 1000, currentRun(completed, streakEnd(now, completed)))
-        edit.putString("result:$key", JSONArray(listOf(result.seconds, result.streak)).toString())
-            .remove("elapsed:$key").remove("start:$key").apply()
+        edit.putString("result:$key", result.encode())
+            .remove("elapsed:$key").apply()
         return result
     }
 

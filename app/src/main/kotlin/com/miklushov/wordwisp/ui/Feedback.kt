@@ -111,6 +111,27 @@ private fun loadClip(pcm: ShortArray): AudioTrack? {
     return null
 }
 
+private class Biquad(frequency: Double, twiceQ: Double, private val bandPass: Boolean) {
+    private val w = 2 * PI * frequency / RATE
+    private val a = sin(w) / twiceQ
+    private val b = if (bandPass) a / (1 + a) else (1 - cos(w)) / (2 * (1 + a))
+    private val c = 2 * cos(w) / (1 + a)
+    private val d = (1 - a) / (1 + a)
+    private var x1 = 0.0
+    private var x2 = 0.0
+    private var y1 = 0.0
+    private var y2 = 0.0
+
+    fun next(x: Double): Double {
+        val y = b * (if (bandPass) x - x2 else x + 2 * x1 + x2) + c * y1 - d * y2
+        x2 = x1
+        x1 = x
+        y2 = y1
+        y1 = y
+        return y
+    }
+}
+
 private fun synthesize(beat: Beat, index: Int): ShortArray {
     val mix = DoubleArray(FRAMES)
     var end = 0
@@ -118,15 +139,7 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
               delay: Double = 0.0, snapFreq: Double = 1900.0) {
         val start = (delay * RATE).toInt()
         val noise = Random(29)
-        val w = 2 * PI * snapFreq / RATE
-        val a = sin(w) / 2.2
-        val b = a / (1 + a)
-        val c = 2 * cos(w) / (1 + a)
-        val d = (1 - a) / (1 + a)
-        var x1 = 0.0
-        var x2 = 0.0
-        var y1 = 0.0
-        var y2 = 0.0
+        val band = Biquad(snapFreq, 2.2, bandPass = true)
         var phase = 0.0
         val count = ((decay + .02) * RATE).toInt()
         end = maxOf(end, start + count)
@@ -139,12 +152,7 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
             }
             phase += 2 * PI * f0 / RATE * 2.2.pow(1 - minOf(1.0, t / .012))
             val x = if (t < .03) (noise.nextDouble() * 2 - 1) * (1 - t / .03).pow(3) else 0.0
-            val y = b * (x - x2) + c * y1 - d * y2
-            x2 = x1
-            x1 = x
-            y2 = y1
-            y1 = y
-            mix[start + i] += sin(phase) * envelope + snap * y
+            mix[start + i] += sin(phase) * envelope + snap * band.next(x)
         }
     }
     fun tail(f: Double, duration: Double, gain: Double, delay: Double) {
@@ -180,22 +188,8 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
             listOf(110.0, 165.0, 220.0).forEachIndexed { i, f -> tail(f, .9, .035, .45 + i * .02) }
         }
     }
-    val w = 2 * PI * 3200 / RATE
-    val a = sin(w) / 1.4142
-    val b = (1 - cos(w)) / (2 * (1 + a))
-    val c = 2 * cos(w) / (1 + a)
-    val d = (1 - a) / (1 + a)
-    var x1 = 0.0
-    var x2 = 0.0
-    var y1 = 0.0
-    var y2 = 0.0
+    val lowPass = Biquad(3200.0, 1.4142, bandPass = false)
     return ShortArray(minOf(FRAMES, end + RATE / 100)) { i ->
-        val x = mix[i]
-        val y = b * (x + 2 * x1 + x2) + c * y1 - d * y2
-        x2 = x1
-        x1 = x
-        y2 = y1
-        y1 = y
-        (y.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        (lowPass.next(mix[i]).coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
     }
 }

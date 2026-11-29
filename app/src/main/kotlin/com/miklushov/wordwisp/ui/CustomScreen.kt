@@ -2,7 +2,6 @@ package com.miklushov.wordwisp.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -162,8 +161,8 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
         }
         if (errors.isNotEmpty()) EditorMessage("shape-errors", errors.joinToString("\n") { it.message }, palette)
         if (constrained != null) EditorMessage("no-fill", "No words fit this shape. Try changing the marked cells.", palette)
-        EditorButton("generate", if (busy) "Generating…" else "Generate", palette,
-            !busy && shape.isNotEmpty() && errors.isEmpty(), Modifier.fillMaxWidth()) {
+        Menu("generate", if (busy) "Generating…" else "Generate", palette, accent = true,
+            enabled = !busy && shape.isNotEmpty() && errors.isEmpty(), alignment = Alignment.Center) {
             fill(shape, Random.nextInt(SHARE_SEED_LIMIT))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -177,7 +176,8 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                         field()
                     }
                 })
-            EditorButton("import", "Import", palette, !busy) {
+            Menu("import", "Import", palette, accent = true, enabled = !busy,
+                modifier = Modifier, alignment = Alignment.Center) {
                 val decoded = try {
                     ShareCode.decode(input)
                 } catch (_: IllegalArgumentException) {
@@ -188,17 +188,6 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
             }
         }
         codeError?.let { EditorMessage("code-error", it, palette) }
-    }
-}
-
-@Composable
-private fun EditorButton(tag: String, text: String, p: Palette, enabled: Boolean, modifier: Modifier = Modifier,
-                         onClick: () -> Unit) {
-    Box(modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-        .background(if (enabled) p.accent else p.surface, RoundedCornerShape(14.dp)).testTag(tag)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center) {
-        Label(text, 17, if (enabled) p.onAccent else p.muted)
     }
 }
 
