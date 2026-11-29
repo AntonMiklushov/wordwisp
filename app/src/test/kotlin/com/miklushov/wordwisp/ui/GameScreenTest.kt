@@ -210,19 +210,43 @@ class GameScreenTest {
     }
 
     @Test fun hintRevealsOneCellAndOnlyTheFinalWordSolves() = withWindow {
+        // SET's E is visible so its last cell fills via the hint or the TONE crossing.
+        val level = demo.copy(reveal = demo.reveal + Cell(0, 1))
         var padding by mutableStateOf(0.dp)
-        setContent { Play(modifier = Modifier.padding(padding)) }
-        assertCells(demo.reveal.toSet())
-        hintOneCell()
+        setContent { Play(level, Modifier.padding(padding)) }
+        var revealed = level.reveal.toSet()
+        assertCells(revealed)
+        revealed += hintOneCell()
 
-        val found = mutableSetOf<String>()
-        for (placed in demo.words) {
+        for (placed in level.words) {
             runOnIdle { assertEquals("before ${placed.word}", 0, solved) }
-            trace(placed.word, found.toSet())
-            found += placed.word
+            val found = level.words.filter { revealed.containsAll(it.cells()) }.map { it.word }.toSet()
+            trace(placed.word, found)
+            revealed += placed.cells()
+            assertCells(revealed)
         }
         runOnIdle { assertEquals(1, solved) }
         runOnIdle { padding = 1.dp }
+        runOnIdle { assertEquals(1, solved) }
+    }
+
+    @Test fun lastCrossingFindsUntracedWordAndSolves() = withWindow {
+        val level = demo.copy(
+            words = listOf(Placed("STONE", 2, 0, 1), Placed("ONE", 0, 1, 1),
+                Placed("TON", 2, 2, 1), Placed("SET", 2, 0, 0)),
+            reveal = emptyList(), autoFound = listOf(3),
+        )
+        setContent { Play(level) }
+
+        trace("STONE", emptySet())
+        trace("ONE", setOf("STONE"))
+        assertCells(level.words.take(2).flatMap { it.cells() }.toSet(), level)
+        runOnIdle { assertEquals("SET still lacks its last crossing", 0, solved) }
+
+        trace("TON", setOf("STONE", "ONE"))
+        assertCells(level.letters().keys, level)
+        runOnIdle { assertEquals("SET completed without being traced", 1, solved) }
+        trace("SET", setOf("STONE", "ONE", "TON", "SET"))
         runOnIdle { assertEquals(1, solved) }
     }
 
@@ -248,12 +272,12 @@ class GameScreenTest {
         }
     }
 
-    private fun ComposeUiTest.cells() = demo.letters().mapValues { (cell, _) ->
+    private fun ComposeUiTest.cells(level: Level = demo) = level.letters().mapValues { (cell, _) ->
         tagged(cell.tag()).fetchSemanticsNode().text()
     }
 
-    private fun ComposeUiTest.assertCells(revealed: Set<Cell>) {
-        assertEquals(demo.letters().mapValues { (cell, letter) -> if (cell in revealed) letter else "" }, cells())
+    private fun ComposeUiTest.assertCells(revealed: Set<Cell>, level: Level = demo) {
+        assertEquals(level.letters().mapValues { (cell, letter) -> if (cell in revealed) letter else "" }, cells(level))
     }
 
     private fun ComposeUiTest.trace(word: String, found: Set<String>) {
@@ -276,7 +300,7 @@ class GameScreenTest {
         runOnIdle { assertEquals(listOf(word to found), calls.drop(callCount)) }
     }
 
-    private fun ComposeUiTest.hintOneCell() {
+    private fun ComposeUiTest.hintOneCell(): Cell {
         val before = cells()
         tagged("hint").performClick()
         val changed = cells().filter { (cell, text) -> before.getValue(cell) != text }
@@ -284,6 +308,7 @@ class GameScreenTest {
         val (cell, letter) = changed.entries.single()
         assertEquals("hint must choose an unrevealed cell", "", before.getValue(cell))
         assertEquals(demo.letters().getValue(cell), letter)
+        return cell
     }
 
     private fun ComposeUiTest.shuffleToNewOrder(level: Level = demo) {

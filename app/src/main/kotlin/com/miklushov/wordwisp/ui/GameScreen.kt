@@ -99,7 +99,7 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
         var revealed by rememberSaveable(stateSaver = visibilitySaver) { mutableStateOf(level.reveal.toSet()) }
         var bonus by rememberSaveable { mutableStateOf(emptyList<String>()) }
         var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
-        var showBonus by remember { mutableStateOf(false) }
+        var showBonus by rememberSaveable { mutableStateOf(false) }
         var completed by rememberSaveable { mutableStateOf(false) }
         var pulse by remember { mutableStateOf(0 to emptyList<Cell>()) }
         var flights by remember { mutableStateOf(emptyList<Flight>()) }
@@ -152,7 +152,14 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
             val rightStart = if (vertical) x(hinge!!.right) else leftWidth
             val sidePlay = measurePlay(width - rightStart, height - fullHeader, 440.dp)
             val sideGrid = measureGrid(leftWidth, height - fullHeader, cols, rows)
-            val sideBySide = !horizontal && (vertical || sideGrid.cell > stackGrid.cell)
+            // Keep the 48 dp bounds padding and enough ring radius for nonoverlapping 44 dp hits.
+            val touchWheel = (48 + 44 / sin(Math.PI / level.wheel.length.coerceAtLeast(2))).toFloat().dp
+            val sideBySide = when {
+                horizontal -> false
+                vertical -> true
+                minOf(sidePlay.wheel, stackPlay.wheel) < touchWheel -> sidePlay.wheel > stackPlay.wheel
+                else -> sideGrid.cell > stackGrid.cell
+            }
             val grid = if (sideBySide) sideGrid else stackGrid
             val header = if (sideBySide) fullHeader else stackHeader
             val gridWidth = if (sideBySide) leftWidth else width
@@ -199,7 +206,7 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                                 val stride = grid.cell + grid.gap
                                 val left = (gridWidth - stride * cols + grid.gap + grid.cell) / 2
                                 val top = header + (gridHeight - stride * rows + grid.gap + grid.cell) / 2
-                                flights = with(density) {
+                                flights = flights + with(density) {
                                     hit.mapIndexedNotNull { i, cell ->
                                         val start = starts.getOrNull(i)
                                         if (start == null || cell in revealed) null else Flight(
@@ -232,8 +239,8 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                     result
                 }
             )
-            if (flights.isNotEmpty()) key(flights) {
-                FlyLetters(flights, play.wheel, grid.cell, palette) { flights = emptyList() }
+            for (flight in flights) key(flight.cell) {
+                FlyLetter(flight, play.wheel, grid.cell, palette) { flights = flights - flight }
             }
             if (showBonus) Popup(Alignment.Center, onDismissRequest = { showBonus = false },
                 properties = PopupProperties(focusable = true)) {
@@ -252,27 +259,25 @@ private data class Flight(val cell: Cell, val letter: String, val from: Offset, 
 private const val FLIGHT_MS = 240
 
 @Composable
-private fun FlyLetters(flights: List<Flight>, wheel: Dp, cell: Dp, p: Palette, onLanded: () -> Unit) {
+private fun FlyLetter(flight: Flight, wheel: Dp, cell: Dp, p: Palette, onLanded: () -> Unit) {
     val elapsed = remember { Animatable(0f) }
-    val duration = FLIGHT_MS + flights.last().delay
+    val duration = FLIGHT_MS + flight.delay
     LaunchedEffect(Unit) {
         elapsed.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
         onLanded()
     }
     val side = maxOf(1.dp, wheel * (62f / 300))
-    for (flight in flights) {
-        Box(Modifier.size(side).graphicsLayer {
-            val time = elapsed.value - flight.delay
-            val t = FastOutSlowInEasing.transform((time / FLIGHT_MS).coerceIn(0f, 1f))
-            val center = flight.from + (flight.to - flight.from) * t
-            translationX = center.x - size.width / 2
-            translationY = center.y - size.height / 2
-            scaleX = 1 + (cell / side - 1) * t
-            scaleY = scaleX
-            alpha = if (time in 0f..<FLIGHT_MS.toFloat()) 1f else 0f
-        }.background(p.accent, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            Label(flight.letter, wheelGlyphSize(wheel), p.onAccent, fixed = true)
-        }
+    Box(Modifier.size(side).graphicsLayer {
+        val time = elapsed.value - flight.delay
+        val t = FastOutSlowInEasing.transform((time / FLIGHT_MS).coerceIn(0f, 1f))
+        val center = flight.from + (flight.to - flight.from) * t
+        translationX = center.x - size.width / 2
+        translationY = center.y - size.height / 2
+        scaleX = 1 + (cell / side - 1) * t
+        scaleY = scaleX
+        alpha = if (time in 0f..<FLIGHT_MS.toFloat()) 1f else 0f
+    }.background(p.accent, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Label(flight.letter, wheelGlyphSize(wheel), p.onAccent, fixed = true)
     }
 }
 
