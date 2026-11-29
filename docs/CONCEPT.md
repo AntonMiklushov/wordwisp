@@ -87,8 +87,23 @@ Working name. A survival mode where the grid grows.
   and if it reached zero the run ended at that moment. Elapsed time uses
   the system wall clock cross-checked with the monotonic clock, so a run
   survives an app restart.
-- Score: stage reached, words found, and time. The best result is stored
-  on the device only. Bloom never affects streaks.
+- Score is the point of the mode: players come back to beat their best.
+  - Word points by length: 3 → 10, 4 → 20, 5 → 40, 6 → 70, 7 → 110,
+    8 → 160. Bonus words score half.
+  - Multipliers: stage (×1 at stage 1, +0.25 per stage), rarity (×1,
+    ×1.25 or ×1.5 by commonness tier), and combo.
+  - Combo: each word found within a few seconds of the previous one raises
+    the combo multiplier by 0.25, up to ×3. A longer gap resets it. The
+    window shrinks slightly with each stage.
+  - Stage clear bonus: remaining HP share × stage × 50.
+  - Starting values; final numbers come from playtesting and the feel lab.
+- Score feedback: a floating `+points` rises from each found word into the
+  score counter, which rolls up smoothly. The combo shows as a small
+  multiplier next to the HP bar and pops on each increase.
+- Run end: score, personal best (with a celebration when beaten), stage,
+  words, longest word, best combo, and time. A local top-10 list keeps
+  past runs with dates. Share text carries the score. All of it stays on
+  the device. Bloom never affects streaks.
 - Motion: new cells grow in on springs as a wave along each word, and the
   camera eases out to fit the larger grid. The new letter flies into the
   wheel while the others slide apart along the circle. Dissolving cells
