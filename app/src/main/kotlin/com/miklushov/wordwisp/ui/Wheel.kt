@@ -62,6 +62,8 @@ internal fun PlayArea(
     var shuffling by remember { mutableStateOf(false) }
     val shuffle = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
+    val tapMode = LocalGameSettings.current.tapMode
+    val currentTapMode by rememberUpdatedState(tapMode)
     val currentSubmit by rememberUpdatedState(submit)
     val currentFeedback by rememberUpdatedState(feedback)
     val pitches = letters.length
@@ -91,15 +93,19 @@ internal fun PlayArea(
     val dismiss = remember { Animatable(1f) }
     val bonusBump = remember { Animatable(1f) }
 
-    fun select(slot: Int) {
-        if (selection.size >= 2 && slot == selection[selection.lastIndex - 1]) {
-            selection = selection.dropLast(1)
-            currentFeedback(Beat.Back, selection.lastIndex)
-        } else if (slot !in selection) {
+    fun deselect() {
+        selection = selection.dropLast(1)
+        currentFeedback(Beat.Back, selection.lastIndex.coerceAtLeast(0))
+    }
+    fun select(slot: Int, tap: Boolean = false) {
+        val previous = if (tap) selection.lastOrNull() else selection.getOrNull(selection.lastIndex - 1)
+        if (slot == previous) deselect()
+        else if (slot !in selection) {
             selection = selection + slot
             currentFeedback(Beat.Select, selection.lastIndex)
         }
     }
+    val traceSlot: (Int) -> Unit = { select(it) }
     fun finish(submitWord: Boolean) {
         val traced = selection.joinToString("") { letters[order[it]].toString() }
         released = selection
@@ -138,19 +144,22 @@ internal fun PlayArea(
             val tracing = selection.isNotEmpty()
             val word = if (tracing) selection.joinToString("") { letters[order[it]].toString() } else result.orEmpty()
             val shown by animateFloatAsState(if (word.isEmpty()) .8f else 1f, spring(.6f, 520f))
-            if (word.isNotEmpty()) {
-                val tap = tracing && finger == null
-                Box(Modifier.graphicsLayer {
-                    scaleX = shown
-                    scaleY = shown
-                    alpha = if (tracing) 1f else dismiss.value
-                    if (!tracing) translationX = (sin(dismiss.value * PI * 6) * dismiss.value * 8.dp.toPx()).toFloat()
-                }.background(p.accent, CircleShape)
-                    .then(if (tap) Modifier.clickable(role = Role.Button, onClickLabel = "Submit word") { finish(true) }
-                        else Modifier)
+            if (word.isNotEmpty() || tapMode) {
+                val canSubmit = tracing && finger == null
+                Box(Modifier
+                    .then(if (tapMode) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("submit")
+                        .clickable(enabled = canSubmit, role = Role.Button, onClickLabel = "Submit word") { finish(true) }
+                    else if (canSubmit) Modifier.clickable(role = Role.Button, onClickLabel = "Submit word") { finish(true) }
+                    else Modifier)
+                    .graphicsLayer {
+                        scaleX = shown
+                        scaleY = shown
+                        alpha = if (tracing || word.isEmpty()) 1f else dismiss.value
+                        if (!tracing) translationX = (sin(dismiss.value * PI * 6) * dismiss.value * 8.dp.toPx()).toFloat()
+                    }.background(p.accent, CircleShape)
                     .padding(horizontal = 18.dp, vertical = if (wordHeight < 44.dp) 2.dp else 5.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite }) {
-                    Label(word, 24, p.onAccent, spaced = true)
+                    Label(word.ifEmpty { "Submit" }, 24, p.onAccent, spaced = true)
                 }
             }
         }
@@ -192,8 +201,7 @@ internal fun PlayArea(
                     },
                     CustomAccessibilityAction("Undo last letter") {
                         if (selection.isEmpty()) false else {
-                            selection = selection.dropLast(1)
-                            currentFeedback(Beat.Back, selection.lastIndex.coerceAtLeast(0))
+                            deselect()
                             true
                         }
                     },
@@ -203,11 +211,14 @@ internal fun PlayArea(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (shuffling) return@awaitEachGesture
                     val first = hitAt(down.position) ?: return@awaitEachGesture
-                    selection = emptyList()
                     result = null
                     released = emptyList()
                     finger = down.position
-                    select(first)
+                    var dragging = !currentTapMode
+                    if (dragging) {
+                        selection = emptyList()
+                        select(first)
+                    }
                     down.consume()
                     var previousCenters = currentCenters
                     var previousOrigin = wheelOrigin
@@ -218,30 +229,44 @@ internal fun PlayArea(
                             val current = point.position
                             val points = currentCenters
                             val origin = wheelOrigin
-                            if (points !== previousCenters || origin != previousOrigin) {
-                                // Avoid sweeping newly placed letters from a pre-resize finger position.
-                                if (current != point.previousPosition) hitAt(current)?.let(::select)
-                            } else {
-                                var from = point.previousPosition
-                                for (sample in point.historical) {
-                                    sweep(from, sample.position, points, currentHit, ::select)
-                                    from = sample.position
+                            val slop = viewConfiguration.touchSlop
+                            if (!dragging && ((current - down.position).getDistance() > slop ||
+                                    point.historical.any { (it.position - down.position).getDistance() > slop })) {
+                                dragging = true
+                                selection = emptyList()
+                                select(first)
+                            }
+                            if (dragging) {
+                                if (points !== previousCenters || origin != previousOrigin) {
+                                    // Avoid sweeping newly placed letters from a pre-resize finger position.
+                                    if (current != point.previousPosition) hitAt(current)?.let(traceSlot)
+                                } else {
+                                    var from = point.previousPosition
+                                    for (sample in point.historical) {
+                                        sweep(from, sample.position, points, currentHit, traceSlot)
+                                        from = sample.position
+                                    }
+                                    sweep(from, current, points, currentHit, traceSlot)
                                 }
-                                sweep(from, current, points, currentHit, ::select)
                             }
                             previousCenters = points
                             previousOrigin = origin
                             finger = current
                             point.consume()
                             if (!point.pressed) {
-                                val radius = size.width / 2f
-                                finish(selection.size >= 2 || (current - Offset(radius, radius)).getDistance() <= radius)
+                                if (dragging) {
+                                    val radius = size.width / 2f
+                                    finish(selection.size >= 2 || (current - Offset(radius, radius)).getDistance() <= radius)
+                                } else {
+                                    finger = null
+                                    select(first, tap = true)
+                                }
                                 break
                             }
                         }
                     } finally {
                         if (finger != null) {
-                            selection = emptyList()
+                            if (dragging) selection = emptyList()
                             finger = null
                         }
                     }
@@ -297,7 +322,7 @@ internal fun PlayArea(
                             onClick {
                                 if (shuffling || finger != null) false else {
                                     result = null
-                                    select(slot)
+                                    select(slot, tap = true)
                                     true
                                 }
                             }

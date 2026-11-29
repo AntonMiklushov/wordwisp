@@ -25,13 +25,17 @@ internal enum class Beat { Select, Back, Grid, Bonus, Hidden, Found, Miss, Shuff
 @Composable
 internal fun rememberFeedback(): (Beat, Int) -> Unit {
     val view = LocalView.current
+    val settings = LocalGameSettings.current
     val scope = rememberCoroutineScope()
-    val sound = remember { ClickPlayer() }
-    LaunchedEffect(sound) { withContext(Dispatchers.Default) { sound.prepare() } }
-    DisposableEffect(sound) { onDispose(sound::close) }
-    return remember(view, sound, scope) {
-        { beat, index ->
-            sound.play(beat, index)
+    val sound = remember(settings.sound) { if (settings.sound) ClickPlayer() else null }
+    if (sound != null) {
+        LaunchedEffect(sound) { withContext(Dispatchers.Default) { sound.prepare() } }
+        DisposableEffect(sound) { onDispose(sound::close) }
+    }
+    return remember(view, sound, scope, settings.haptics) {
+        feedback@{ beat, index ->
+            sound?.play(beat, index)
+            if (!settings.haptics) return@feedback
             val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
             val soft = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_FREQUENT_TICK else Haptic.CLOCK_TICK
             val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY

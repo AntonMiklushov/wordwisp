@@ -76,7 +76,7 @@ class AppShellTest {
                 for ((name, bytes) in engineAssets.zip(boot.assets)) {
                     assertTrue("Engine boot did not use bundled $name", assets.open(name).use { it.readBytes() }.contentEquals(bytes))
                 }
-                click("tier:EASY")
+                openPuzzle("tier:EASY")
                 tag("wheel").assertIsDisplayed()
             }
         } finally {
@@ -90,20 +90,20 @@ class AppShellTest {
         assertHome()
         assertDailyCard(1, "Mon")
         assertClickableTargets()
-        click("daily")
+        openPuzzle("daily")
         assertBoard(first)
         backToHome()
 
         shell.restart(launch)
         assertDailyCard(1, "Mon")
         repeat(2) {
-            click("daily")
+            openPuzzle("daily")
             assertBoard(first)
             backToHome()
         }
         shell.restart(launch.plusDays(1))
         assertDailyCard(2, "Tue")
-        click("daily")
+        openPuzzle("daily")
         assertBoard(shell.engine.daily(1))
         backToHome()
         click("archive")
@@ -116,7 +116,7 @@ class AppShellTest {
         val easy0 = shell.engine.endless(Tier.EASY, 0)
         val easy1 = shell.engine.endless(Tier.EASY, 1)
         val medium0 = shell.engine.endless(Tier.MEDIUM, 0)
-        click("tier:EASY")
+        openPuzzle("tier:EASY")
         assertBoard(easy0)
         val first = easy0.words.first { !easy0.reveal.containsAll(it.cells()) }
         drag(first.word, easy0)
@@ -124,39 +124,39 @@ class AppShellTest {
         val hinted = hint(easy0)
         val progress = easy0.reveal.toSet() + first.cells() + hinted
         backToHome()
-        click("tier:EASY")
+        openPuzzle("tier:EASY")
         assertBoard(easy0, progress)
 
         shell.restart()
         assertHome()
-        click("tier:EASY")
+        openPuzzle("tier:EASY")
         assertBoard(easy0, progress)
         solve(easy0)
         tag("result").assertIsDisplayed()
         assertClickableTargets()
-        click("next")
+        openPuzzle("next")
         assertBoard(easy1)
         backToHome()
-        click("tier:MEDIUM")
+        openPuzzle("tier:MEDIUM")
         assertBoard(medium0)
         backToHome()
         assertEquals(Stats(0, 0, 0, 0, 0, 0), stats())
         backToHome()
         shell.restart()
-        click("tier:EASY")
+        openPuzzle("tier:EASY")
         assertBoard(easy1)
     }
 
     @Test fun dailyHistoryShareAndArchiveApplyLocalDateAndHintRules() = withApp { shell ->
         val first = shell.engine.daily(0)
-        click("daily")
+        openPuzzle("daily")
         drag(first.words.first().word, first)
         backToHome()
         val started = stats()
         assertEquals(1, started.played)
         assertEquals(0, started.completed)
         backToHome()
-        click("daily")
+        openPuzzle("daily")
         solve(first)
         assertShare(first, 1, "Mon", emptySet(), 0, 1)
         assertClickableTargets()
@@ -164,7 +164,7 @@ class AppShellTest {
 
         val second = shell.engine.daily(1)
         shell.restart(launch.plusDays(1))
-        click("daily")
+        openPuzzle("daily")
         solve(second)
         backToHome()
         assertEquals(Stats(2, 2, 2, 2, 2, 2), stats())
@@ -172,7 +172,7 @@ class AppShellTest {
 
         val third = shell.engine.daily(2)
         shell.restart(launch.plusDays(2))
-        click("daily")
+        openPuzzle("daily")
         val touched = hint(third)
         assertEquals(Trace.Bonus, shell.engine.classify(third, "clot", emptySet()))
         drag("clot", third)
@@ -189,7 +189,7 @@ class AppShellTest {
         click("archive")
         for (number in 1..4) tag("archive:$number").assertIsDisplayed()
         tag("archive:5").assertDoesNotExist()
-        click("archive:4")
+        openPuzzle("archive:4")
         val archived = shell.engine.daily(3)
         assertBoard(archived)
         solve(archived)
@@ -229,7 +229,7 @@ class AppShellTest {
         assertEquals(persistedTheme, theme())
         if (!toggle("tapMode")) click("setting:tapMode")
         backToHome()
-        click("daily")
+        openPuzzle("daily")
         val level = shell.engine.daily(0)
         val camel = level.words.single { it.word == "camel" }
         val came = level.words.single { it.word == "came" }
@@ -270,6 +270,13 @@ class AppShellTest {
 
     private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.click(name: String) = tag(name).performClick()
+
+    private fun ComposeUiTest.openPuzzle(name: String) {
+        click(name)
+        waitUntilAtLeastOneExists(hasTestTag("grid"), timeoutMillis = 5_000, useUnmergedTree = true)
+        waitUntilAtLeastOneExists(hasTestTag("wheel"), timeoutMillis = 5_000, useUnmergedTree = true)
+    }
+
     private fun ComposeUiTest.label(name: String) = tag(name).fetchSemanticsNode().labels().joinToString(" ")
 
     private fun SemanticsNode.nodes(): List<SemanticsNode> = listOf(this) + children.flatMap { it.nodes() }

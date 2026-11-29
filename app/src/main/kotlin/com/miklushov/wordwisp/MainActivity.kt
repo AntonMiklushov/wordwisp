@@ -1,63 +1,184 @@
 package com.miklushov.wordwisp
 
+import android.content.SharedPreferences
 import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.Modifier
-import androidx.core.view.WindowCompat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.Saver
+import com.miklushov.wordwisp.engine.Cell
+import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
-import com.miklushov.wordwisp.engine.Trace
-import com.miklushov.wordwisp.ui.GameScreen
-import com.miklushov.wordwisp.ui.rememberPalette
+import com.miklushov.wordwisp.ui.App
+import com.miklushov.wordwisp.ui.GameSettings
+import com.miklushov.wordwisp.ui.Loading
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         volumeControlStream = AudioManager.STREAM_MUSIC
+        val prefs = getSharedPreferences("wordwisp", MODE_PRIVATE)
         setContent {
-            val dark = isSystemInDarkTheme()
-            SideEffect {
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !dark
-                    isAppearanceLightNavigationBars = !dark
+            val loaded by produceState<Result<Engine>?>(null) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching {
+                        fun read(name: String) = assets.open(name).use { it.readBytes() }
+                        Engine(read("lexicon.bin"), read("certified.bin"), read("dailies.bin"))
+                    }
                 }
             }
-            Box(Modifier.fillMaxSize().background(rememberPalette(demo.tier.ordinal).bg).safeDrawingPadding()) {
-                GameScreen(demo, ::classifyDemo, onSolved = {})
-            }
+            val engine = loaded?.getOrNull()
+            if (engine != null) App(engine, prefs, LocalDate::now)
+            else Loading(if (loaded == null) "Loading" else "Puzzles unavailable")
         }
     }
 }
 
-private val demo = Level(Tier.MEDIUM, "STONE", "STONE", listOf(
-    Placed("STONE", 0, 0, 0),
-    Placed("NOTES", 0, 3, 1),
-    Placed("SENT", 0, 0, 1),
-    Placed("TONE", 3, 0, 0),
-    Placed("SET", 4, 3, 0),
-    Placed("TON", 4, 5, 1),
-), emptyList(), emptyList(), 0.0, 0, 0)
+internal data class GameProgress(
+    val revealed: Set<Cell>, val hinted: Set<Cell> = emptySet(),
+    val bonus: List<String> = emptyList(), val hidden: List<String> = emptyList(),
+) {
+    val bonusCount get() = bonus.size + hidden.size
 
-private fun classifyDemo(word: String, found: Set<String>): Trace {
-    val index = demo.words.indexOfFirst { it.word == word }
-    return when {
-        word in found -> Trace.Found
-        index >= 0 -> Trace.Grid(index)
-        word in demoBonus -> Trace.Bonus
-        else -> Trace.None
+    fun encode(found: Set<String> = emptySet()) = JSONObject()
+        .put("revealed", revealed.packCells()).put("hinted", hinted.packCells())
+        .put("bonus", JSONArray(bonus)).put("hidden", JSONArray(hidden)).put("found", JSONArray(found))
+        .toString()
+
+    companion object {
+        fun decode(text: String): GameProgress = JSONObject(text).let {
+            GameProgress(it.getJSONArray("revealed").cells().toSet(), it.getJSONArray("hinted").cells().toSet(),
+                it.getJSONArray("bonus").strings(), it.getJSONArray("hidden").strings())
+        }
+        val saver = Saver<GameProgress, String>(save = { it.encode() }, restore = ::decode)
     }
 }
 
-private val demoBonus = setOf("NOTE", "ONSET", "TONES", "STENO", "NEST", "NETS", "TENS", "ONES", "NOSE",
-    "EONS", "TOES", "TONS", "ONE", "NET", "TEN", "TOE", "SON", "NOT", "EON", "ONS", "NOES", "SETON")
+internal val launchDate: LocalDate = LocalDate.of(2026, 11, 30)
+internal fun LocalDate.dailyIndex() = ChronoUnit.DAYS.between(launchDate, this).coerceIn(0, Int.MAX_VALUE.toLong() - 1).toInt()
+internal fun dailyDate(index: Int) = launchDate.plusDays(index.toLong())
+internal fun weekday(index: Int) = dailyDate(index).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+
+internal data class DailyStats(
+    val played: Int, val completed: Int, val current: Int, val longest: Int,
+    val clean: Int, val longestClean: Int,
+)
+
+internal data class GameResult(val seconds: Long, val streak: Int)
+
+internal class ProgressStore(private val prefs: SharedPreferences) {
+    fun settings() = GameSettings(prefs.getBoolean("tapMode", false), prefs.getBoolean("sound", true),
+        prefs.getBoolean("haptics", true), prefs.getString("theme", "system") ?: "system")
+
+    fun saveSettings(settings: GameSettings) {
+        prefs.edit().putBoolean("tapMode", settings.tapMode).putBoolean("sound", settings.sound)
+            .putBoolean("haptics", settings.haptics).putString("theme", settings.theme).apply()
+    }
+
+    fun endlessIndex(tier: Tier) = prefs.getInt("index:${tier.name}", 0)
+
+    fun advance(tier: Tier, index: Int, key: String) {
+        prefs.edit().putInt("index:${tier.name}", index + 1).remove("level:$key")
+            .remove("progress:$key").remove("start:$key").remove("result:$key").apply()
+    }
+
+    fun level(key: String): Level? = prefs.getString("level:$key", null)?.let { text ->
+        runCatching {
+            val a = JSONArray(text)
+            Level(Tier.valueOf(a.getString(0)), a.getString(1), a.getString(2), a.getJSONArray(3).items {
+                getJSONArray(it).let { w -> Placed(w.getString(0), w.getInt(1), w.getInt(2), w.getInt(3)) }
+            }, a.getJSONArray(4).cells(), a.getJSONArray(5).items { getInt(it) }, a.getDouble(6), a.getInt(7), a.getInt(8))
+        }.getOrNull()
+    }
+
+    fun start(key: String, level: Level, endless: Boolean, daily: Int?) {
+        if (prefs.contains("start:$key")) return
+        val edit = prefs.edit().putLong("start:$key", System.currentTimeMillis())
+        if (endless) edit.putString("level:$key", JSONArray(listOf(level.tier.name, level.wheel, level.root,
+            JSONArray(level.words.map { JSONArray(listOf(it.word, it.r, it.c, it.dir)) }),
+            level.reveal.packCells(), JSONArray(level.autoFound), level.difficulty, level.step, level.ops)).toString())
+        if (daily != null) edit.putDays("played", days("played") + daily)
+        edit.apply()
+    }
+
+    fun progress(key: String, level: Level) = prefs.getString("progress:$key", null)?.let {
+        runCatching { GameProgress.decode(it) }.getOrNull()
+    } ?: GameProgress(level.reveal.toSet())
+
+    fun saveProgress(key: String, progress: GameProgress, found: Set<String>) {
+        prefs.edit().putString("progress:$key", progress.encode(found)).apply()
+    }
+
+    fun result(key: String): GameResult? = prefs.getString("result:$key", null)?.let {
+        val a = JSONArray(it)
+        GameResult(a.getLong(0), a.getInt(1))
+    }
+
+    fun finish(key: String, daily: Int?, now: LocalDate, progress: GameProgress): GameResult {
+        result(key)?.let { return it }
+        val today = now.dailyIndex()
+        val edit = prefs.edit()
+        val completed = days("completed")
+        if (daily != null && now == dailyDate(daily) && completed.add(daily)) {
+            edit.putDays("completed", completed)
+            if (progress.hinted.isEmpty()) edit.putDays("clean", days("clean") + daily)
+        }
+        val end = if (today in completed) today else today - 1
+        val seconds = ((System.currentTimeMillis() - prefs.getLong("start:$key", System.currentTimeMillis())) / 1000)
+            .coerceAtLeast(0)
+        val result = GameResult(seconds, currentRun(completed, end))
+        edit.putString("result:$key", JSONArray(listOf(result.seconds, result.streak)).toString()).apply()
+        return result
+    }
+
+    fun stats(today: Int): DailyStats {
+        val completed = days("completed")
+        val clean = days("clean")
+        val end = if (today in completed) today else today - 1
+        return DailyStats(days("played").size, completed.size, currentRun(completed, end), maxRun(completed),
+            currentRun(clean, end), maxRun(clean))
+    }
+
+    private fun days(name: String) = prefs.getStringSet("daily:$name", emptySet()).orEmpty()
+        .mapNotNullTo(mutableSetOf()) { it.toIntOrNull() }
+
+    private fun SharedPreferences.Editor.putDays(name: String, days: Set<Int>) =
+        putStringSet("daily:$name", days.mapTo(mutableSetOf(), Int::toString))
+}
+
+private fun currentRun(days: Set<Int>, end: Int): Int {
+    var count = 0
+    while (end - count in days) count++
+    return count
+}
+
+private fun maxRun(days: Set<Int>): Int {
+    var start = -2
+    var last = -2
+    var longest = 0
+    for (day in days.sorted()) {
+        if (day != last + 1) start = day
+        last = day
+        longest = maxOf(longest, day - start + 1)
+    }
+    return longest
+}
+
+private fun <T> JSONArray.items(read: JSONArray.(Int) -> T) = List(length()) { read(it) }
+private fun JSONArray.strings() = items { getString(it) }
+private fun JSONArray.cells() = items { getInt(it).let { point -> Cell(point / 16, point % 16) } }
+private fun Collection<Cell>.packCells() = JSONArray(map { it.r * 16 + it.c })

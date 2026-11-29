@@ -1,5 +1,8 @@
 package com.miklushov.wordwisp.ui
 
+import android.content.Intent
+import android.content.SharedPreferences
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -11,14 +14,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +41,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -55,22 +60,244 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.core.view.WindowCompat
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+import com.miklushov.wordwisp.GameProgress
+import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
+import com.miklushov.wordwisp.dailyIndex
 import com.miklushov.wordwisp.engine.Cell
+import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
-import kotlinx.coroutines.flow.collect
+import com.miklushov.wordwisp.weekday
+import java.time.LocalDate
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.withContext
+
+@Composable
+fun App(engine: Engine, prefs: SharedPreferences, today: () -> LocalDate) {
+    val store = remember(prefs) { ProgressStore(prefs) }
+    var settings by remember(store) { mutableStateOf(store.settings()) }
+    var screen by rememberSaveable { mutableStateOf("home") }
+    val home = { screen = "home" }
+    fun update(next: GameSettings) {
+        store.saveSettings(next)
+        settings = next
+    }
+
+    BackHandler(enabled = screen != "home", onBack = home)
+    CompositionLocalProvider(LocalGameSettings provides settings) {
+        val palette = rememberPalette(Tier.MEDIUM.ordinal)
+        val activity = LocalActivity.current
+        val dark = settings.dark()
+        SideEffect {
+            activity?.window?.let { window ->
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+            val day = today().dailyIndex()
+            when (screen) {
+                "home" -> Page("home-screen") {
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Label("Wordwisp", 30, palette.ink, bold = true)
+                        Label("Streak ${store.stats(day).current}", 16, palette.ink, Modifier.testTag("streak"))
+                    }
+                    Menu("daily", "Daily #${day + 1} · ${weekday(day)}", palette, accent = true) {
+                        screen = "daily:$day"
+                    }
+                    Label("Endless", 22, palette.ink, bold = true)
+                    for (tier in Tier.entries) {
+                        Menu("tier:${tier.name}", "${tier.title()} #${store.endlessIndex(tier) + 1}", palette) {
+                            screen = "endless:${tier.name}:${store.endlessIndex(tier)}"
+                        }
+                    }
+                    Menu("archive", "Archive", palette) { screen = "archive" }
+                    Menu("stats", "Stats", palette) { screen = "stats" }
+                    Menu("settings", "Settings", palette) { screen = "settings" }
+                }
+                "archive" -> LazyColumn(Modifier.widthIn(max = 540.dp).fillMaxSize().testTag("archive-screen"),
+                    contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { Label("Archive", 27, palette.ink, bold = true) }
+                    if (day == 0) item { Label("No past dailies", 16, palette.muted) }
+                    items(day) { offset ->
+                        val index = day - offset - 1
+                        Menu("archive:${index + 1}", "#${index + 1} · ${weekday(index)}", palette) {
+                            screen = "archive:$index"
+                        }
+                    }
+                    item { Menu("home", "Home", palette, onClick = home) }
+                }
+                "stats" -> Page("stats-screen") {
+                    val stats = store.stats(day)
+                    Label("Stats", 27, palette.ink, bold = true)
+                    for (text in listOf("Played: ${stats.played}", "Completed: ${stats.completed}",
+                        "Current streak: ${stats.current}", "Max streak: ${stats.longest}",
+                        "Current clean streak: ${stats.clean}", "Max clean streak: ${stats.longestClean}")) {
+                        Label(text, 17, palette.ink)
+                    }
+                    Menu("home", "Home", palette, onClick = home)
+                }
+                "settings" -> Page("settings-screen") {
+                    Label("Settings", 27, palette.ink, bold = true)
+                    Toggle("tapMode", "Tap mode", settings.tapMode, palette) { update(settings.copy(tapMode = it)) }
+                    Toggle("sound", "Sound", settings.sound, palette) { update(settings.copy(sound = it)) }
+                    Toggle("haptics", "Haptics", settings.haptics, palette) { update(settings.copy(haptics = it)) }
+                    Menu("setting:theme", "Theme · ${settings.theme.replaceFirstChar { it.titlecase() }}", palette) {
+                        val themes = listOf("system", "light", "dark")
+                        update(settings.copy(theme = themes[(themes.indexOf(settings.theme) + 1) % themes.size]))
+                    }
+                    Menu("licences", "Licences", palette) { screen = "notices" }
+                    Menu("home", "Home", palette, onClick = home)
+                }
+                "notices" -> Page("notices") {
+                    val assets = LocalContext.current.assets
+                    val text = remember(assets) { assets.open("NOTICES.txt").bufferedReader().use { it.readText() } }
+                    Label(text, 14, palette.ink, multiline = true)
+                    Menu("home", "Home", palette, onClick = home)
+                }
+                else -> key(screen) {
+                    PuzzleScreen(engine, store, screen, today, palette, home) { screen = it }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PuzzleScreen(
+    engine: Engine, store: ProgressStore, route: String, today: () -> LocalDate,
+    palette: Palette, home: () -> Unit, navigate: (String) -> Unit,
+) {
+    val index = route.substringAfterLast(':').toInt()
+    val kind = route.substringBefore(':')
+    val tier = if (kind == "endless") Tier.valueOf(route.split(':')[1]) else null
+    val daily = index.takeIf { kind == "daily" }
+    val loaded by produceState<Result<Level>?>(null, engine) {
+        value = withContext(Dispatchers.Default) {
+            runCatching { if (tier == null) engine.daily(index) else store.level(route) ?: engine.endless(tier, index) }
+        }
+    }
+    val level = loaded?.getOrNull()
+    if (level == null) {
+        Loading(if (loaded == null) "Loading" else "Puzzle unavailable")
+        return
+    }
+
+    LaunchedEffect(level) { store.start(route, level, tier != null, daily) }
+    var progress by remember { mutableStateOf(store.progress(route, level)) }
+    var result by remember { mutableStateOf(store.result(route)) }
+    val subtitle = if (tier == null) "Daily #${index + 1} · ${weekday(index)}" else "${tier.title()} #${index + 1}"
+    val solved = result
+    if (solved == null) {
+        PlayGame(level, { word, found -> engine.classify(level, word.lowercase(), found) },
+            onSolved = { result = store.finish(route, daily, today(), progress) },
+            Modifier.testTag("game"), progress, onProgress = { next, found ->
+                progress = next
+                store.saveProgress(route, next, found)
+            }, subtitle)
+    } else Page("result") {
+        Label("Solved", 30, palette.ink, bold = true)
+        Label(subtitle, 17, palette.muted)
+        val total = level.words.size
+        Label("$total/$total words · +${progress.bonusCount} bonus", 17, palette.ink)
+        Label("${solved.seconds / 60}:${(solved.seconds % 60).toString().padStart(2, '0')}", 17, palette.ink)
+        if (tier == null) {
+            val context = LocalContext.current
+            val squares = level.words.joinToString("") { word ->
+                if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
+            }
+            val hints = progress.hinted.size
+            val share = "Wordwisp #${index + 1} · ${weekday(index)}\n$squares  $total/$total\n" +
+                "+${progress.bonusCount} bonus · $hints ${if (hints == 1) "hint" else "hints"} · streak ${solved.streak}"
+            Menu("share", "Share", palette, accent = true, description = share) {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, share)
+                context.startActivity(Intent.createChooser(send, null))
+            }
+        } else Menu("next", "Next", palette, accent = true) {
+            store.advance(tier, index, route)
+            navigate("endless:${tier.name}:${index + 1}")
+        }
+        Menu("home", "Home", palette, onClick = home)
+    }
+}
+
+@Composable
+internal fun Loading(text: String = "Loading") {
+    val p = rememberPalette(Tier.MEDIUM.ordinal)
+    Box(Modifier.fillMaxSize().background(p.bg), contentAlignment = Alignment.Center) {
+        Label(text, 17, p.ink, if (text == "Loading") Modifier.testTag("loading") else Modifier)
+    }
+}
+
+@Composable
+private fun Page(tag: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.widthIn(max = 540.dp).fillMaxSize().testTag(tag)
+        .verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(8.dp), content = content)
+}
+
+@Composable
+private fun Menu(tag: String, text: String, p: Palette, accent: Boolean = false,
+                 description: String? = null, onClick: () -> Unit) {
+    Box(Modifier.menuSurface(if (accent) p.accent else p.surface, tag)
+        .clickable(role = Role.Button, onClick = onClick)
+        .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description })
+        .padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+        Label(text, 17, if (accent) p.onAccent else p.ink)
+    }
+}
+
+@Composable
+private fun Toggle(name: String, text: String, on: Boolean, p: Palette, change: (Boolean) -> Unit) {
+    Row(Modifier.menuSurface(p.surface, "setting:$name")
+        .toggleable(value = on, role = Role.Switch, onValueChange = change).padding(horizontal = 16.dp),
+        Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Label(text, 17, p.ink)
+        Label(if (on) "On" else "Off", 16, p.muted)
+    }
+}
+
+private fun Modifier.menuSurface(color: androidx.compose.ui.graphics.Color, tag: String) =
+    fillMaxWidth().heightIn(min = 48.dp).background(color, RoundedCornerShape(14.dp)).testTag(tag)
+
+private fun Tier.title() = name.lowercase().replaceFirstChar { it.titlecase() }
+
+internal data class GameSettings(
+    val tapMode: Boolean = false, val sound: Boolean = true, val haptics: Boolean = true,
+    val theme: String = "system",
+) {
+    @Composable fun dark() = when (theme) {
+        "light" -> false
+        "dark" -> true
+        else -> isSystemInDarkTheme()
+    }
+}
+
+internal val LocalGameSettings = staticCompositionLocalOf { GameSettings() }
 
 @Composable
 fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved: () -> Unit,
                modifier: Modifier = Modifier) {
+    PlayGame(level, classify, onSolved, modifier, GameProgress(level.reveal.toSet()), { _, _ -> })
+}
+
+@Composable
+internal fun PlayGame(
+    level: Level, classify: (String, Set<String>) -> Trace, onSolved: () -> Unit, modifier: Modifier,
+    initial: GameProgress, onProgress: (GameProgress, Set<String>) -> Unit, subtitle: String? = null,
+) {
+    val tapMode = LocalGameSettings.current.tapMode
     val palette = rememberPalette(level.tier.ordinal)
     val feedback = rememberFeedback()
     key(level.tier.name, level.wheel, level.root, level.words, level.reveal,
@@ -78,7 +305,7 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
         val wordCells = remember { level.words.map { it.cells() } }
         val cells = remember {
             buildMap { level.words.forEachIndexed { i, placed ->
-                wordCells[i].forEachIndexed { j, cell -> put(cell, placed.word[j].toString()) }
+                wordCells[i].forEachIndexed { j, cell -> put(cell, placed.word[j].uppercase()) }
             } }
         }
         val positions = remember { cells.keys.toList() }
@@ -90,25 +317,21 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                 (rows - 1 - (positions.minOfOrNull { it.r } ?: 0) - (positions.maxOfOrNull { it.r } ?: 0)) / 2f,
             )
         }
-        val visibilitySaver = remember {
-            Saver<Set<Cell>, IntArray>(
-                save = { shown -> positions.indices.filter { positions[it] in shown }.toIntArray() },
-                restore = { indices -> indices.mapTo(mutableSetOf()) { positions[it] } },
-            )
-        }
-        var revealed by rememberSaveable(stateSaver = visibilitySaver) { mutableStateOf(level.reveal.toSet()) }
-        var bonus by rememberSaveable { mutableStateOf(emptyList<String>()) }
-        var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
+        var progress by rememberSaveable(stateSaver = GameProgress.saver) { mutableStateOf(initial) }
         var showBonus by rememberSaveable { mutableStateOf(false) }
         var completed by rememberSaveable { mutableStateOf(false) }
         var pulse by remember { mutableStateOf(0 to emptyList<Cell>()) }
         var flights by remember { mutableStateOf(emptyList<Flight>()) }
         val foundIndices by remember {
-            derivedStateOf { wordCells.indices.filter { revealed.containsAll(wordCells[it]) } }
+            derivedStateOf { wordCells.indices.filter { progress.revealed.containsAll(wordCells[it]) } }
         }
         val found by remember { derivedStateOf { foundIndices.mapTo(mutableSetOf()) { level.words[it].word } } }
         val filled = remember(foundIndices) { foundIndices.flatMapTo(mutableSetOf()) { wordCells[it] } }
         val solved = found.size == level.words.size
+        fun update(next: GameProgress) {
+            progress = next
+            onProgress(next, found)
+        }
         LaunchedEffect(solved) {
             if (solved && !completed) {
                 completed = true
@@ -136,21 +359,22 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
             fun y(px: Int) = with(density) { (px - origin.y).toDp() }.coerceIn(0.dp, height)
 
             val fullHeader = minOf(height, if (height < 520.dp) 56.dp else 84.dp)
+            val minWord = if (tapMode) 48.dp else 32.dp
             val minGridHeight = (16 + 24 * rows + 4 * (rows - 1)).dp
             val stackHeader = if (horizontal) fullHeader else
-                (height - minGridHeight - minimumWheel - 32.dp).coerceIn(0.dp, fullHeader)
+                (height - minGridHeight - minimumWheel - minWord).coerceIn(0.dp, fullHeader)
                     .takeIf { it >= 32.dp } ?: 0.dp
             val stackRoom = if (horizontal) height - y(hinge!!.bottom) else
-                (height - stackHeader - minGridHeight).coerceAtLeast(minOf(minimumWheel + 32.dp, height - stackHeader))
+                (height - stackHeader - minGridHeight).coerceAtLeast(minOf(minimumWheel + minWord, height - stackHeader))
             val stackCap = if (horizontal) 440.dp else
                 minOf(420.dp, floor((height - stackHeader).value * .42f).dp).coerceAtLeast(minimumWheel)
-            val stackPlay = measurePlay(width, stackRoom, stackCap)
+            val stackPlay = measurePlay(width, stackRoom, stackCap, minWord)
             val stackBottom = if (horizontal) y(hinge!!.top) else height - stackPlay.height
             val stackGrid = measureGrid(width, stackBottom - stackHeader, cols, rows)
 
             val leftWidth = if (vertical) x(hinge!!.left) else width / 2
             val rightStart = if (vertical) x(hinge!!.right) else leftWidth
-            val sidePlay = measurePlay(width - rightStart, height - fullHeader, 440.dp)
+            val sidePlay = measurePlay(width - rightStart, height - fullHeader, 440.dp, minWord)
             val sideGrid = measureGrid(leftWidth, height - fullHeader, cols, rows)
             // Keep the 48 dp bounds padding and enough ring radius for nonoverlapping 44 dp hits.
             val touchWheel = (48 + 44 / sin(Math.PI / level.wheel.length.coerceAtLeast(2))).toFloat().dp
@@ -176,7 +400,8 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                 .padding(horizontal = 20.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Column {
                     Label("Wordwisp", 17, palette.ink, bold = true)
-                    if (header >= 52.dp) Label(level.tier.name.lowercase().replaceFirstChar { it.titlecase() }, 13, palette.muted)
+                    if (header >= 52.dp) Label(subtitle ?: level.tier.name.lowercase().replaceFirstChar { it.titlecase() },
+                        13, palette.muted)
                 }
                 Box(Modifier.background(palette.surface, CircleShape).padding(horizontal = 11.dp, vertical = 6.dp)
                     .semantics { contentDescription = "${found.size} of ${level.words.size} words found" }) {
@@ -184,32 +409,34 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                 }
             }
             Box(Modifier.offset(y = header).size(gridWidth, gridHeight), contentAlignment = Alignment.Center) {
-                Crossword(cells, rows, cols, gridOffset, grid, filled, revealed, pulse, flights, palette)
+                Crossword(cells, rows, cols, gridOffset, grid, filled, progress.revealed, pulse, flights, palette)
             }
             PlayArea(
-                level.wheel, play.wheel, width - playX, play.word, play.controlsBelow,
-                bonus.size + hidden.size, palette, feedback,
+                level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
+                progress.bonusCount, palette, feedback,
                 modifier = Modifier.offset(x = playX, y = playY),
                 onHint = {
-                    positions.filterNot(revealed::contains).randomOrNull()?.let {
-                        revealed = revealed + it
+                    positions.filterNot(progress.revealed::contains).randomOrNull()?.let {
+                        update(progress.copy(revealed = progress.revealed + it, hinted = progress.hinted + it))
                         feedback(Beat.Hint, 0)
                     }
                 },
                 onBonus = { showBonus = true },
                 submit = { word, starts ->
-                    val result = classify(word, found)
+                    val verdict = classify(word, found)
+                    val result = if (verdict is Trace.Grid && level.words[verdict.index].word in found)
+                        Trace.Found else verdict
                     when (result) {
                         is Trace.Grid -> {
                             val hit = wordCells[result.index]
-                            if (!revealed.containsAll(hit)) {
+                            if (!progress.revealed.containsAll(hit)) {
                                 val stride = grid.cell + grid.gap
                                 val left = (gridWidth - stride * cols + grid.gap + grid.cell) / 2
                                 val top = header + (gridHeight - stride * rows + grid.gap + grid.cell) / 2
                                 flights = flights + with(density) {
                                     hit.mapIndexedNotNull { i, cell ->
                                         val start = starts.getOrNull(i)
-                                        if (start == null || cell in revealed) null else Flight(
+                                        if (start == null || cell in progress.revealed) null else Flight(
                                             cell, cells.getValue(cell), start - origin, Offset(
                                                 (left + stride * (cell.c + gridOffset.x)).toPx(),
                                                 (top + stride * (cell.r + gridOffset.y)).toPx(),
@@ -217,20 +444,20 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                                         )
                                     }
                                 }
-                                revealed = revealed + hit
+                                update(progress.copy(revealed = progress.revealed + hit))
                                 if (found.size < level.words.size) feedback(Beat.Grid, 0)
                             }
                         }
                         Trace.Bonus, Trace.Hidden -> {
                             val listed = result == Trace.Bonus
-                            val known = if (listed) bonus else hidden
+                            val known = if (listed) progress.bonus else progress.hidden
                             if (word in known) feedback(Beat.Found, 0) else {
-                                if (listed) bonus = bonus + word else hidden = hidden + word
+                                update(if (listed) progress.copy(bonus = known + word) else progress.copy(hidden = known + word))
                                 feedback(if (listed) Beat.Bonus else Beat.Hidden, 0)
                             }
                         }
                         Trace.Found -> {
-                            pulse = pulse.first + 1 to (wordCells.getOrNull(level.words.indexOfFirst { it.word == word })
+                            pulse = pulse.first + 1 to (wordCells.getOrNull(level.words.indexOfFirst { it.word.equals(word, ignoreCase = true) })
                                 ?: emptyList())
                             feedback(Beat.Found, 0)
                         }
@@ -248,7 +475,7 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                     .background(palette.surface, RoundedCornerShape(16.dp))
                     .clickable { showBonus = false }.verticalScroll(rememberScrollState()).padding(20.dp)) {
                     Label("Bonus words", 17, palette.ink, bold = true)
-                    for (word in bonus.ifEmpty { listOf("No bonus words yet") }) Label(word, 16, palette.ink)
+                    for (word in progress.bonus.ifEmpty { listOf("No bonus words yet") }) Label(word, 16, palette.ink)
                 }
             }
         }
@@ -297,11 +524,11 @@ private data class PlayFit(val wheel: Dp, val word: Dp, val bottom: Dp, val cont
     val height get() = wheel + word + bottom + if (controlsBelow) controlsRowHeight else 0.dp
 }
 
-private fun measurePlay(width: Dp, height: Dp, cap: Dp): PlayFit {
+private fun measurePlay(width: Dp, height: Dp, cap: Dp, minWord: Dp): PlayFit {
     val limit = minOf(width, (width - 64.dp).coerceAtLeast(minimumWheel), cap)
     val controlsBelow = width < cornerControlsWidth(limit)
     val room = (height - if (controlsBelow) controlsRowHeight else 0.dp).coerceAtLeast(0.dp)
-    val word = (room - minimumWheel).coerceIn(minOf(room, 32.dp), minOf(room, 56.dp))
+    val word = (room - minimumWheel).coerceIn(minOf(room, minWord), minOf(room, 56.dp))
     val bottom = (room - minimumWheel - word).coerceIn(0.dp, 16.dp)
     return PlayFit(minOf(limit, room - word - bottom), word, bottom, controlsBelow)
 }
@@ -365,7 +592,7 @@ internal data class Palette(
 
 @Composable
 internal fun rememberPalette(tier: Int): Palette {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalGameSettings.current.dark()
     return remember(tier, dark) {
         val hue = listOf(165, 250, 315, 45)[tier] * Math.PI / 180
         fun color(l: Float, c: Float) = Color(l, c * cos(hue).toFloat(), c * sin(hue).toFloat(),
@@ -384,13 +611,14 @@ private val lexend = FontFamily(
 
 @Composable
 internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = Modifier,
-                   bold: Boolean = false, spaced: Boolean = false, fixed: Boolean = false) {
+                   bold: Boolean = false, spaced: Boolean = false, fixed: Boolean = false,
+                   multiline: Boolean = false) {
     val style = TextStyle(color = color, fontFamily = lexend,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
         fontSize = if (fixed) with(LocalDensity.current) { size.dp.toSp() } else size.sp,
         letterSpacing = if (spaced) (size * .1f).sp else 0.sp)
     if (fixed) BasicText(remember(text) { AnnotatedString(text) }, modifier, style, maxLines = 1, softWrap = false)
-    else BasicText(text, modifier, style, maxLines = 1, softWrap = false)
+    else BasicText(text, modifier, style, maxLines = if (multiline) Int.MAX_VALUE else 1, softWrap = multiline)
 }
 
 @Composable
