@@ -1,0 +1,134 @@
+package com.miklushov.wordwisp.engine
+
+private data class Preference(val word: Candidate, val score: Double)
+private data class Move(val placement: Placement, val fit: Fit, val score: Double)
+private data class Child(val state: State, val key: LayoutKey, val score: Double)
+
+private class LayoutKey(st: State) : Comparable<LayoutKey> {
+    private val words = LongArray(st.words.size) { i ->
+        val w = st.words[i]
+        val cell = w.start - st.box.top * STRIDE - st.box.left
+        (((2 * cell + w.dir).toLong()) shl 24) or w.word.id.toLong()
+    }.apply { sort() }
+    private val hash = words.contentHashCode()
+
+    override fun equals(other: Any?) = other is LayoutKey && words.contentEquals(other.words)
+    override fun hashCode() = hash
+    override fun compareTo(other: LayoutKey): Int {
+        for (i in 0 until minOf(words.size, other.words.size)) {
+            val cmp = words[i].compareTo(other.words[i])
+            if (cmp != 0) return cmp
+        }
+        return words.size.compareTo(other.words.size)
+    }
+}
+
+private val moveOrder = compareByDescending<Move> { it.score }
+    .thenBy { it.placement.word.id }.thenBy { it.placement.start }.thenBy { it.placement.dir }
+private val childOrder = compareByDescending<Child> { it.score }.thenBy { it.key }
+
+internal fun search(lex: Lexicon, rules: Rules, rootId: Int, rng: Rng, ops: Ops): Pair<State, Metrics>? {
+    val ids = lex.spell(lex.words[rootId]).filter { it != rootId && rules.allows(lex, it) }
+    val words = (ids + rootId).mapIndexed { i, id ->
+        Candidate(id, lex.words[id], lex.keys[id], lex.logs[id], i, ids.size + 1)
+    }
+    for (i in words.indices) for (j in 0 until i) {
+        val duplicate = nearDuplicate(words[i].text, words[j].text)
+        words[i].duplicates[j] = duplicate
+        words[j].duplicates[i] = duplicate
+    }
+    val candidates = words.dropLast(1)
+    val pool = candidates.associateBy { it.text }
+    val inflected = candidates.map { lex.inflected(it.text) }
+    val start = State().apply { put(Placement(words.last(), ORIGIN, 0)) }
+    var best: Pair<State, Metrics>? = null
+    var bestScore = Double.NEGATIVE_INFINITY
+    repeat(rules.restarts) {
+        val order = candidates.map { w ->
+            Preference(w, (w.text.length - 2) - 0.015 * w.log + 1.5 * rng.unit() - if (inflected[w.order]) 1.0 else 0.0)
+        }.sortedWith(compareByDescending<Preference> { it.score }.thenBy { it.word.id })
+        var beam = listOf(start)
+        val seen = HashSet<LayoutKey>()
+        while (beam.isNotEmpty() && ops.count < rules.budget) {
+            val children = ArrayList<State>()
+            for (st in beam) {
+                if (st.words.size >= rules.maxWords) continue
+                for (move in moves(st, order, rules, pool, rng, ops)) {
+                    val child = st.copy()
+                    child.put(move.placement)
+                    val short = child.short
+                    for (extra in move.fit.incidental) child.put(extra)
+                    child.short = short
+                    child.box = move.fit.box
+                    children.add(child)
+                }
+            }
+            val next = ArrayList<Child>(children.size)
+            for (child in children) {
+                val key = LayoutKey(child)
+                if (!seen.add(key)) continue
+                ops.count += 2 * child.words.size
+                val metrics = child.metrics()
+                val score = metrics.score()
+                val stripped = if (metrics.hanging > 0) stripHangs(child) else child
+                val gated = if (stripped === child) metrics else stripped.metrics()
+                val pick = gated.score() + gated.effective
+                if (pick > bestScore && gated.passes(rules)) {
+                    best = stripped to gated
+                    bestScore = pick
+                }
+                next.add(Child(child, key, score + 0.5 * metrics.n + 0.5 * rng.unit()))
+            }
+            next.sortWith(childOrder)
+            beam = next.take(rules.beam).map { it.state }
+        }
+    }
+    return best
+}
+
+private fun moves(
+    st: State, order: List<Preference>, rules: Rules, pool: Map<String, Candidate>, rng: Rng, ops: Ops,
+): List<Move> {
+    val letters = Array(26) { ArrayList<Int>() }
+    for (i in 0 until st.size) {
+        val p = st.positions[i]
+        val cell = st.cells[p].toInt()
+        if (cell and CROSSED != CROSSED) letters[(cell and LETTER) - 1].add(2 * p + if (cell and 32 != 0) 1 else 0)
+    }
+    val moves = ArrayList<Move>()
+    val tried = IntArray(2 * st.cells.size)
+    for ((word, pref) in order) {
+        ops.count += st.words.size
+        val n = word.text.length
+        if ((rules.dense && n < rules.minLen) || !st.allows(word, rules) || (n == 3 && st.short >= rules.short)) continue
+        ops.count++
+        for ((j, ch) in word.text.withIndex()) for (anchor in letters[ch - 'a']) {
+            val dir = anchor and 1
+            val start = anchor / 2 - j * stride(dir)
+            val position = 2 * start + dir
+            if (tried[position] == word.order + 1) continue
+            tried[position] = word.order + 1
+            val fit = check(st, word, start, dir, rules, pool, ops) ?: continue
+            val placed = Placement(word, start, dir)
+            if (fit.incidental.isNotEmpty()) {
+                val tmp = st.copy()
+                tmp.put(placed)
+                if (!fit.incidental.all { tmp.allows(it.word, rules).also { allowed -> if (allowed) tmp.put(it) } }) continue
+            }
+            val xs = fit.crossings + fit.incidental.sumOf { it.word.text.length - 1 }
+            val grow = fit.box.rows + fit.box.cols - st.box.rows - st.box.cols
+            val hang = fit.crossings == 1 && fit.incidental.isEmpty() &&
+                (st.cells[start] != 0.toByte() || st.cells[placed.cell(n - 1)] != 0.toByte())
+            val value = 8 * (xs - 1) + 1.5 * n + pref - 0.6 * grow - 3 * (if (hang) 1 else 0)
+            moves.add(Move(placed, fit, value + 2 * rng.unit()))
+        }
+        if (ops.count >= rules.budget) break
+    }
+    moves.sortWith(moveOrder)
+    if (rules.beam == 1 && moves.isNotEmpty()) {
+        val u = rng.unit()
+        val k = if (u < 0.6) 0 else if (u < 0.85) 1 else 2
+        return listOf(moves[minOf(k, moves.lastIndex)])
+    }
+    return moves.take(rules.moves)
+}

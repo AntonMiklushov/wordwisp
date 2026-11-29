@@ -1,0 +1,102 @@
+package com.miklushov.wordwisp.engine
+
+internal const val GEN_VERSION = 1
+internal const val DICT_VERSION = 1
+internal const val PROBE_SEED = 0L
+
+internal data class Rules(
+    val wheel: IntRange, val effective: IntRange, val rank: Int, val rootRank: Int, val richness: Int,
+    val short: Int, val duplicates: Int, val reveal: Int, val budget: Int, val dense: Boolean = false,
+    val width: Int = 9, val height: Int = 7, val minLen: Int = 3, val full: Int = 0,
+) {
+    val family = if (dense) 2 else 1
+    val beam = if (dense) 8 else 1
+    val moves = if (dense) 6 else 3
+    val restarts = if (dense) 2 else 16
+    val maxWords = effective.last + full
+    val loops = if (dense) 2 else 1
+
+    fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean =
+        lex.rank[id] in 1..rankCap && lex.scowl[id] <= (if (dense && lex.words[id].length > 3) 50 else 35)
+}
+
+internal val Tier.rules: Rules get() = tiers[ordinal]
+internal val Tier.id: Long get() = ordinal + 1L
+
+private val tiers = listOf(
+    Rules(5..5, 4..7, 12_000, 12_000, 6, 4, 1, 15, 90_000),
+    Rules(6..6, 6..9, 15_000, 8_000, 9, 3, 1, 5, 120_000),
+    Rules(6..7, 8..11, 25_000, 12_000, 12, 3, 1, 0, 450_000, dense = true, full = 2),
+    Rules(7..8, 10..14, 40_000, 20_000, 14, 0, 0, 0, 600_000, dense = true, width = 10, height = 8, minLen = 4, full = 3),
+)
+
+internal fun roots(lex: Lexicon, tier: Tier): List<Int> {
+    val t = tier.rules
+    val seen = HashSet<String>()
+    return lex.words.indices.filter { id ->
+        val word = lex.words[id]
+        val key = lex.keys[id]
+        lex.has(id, ANSWER) && word.length in t.wheel && t.allows(lex, id, t.rootRank) && key !in seen &&
+            word.count { it == 's' } <= 1 && !(word.endsWith('s') && lex.inflected(word)) &&
+            lex.spell(word, t.minLen).filter { t.allows(lex, it) }.distinctBy { lex.keys[it] }.size >= t.richness &&
+            seen.add(key)
+    }
+}
+
+internal class Ops(var count: Int = 0)
+
+private fun levelRng(tier: Tier, root: String, seed: Long): Rng {
+    val packedRoot = root.withIndex().sumOf { (i, ch) -> ch.code.toLong() shl (5 * i) }
+    return Rng(mix(GEN_VERSION.toLong(), tier.id, seed, packedRoot))
+}
+
+internal fun certifies(lex: Lexicon, tier: Tier, rootId: Int): Boolean =
+    search(lex, tier.rules, rootId, levelRng(tier, lex.words[rootId], PROBE_SEED), Ops()) != null
+
+internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int, salt: Long = 0): Level {
+    require(index >= 0)
+    val cycle = (index / certified.size).toLong()
+    val permutation = if (salt == 0L) mix(tier.id, cycle) else mix(tier.id, cycle, salt)
+    val rootId = certified[permIndex(certified.size, index % certified.size, permutation)]
+    val seedIndex = if (salt == 0L) index.toLong() else mix(salt, index.toLong()) and 0x7fffffff
+    val seeds = longArrayOf(seedIndex + 1, mix(seedIndex, 1) and 0x7fffffff, mix(seedIndex, 2) and 0x7fffffff, PROBE_SEED)
+    var total = 0
+    for ((step, seed) in seeds.withIndex()) {
+        val ops = Ops()
+        val root = lex.words[rootId]
+        val rng = levelRng(tier, root, seed)
+        val best = search(lex, tier.rules, rootId, rng, ops)
+        total += ops.count
+        if (best != null) return assemble(tier, root, best.first, best.second, rng).copy(step = step, ops = total)
+    }
+    error("Certified root ${lex.words[rootId]} failed its probe for $tier")
+}
+
+private fun assemble(tier: Tier, root: String, state: State, metrics: Metrics, rng: Rng): Level {
+    val box = state.box
+    val transposed = box.rows > box.cols
+    fun cell(p: Int): Cell {
+        val r = row(p) - box.top
+        val c = col(p) - box.left
+        return if (transposed) Cell(c, r) else Cell(r, c)
+    }
+    val words = state.words.map { word ->
+        val (r, c) = cell(word.start)
+        Placed(word.word.text, r, c, if (transposed) 1 - word.dir else word.dir)
+    }
+    val wheel = root.toCharArray()
+    for (i in wheel.lastIndex downTo 1) {
+        val j = rng.below(i + 1)
+        val letter = wheel[i]
+        wheel[i] = wheel[j]
+        wheel[j] = letter
+    }
+    val cross = (0 until state.size).filter { state.crossed(state.positions[it]) }
+        .map { cell(state.positions[it]) }.sortedWith(compareBy(Cell::r, Cell::c)).toMutableList()
+    val t = tier.rules
+    val reveal = List(minOf((t.reveal * state.size + 50) / 100, cross.size)) { cross.removeAt(rng.below(cross.size)) }
+    val autoFound = words.indices.filter { i -> state.words[i].let { w -> (0 until w.word.text.length).all { state.crossed(w.cell(it)) } } }
+    val d = (root.length - 4) + 0.3 * metrics.effective + 0.8 * (metrics.meanLen - 3) + (metrics.lrank - 3) +
+        (if (t.dense) 1 else 0) + (if (t.minLen >= 4) 1 else 0) - 0.8 * (metrics.cpw / 2) - 0.03 * t.reveal
+    return Level(tier, wheel.concatToString(), root, words, reveal, autoFound, d, 0, 0)
+}

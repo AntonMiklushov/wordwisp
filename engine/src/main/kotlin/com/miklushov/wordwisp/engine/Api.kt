@@ -30,7 +30,11 @@ sealed interface Trace {
 }
 
 class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
-    fun endless(tier: Tier, index: Int): Level = TODO()
-    fun daily(day: Int): Level = TODO()
-    fun classify(level: Level, traced: String, found: Set<String>): Trace = TODO()
+    private val lex = Lexicon(lexicon)
+    private val roots = readCertified(certified, lex)
+    private val calendar = DailyArchive(dailies, lex)
+
+    fun endless(tier: Tier, index: Int): Level = generate(lex, tier, roots[tier.ordinal], index)
+    fun daily(day: Int): Level = calendar[day]
+    fun classify(level: Level, traced: String, found: Set<String>): Trace = lex.classify(level, traced, found)
 }

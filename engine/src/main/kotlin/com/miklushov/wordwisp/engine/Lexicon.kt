@@ -1,0 +1,127 @@
+package com.miklushov.wordwisp.engine
+
+private val logThresholds = intArrayOf(
+    2, 2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10,
+    12, 13, 15, 16, 18, 20, 23, 26, 29, 32, 36, 40, 45, 51, 57, 64, 71, 80, 90, 100,
+    113, 126, 142, 159, 178, 200, 224, 252, 282, 317, 355, 399, 447, 502, 563, 631, 708, 795, 892, 1000,
+    1123, 1259, 1413, 1585, 1779, 1996, 2239, 2512, 2819, 3163, 3549, 3982, 4467, 5012, 5624, 6310,
+    7080, 7944, 8913, 10000, 11221, 12590, 14126, 15849, 17783, 19953, 22388, 25119, 28184, 31623,
+    35482, 39811, 44669, 50119, 56235, 63096, 70795, 79433, 89126,
+)
+
+internal fun logRank(rank: Int): Int {
+    var low = 0
+    var high = logThresholds.size
+    while (low < high) {
+        val mid = (low + high) / 2
+        if (logThresholds[mid] <= rank) low = mid + 1 else high = mid
+    }
+    return low
+}
+
+internal const val ANSWER = 1
+internal const val BONUS = 2
+internal const val HIDDEN = 4
+internal const val GROWABLE = 8
+
+internal fun letterKey(word: String): String = word.toCharArray().apply { sort() }.concatToString()
+
+internal fun subKeys(letters: String, minLen: Int): List<String> {
+    val sorted = letterKey(letters)
+    val buffer = CharArray(sorted.length)
+    return buildList {
+        fun visit(start: Int, length: Int) {
+            if (start == sorted.length) {
+                if (length >= minLen) add(buffer.concatToString(0, length))
+                return
+            }
+            var end = start + 1
+            while (end < sorted.length && sorted[end] == sorted[start]) end++
+            visit(end, length)
+            for (i in start until end) {
+                buffer[length + i - start] = sorted[start]
+                visit(end, length + i - start + 1)
+            }
+        }
+        visit(0, 0)
+    }
+}
+
+internal fun canSpell(word: String, wheel: String): Boolean =
+    word.length <= wheel.length && word.all { ch -> word.count { it == ch } <= wheel.count { it == ch } }
+
+internal class Lexicon(asset: ByteArray) {
+    val words: Array<String>
+    val rank: IntArray
+    val scowl: ByteArray
+    val flags: ByteArray
+    val logs: IntArray
+    val keys: Array<String>
+    val byKey: Map<String, IntArray>
+    val bonusKey: Map<String, IntArray> by lazy { index(BONUS) }
+
+    init {
+        val input = readAsset(asset, "WWLX")
+        val size = input.u24()
+        require(size <= input.available() / 8)
+        rank = IntArray(size)
+        scowl = ByteArray(size)
+        flags = ByteArray(size)
+        logs = IntArray(size)
+        var previous = ""
+        words = Array(size) { i ->
+            val prefix = input.readUnsignedByte()
+            val suffix = input.readUnsignedByte()
+            require(prefix <= previous.length && suffix > 0 && prefix + suffix in 3..8)
+            val word = previous.take(prefix) + input.ascii(suffix)
+            require(word > previous && word.all { it in 'a'..'z' })
+            rank[i] = input.u24()
+            logs[i] = logRank(rank[i])
+            scowl[i] = input.readByte()
+            flags[i] = input.readByte()
+            require(flags[i].toInt() in 1..15)
+            previous = word
+            word
+        }
+        input.expectEnd()
+        keys = Array(size) { if (has(it, ANSWER)) letterKey(words[it]) else "" }
+        byKey = index(ANSWER)
+    }
+
+    private fun index(flag: Int): Map<String, IntArray> {
+        val groups = LinkedHashMap<String, MutableList<Int>>()
+        for (id in words.indices) if (has(id, flag)) {
+            val key = if (keys[id].isEmpty()) letterKey(words[id]) else keys[id]
+            groups.getOrPut(key) { ArrayList() }.add(id)
+        }
+        return groups.mapValues { (_, ids) -> ids.toIntArray() }
+    }
+
+    fun id(word: String): Int = words.binarySearch(word)
+    fun has(id: Int, flag: Int): Boolean = id in flags.indices && flags[id].toInt() and flag != 0
+
+    fun spell(letters: String, minLen: Int = 3, index: Map<String, IntArray> = byKey): List<Int> =
+        buildList { for (key in subKeys(letters, minLen)) index[key]?.forEach { add(it) } }
+
+    fun inflected(w: String): Boolean {
+        fun hasRank(word: String): Boolean = id(word).let { it >= 0 && rank[it] > 0 }
+        return (w.endsWith('s') && (hasRank(w.dropLast(1)) ||
+            (w.endsWith("es") && hasRank(w.dropLast(2))) ||
+            (w.endsWith("ies") && hasRank(w.dropLast(3) + "y")))) ||
+            (w.endsWith("ed") && (hasRank(w.dropLast(2)) || hasRank(w.dropLast(1)))) ||
+            (w.endsWith("ing") && (hasRank(w.dropLast(3)) || hasRank(w.dropLast(3) + "e")))
+    }
+
+    fun classify(level: Level, traced: String, found: Set<String>): Trace {
+        if (!canSpell(traced, level.wheel)) return Trace.None
+        val grid = level.words.indexOfFirst { it.word == traced }
+        if (grid >= 0) return Trace.Grid(grid)
+        val id = id(traced)
+        return when {
+            traced in found -> Trace.Found
+            has(id, BONUS) -> Trace.Bonus
+            has(id, HIDDEN) -> Trace.Hidden
+            else -> Trace.None
+        }
+    }
+}
