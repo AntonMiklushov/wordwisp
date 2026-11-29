@@ -66,6 +66,24 @@ Controls besides tracing:
   is a harder "peak", and the next level drops back.
 - Endless play never affects the daily streak.
 
+### Custom grid
+
+- The player draws a shape on an editor grid by tapping or dragging over
+  cells.
+- Shape rules: every horizontal or vertical run of two or more cells is
+  3 to 8 cells long, every cell lies in at least one run, and the shape is
+  connected. The editor highlights violations live.
+- The game fills the shape. The wheel size equals the longest run. A root
+  word of that length gives the wheel letters, and every slot gets a
+  distinct word spellable from them, respecting crossings. Several roots
+  are tried.
+- If no fill exists, the game says so and highlights the most constrained
+  region instead of failing silently.
+- The puzzle is deterministic from (shape, seed), so a shape can be shared
+  as a short text code through the share sheet. A friend who enters the
+  code gets the same puzzle. No network is involved.
+- Custom grids never affect streaks.
+
 ## Streaks and stats
 
 Daily stats, all computed from a stored list of daily results:
@@ -343,7 +361,9 @@ Candidate metrics, to be tuned against levels the owner rates:
 ## Screens
 
 - **Home:** daily card (number, weekday, streak), Endless with tier
-  picker, Stats, Settings.
+  picker, Custom grid, Stats, Settings.
+- **Grid editor:** draw a shape, see rule violations live, generate,
+  share or enter a shape code.
 - **Game:** grid, current word, wheel, Shuffle, Hint, bonus counter.
 - **Result:** words, bonus count, time, Share (daily), Next (endless).
 - **Stats:** the daily stats above.
