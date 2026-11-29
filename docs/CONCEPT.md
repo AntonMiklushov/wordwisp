@@ -88,20 +88,12 @@ Working name. A survival mode where the grid grows.
   the system wall clock cross-checked with the monotonic clock, so a run
   survives an app restart.
 - Score is the point of the mode: players come back to beat their best.
-  - Word points by length: 3 → 10, 4 → 20, 5 → 40, 6 → 70, 7 → 110,
-    8 → 160. Bonus words score half.
-  - Multipliers: stage (×1 at stage 1, +0.25 per stage), rarity (×1,
-    ×1.25 or ×1.5 by commonness tier), and combo.
-  - Combo: each word found within a few seconds of the previous one raises
-    the combo multiplier by 0.25, up to ×3. A longer gap resets it. The
-    window shrinks slightly with each stage.
-  - Stage clear bonus: remaining HP share × stage × 50.
-  - Starting values; final numbers come from playtesting and the feel lab.
+  The scoring rules are in Bloom scoring below.
 - Score feedback: a floating `+points` rises from each found word into the
-  score counter, which rolls up smoothly. The combo shows as a small
-  multiplier next to the HP bar and pops on each increase.
+  score counter, which rolls up smoothly. The flow meter is a thin glow
+  along the HP bar; its multiplier label pops when it rises.
 - Run end: score, personal best (with a celebration when beaten), stage,
-  words, longest word, best combo, and time. A local top-10 list keeps
+  words, longest word, best flow, and time. A local top-10 list keeps
   past runs with dates. Share text carries the score. All of it stays on
   the device. Bloom never affects streaks.
 - Motion: new cells grow in on springs as a wave along each word, and the
@@ -109,6 +101,49 @@ Working name. A survival mode where the grid grows.
   wheel while the others slide apart along the circle. Dissolving cells
   fade and shrink. The HP bar flows smoothly; when it is low it pulses
   with a soft heartbeat haptic.
+
+### Bloom scoring
+
+Design goals: every word feels worth finding, long and rare words feel
+special without dwarfing everything else, multipliers change smoothly
+instead of jumping, and every number shown is a clean multiple of 5.
+
+Points for a grid word:
+
+`points = round5(base(length) × rarity × flow × stage)`
+
+- **Base by length**, a gentle curve `10 × (length − 2)^1.25`, shown as
+  a table: 3 → 10, 4 → 25, 5 → 40, 6 → 55, 7 → 75, 8 → 95. An 8-letter
+  word is worth about 9 three-letter words, not 16.
+- **Rarity**, continuous from the word's frequency rank:
+  `1 + 0.6 × clamp((log10(rank) − 3) / 2, 0, 1)`. Top 1,000 words ×1.0,
+  rank 10,000 ×1.3, rank 100,000 and beyond ×1.6. Words at ×1.3 or more
+  get a small "rare" sparkle when found. Words without a rank count as
+  ×1.0. Bonus words never get a rarity multiplier above ×1.0, so hunting
+  obscure short bonus words is not a strategy.
+- **Flow** replaces a hard combo counter. A flow meter between 0 and 1
+  decays exponentially (time constant about 10 s) and each word adds
+  `0.035 × (length − 1)` to it, capped at 1. The word is scored with the
+  flow it arrives into (before its own increment), so the multiplier
+  `1 + flow` rewards the rhythm that led to it. Exponential decay makes
+  the multiplier graded by pace instead of all-or-nothing: in simulation,
+  steady 5-letter words give about ×1.6 at one word per 2 s, ×1.3 per 4 s,
+  ×1.1 per 8 s, and ×1.0 when idle. A linear drain was rejected because
+  it either saturates or sits at ×1.0.
+- **Stage**: `1 + 0.1 × (stage − 1)`, so the score grows along with the
+  pressure of the faster HP drain.
+- **Bonus words** score half and add half the flow.
+- **Stage clear**: `round5(20 × stage × HP share)`.
+
+Examples: a common 4-letter word early on is about 25. A 5-letter word of
+rank 5,000 at stage 4 with flow 0.4 is about 90. A rare 8-letter word at
+stage 10 at a fast pace (flow 0.6) is about 460: a highlight, not a
+jackpot. All
+constants are starting values for playtesting and the feel lab.
+
+Frequency ranks come from the build-time word pipeline (Google Books
+unigrams, CC BY 3.0). The same ranks drive word rarity in level
+generation.
 
 ### Custom grid
 
