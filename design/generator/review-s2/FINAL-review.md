@@ -559,3 +559,313 @@ python3 -I -B v2/tabu_v2.py 200 12                # tabu legitimacy, minimal-rec
 python3 -I -B v2/added_v2.py 1000 12 [PROTO]      # new words per stage, literal wheel-word attachments
 python3 -I -B v2/bloomcheck_v2.py 1000 12 [PROTO] # Bloom checks; PROTO = old-attach or patched copy
 ```
+
+---
+
+# Round 3: verification of FINAL v4 (commit 07d9d89)
+
+**Verdict: SIGN.** Every v4 claim I could test reproduces. The no-repeat
+rule holds under an independent grid-only checker over 112,320 distinct
+stages (56,160 per swap floor; prefix overlaps removed), including
+save/resume and 12 distinct resets. The golden files regenerate
+byte-identical from a fresh build. An oracle written from FINAL's text,
+not from S1's functions, finds 0 failures in them. The hazard probe finds
+no sort-key tie, signed zero, NaN or float `sum()`. **No finding requires
+a change to a golden output; the proposed golden additions only add
+entries.** Conditional: if S1 or the director acts on v4-3 or on the
+6-key swap cluster (V2-B) by changing the growable set, the G flags change,
+and with them `lexicon.json` (tsv sha, growable counts) and possibly
+`bloom.json`. All findings are minor: spec text that lags the code
+(golden catches every case), gaps in golden coverage, and long-run resets
+past stage 250.
+
+Method: S1's files are read only. Reruns use a scratch copy of
+`final-proto/` built from scratch:
+`build.py` → `certify.py` → `golden.py` (`v4/run_v4a.sh`). Outputs are in
+`out/v4/`.
+
+## V1. Headline reruns
+
+| Claim | Mine | Evidence |
+|---|---|---|
+| build output | `lexicon.tsv`, `blocked.tsv`, `build_report.txt` byte-identical (random hash seed) | `out/v4/queueA.log` |
+| certified 283 / 732 / 1,133 / 1,864 | all 4 `viable_*.txt` byte-identical | `out/v4/queueA.log` |
+| bench digests `7b9cb1bc…`, `4b3c35fc…`, `44e130a2…`, `8d95c03d…`; 500/500, 0 oracle errors | identical; also under `PYTHONHASHSEED=4242 --rev` | `out/v4/bench500*.txt` |
+| selftest | ALL OK | `out/v4/selftest.txt` |
+| Custom 15 shapes 20/20, lattice 0/20 | identical table except the wall-clock ms column | `out/v4/custom.txt` |
+| Bloom 200 × 12 digest `179ff3ff` | `179ff3ffdcb1` from my checker's own run loop | `out/v4/bc_200x12_s3.txt` |
+
+`queueA.log` and `queueB.log` are from the clean rerun (17:21). The first
+run's golden comparison loop broke on the space in the path, and its
+`bc rc=2` lines are superseded by `run_v4c.sh` / `queueC.log`.
+| golden byte-identical | 7/7 files identical under `PYTHONHASHSEED=12345` and under `-I` (random hash seed) | `out/v4/queueA.log`, `out/v4/golden_cmp_I.txt` |
+
+## V2. The five v4 items
+
+**A. No word repeats in a run: holds.** `v4/bloomcheck_v4.py` derives the
+history from the grids alone; it does not read `used`. A word visible at
+stage k that was visible earlier, and is not the same placement kept from
+stage k−1, counts as a repeat. It also checks two copies of one word in a
+grid, grid runs = word list, and `used` against the grid's
+first-appearance order and append-only growth.
+
+| Runs × stages (swap floor) | Repeats | Resets crossed | Resume from minimal record `{stage, wheel, words, tabu, used}` | Control: `used` emptied at resume |
+|---|---|---|---|---|
+| 1000 × 12 (3) | 0 | 0 | 1000/1000 equal | 250/250 diverge, 38 repeat |
+| 1000 × 12 (1) | 0 | 0 | 1000/1000 | 250/250 diverge, 29 repeat |
+| 200 × 60 (3) | 0 | 0 | 200/200 | 50/50 diverge, 23 repeat |
+| 200 × 60 (1) | 0 | 3 | 200/200 | 50/50 diverge, 28 repeat |
+| 32 × 300 (3) | 0 | 1 | 32/32 | 8/8 diverge, 8 repeat |
+| 64 × 600 (3) | 0 | 2 | 64/64 | 16/16 diverge, 16 repeat |
+| 64 × 600 (1) | 0 | 7 | 64/64 | 16/16 diverge, 16 repeat |
+
+- The resume point is pseudo-random per run, stage 2 to the end. The
+  record is JSON round-tripped and stripped of `kind`, `added`,
+  `dissolved`, `ops` and `tried`.
+- The control shows that `used` is load-bearing and that carrying it, not
+  deriving it, is necessary.
+- `used` matches the grid history exactly: 0 duplicates, 0 order
+  mismatches, 0 words that were never visible.
+- My v2 strict checker (`v2/bloomcheck_v2.py`) on v4 code, 1000 × 12 and
+  200 × 60: 0 box, connectivity, hanging, caps, frozen, re-add or
+  missing-word errors. So the v3 fixes n1, n2 and n4 hold under my code,
+  not only under S1's counters (`out/v4/bc2_*.txt`).
+- The 6 + 26 tabu reuses are all legal (every candidate was tabu;
+  `out/v4/kinds_*.txt`).
+
+**B. Restarts: gone up to 60 stages, rare beyond.**
+- **Reproduced:** 0 resets at 1000 × 12 and at 200 × 60
+  (`out/v4/bc_1000x12_s3.txt`, `bc_200x60_s3.txt`).
+- **Long runs:** 1 reset in 32 × 300 and 2 in 64 × 600. They are seed 4 at
+  stage 268 (wheel `aginntuv`) and seed 56 at stage 462 (`cgiiinnt`), with
+  411 and 732 used words. Floor 1 gives 7 resets in 64 × 600, at stages
+  315–504 (`out/v4/bc_64x600_s*.txt`, `trap.txt`).
+- **Cause, measured** (`v4/resetcause_v4.py`, `out/v4/resetcause.txt`):
+  - `aginntuv` has 4 swap neighbours, 3 after tabu; `cgiiinnt` has 5,
+    1 after tabu.
+  - Recomputing each reset stage from its saved previous record with
+    `used` emptied gives a normal `swap8` (tried 2 and 1).
+  - So the no-repeat ban, after 411 and 732 used words, blocks every
+    candidate at a low-degree wheel.
+- FINAL says "reduced, not proven impossible", which is accurate. It
+  measured no run longer than 60 stages: see minor v4-3.
+
+**Swap floor and variety (state numbers, `out/v4/graph.txt`).**
+
+| | Floor 1 (v3) | Floor 3 (v4) |
+|---|---|---|
+| keys 4…8 | 483 / 718 / 1,382 / 3,034 / 6,553 | 467 / 672 / 1,218 / 2,405 / 4,299 |
+| 8-keys reachable by grow from the 211–219 start keys | 2,142 | 1,950 (−9%) |
+| 8-key swap graph: components (largest) | 134 (6,182) | 3 (4,289) |
+| closed clusters < 10 keys | 132 clusters, 353 keys | 2 clusters, 10 keys |
+| swap degree p10 / p50 / p90 | 1 / 5 / 13 | 3 / 7 / 16 |
+
+| Measured (`out/v4/bc_*`) | Floor 1 | Floor 3 |
+|---|---|---|
+| 1000 × 12: growth breaks | 340/4,001 (8.5%) | 279/4,002 (7.0%) |
+| 1000 × 12: distinct wheels · 8-wheels · placed words | 4,840 · 3,447 · 6,702 | 4,171 · 2,872 · 6,424 |
+| 200 × 60: per-run distinct wheels (of 60) · revisits · tabu fallbacks | 56.66 · 668 · 440 | 59.01 · 198 · 26 |
+| 200 × 60: distinct 8-wheels · placed words (all runs) | 4,204 · 7,100 | 3,598 · 6,902 |
+
+Verdict: the cut does not hurt what a player sees. Within a run, floor 3
+gives more distinct wheels, a third of the revisits and a seventeenth of
+the tabu fallbacks. Across runs the pool shrinks: distinct 8-wheels fall
+14–17% and placed words 3–4%. That is a fair price for removing 132 trap
+clusters. One reachable closed cluster survives:
+`{cdeffisu, ceffissu, ddeffisu, deffissu, deffisux, effissux}`, reached
+from 7-keys `ceffisu` and `deffisu`. By construction a run that enters
+it can leave only through a reset: swap8 candidates are swap neighbours in
+G[8]. How soon it resets is not measured. No run entered it in 1000 × 12 or 64 × 600
+(`out/v4/trap.txt`). The other small cluster (`…guzz…`) has no grow parent.
+
+**C. logRank: exact where used.**
+- `LOG_TH` is recomputed with my own exact integer search and equals the
+  golden table.
+- `logRank(r)` = exact floor(20·log10 r) for every r ≤ 99,999. The check
+  takes a float guess and corrects it by integer powers. The float formula
+  itself never differs in that range either.
+- The largest lexicon rank is 80,775, below saturation at 89,126.
+- logRank is not equivalent to v3's float `log10` (it is quantised). The
+  digests changed by design, as §17 says.
+
+**D. Golden.** See V4.
+
+**E. API.**
+- `classify(level, traced, found)` and `autoFound` match `Api.kt`.
+- The §10 paragraph "One difference with `Api.kt`" is stale: commit
+  07d9d89 already changed the `Api.kt` comment (nit v4-n1).
+
+## V3. Kotlin port hazards (beyond S1's grep)
+
+Probe (`v4/hz.py`, `v4/hz_run.py`): a scratch copy replaces `sorted`,
+`min`, `max` and every `.sort` in `gen.py`, `bloom.py` and `custom.py`
+with drop-ins. They compute each key once, in list order, stable, exactly
+as the builtins do. They record per call site:
+- ties between distinct elements,
+- float zeros of either sign,
+- NaN.
+
+Coverage: 240 Endless levels (4 tiers × 60, including indices n, n+1 and
+2n+5 past the end of the list), 1,280 Bloom stages (40 × 20 + 4 × 120),
+and 32 Custom fills.
+- **Digests are identical with and without the probe.**
+- **0 ties, 0 zeros, 0 NaN at every probed call site.** Every key tuple
+  is unique, so not even sort stability is needed.
+- **Float sum: 0.** The drop-in `sum` flagged no float operand in about
+  6.2 million calls (`gen.py` 9 sites, `custom.py` 3), with digests
+  unchanged (`out/v4/hz_probe_*.txt`). Python 3.12+ compensates float
+  sums and Kotlin would not, but there are none.
+- **Set and dict order (by reading the code, not by a run).** Hash-seed
+  runs cannot detect the iteration order of sets of int tuples, because
+  those hashes do not depend on the seed. So this verdict rests on reading
+  every set in the generation code:
+  - `gen.py` iterates no set (`cells`, `pool`, `pref` and `seen` are
+    dicts; `ban` is membership only);
+  - `bloom.py` uses `ban` for membership only;
+  - `custom.py` iterates the `cells` set only inside `sorted()` (`:30`,
+    `:43`, `:122`) or order-free reductions (`min`/`max` at `:44`, `:65–66`,
+    `:100`, `:212–213`).
+
+  Dicts are iterated in insertion order (for example `next(iter(cells))`
+  in `bloom.dissolve`, whose result is order-free anyway). Kotlin needs
+  `LinkedHashMap`, as §1 says. The `−0.0` vs `Double.compareTo`
+  trap does not arise in practice. Kotlin should still compare doubles by
+  value, not with `compareTo`.
+
+Hazards the code has but FINAL §1 does not list. Golden would catch each
+(`out/v4/golden_oracle.txt`; counts from the golden files):
+
+| Hazard | Where | Golden cases that expose it |
+|---|---|---|
+| Python `/` on ints is true division | `score`: `2 * min(loops, 4) / 4`; `elbow`, `fill`, `cpw`, `mean_len`, `lrank` | 126/200 levels have odd `min(loops, 4)`; all 200 have fractional metrics |
+| `(-n) % 5` is non-negative in Python | share-code padding, `custom.encode` | 19/20 codes have pad > 0 (Kotlin needs `Math.floorMod`) |
+| `Σ ord(ch) << 5i` needs 64-bit | `generate` stream seed | up to 42 bits over certified roots (Int would wrap) |
+| `mix(i, k) & 0x7FFFFFFF` | Endless fallback seeds | 36 golden levels at steps 1–2 |
+| share-code value wider than 64 bits | `custom.encode`/`decode`, `crc8` | up to 15 + 63 + 24 + 8 = 110 bits; a `Long` would truncate silently; golden `crc8` has a 71-bit vector and 18/20 golden codes exceed 64 bits (12–21 characters) |
+
+Integer division of negatives: every `//` and `%` in the three files
+works on non-negative values, except `(-n) % 5` above. `round()`
+appears only in report prints. `build.py` has no floats. Its rank ties
+break on the word, and it rebuilds byte-identically under a random hash
+seed.
+
+## V4. Golden files as Kotlin oracles
+
+- **Reproducible:** byte-identical from a fresh build and certify, twice,
+  under two hash-seed settings (V1).
+- **Self-consistent: 0 failures** (`v4/golden_oracle_v4.py`,
+  `out/v4/golden_oracle.txt`). My own code, written from FINAL's text,
+  recomputes:
+  - SplitMix64 `next`, `below`, `unit`, `mix`; the Feistel `perm_index`,
+    including a bijection check; `LOG_TH`, `log_rank`, sub-multisets and
+    CRC-8;
+  - lexicon counts and both sha256 values;
+  - certified lists;
+  - for each Endless level: the root (`perm`/`mix`), the seed of its step,
+    normalisation, grid = words = runs, the tier box, spellability, answer
+    and caps, every §3.1 metric (exact `Fraction` quotients), `score`, D by
+    the §5 text (`−0.4·cpw`, bit-equal to the code's `0.8·(cpw/2)`), the
+    reveal count and that reveals are distinct crossing cells, `autoFound`,
+    and all gates and caps;
+  - Custom: slots cover the shape, letters agree, words are spellable, and
+    the code round-trips;
+  - Bloom: every golden stage equals `next_stage(seed, minimal previous
+    record)`, plus `used`, tabu, box, runs and no-repeat.
+
+  Honest scope: the Bloom and Custom outputs are replayed and
+  validity-checked with S1's functions, not re-derived by independent
+  code. Wheel order and the choice of reveal cells (RNG draws) are pinned
+  only by the byte regeneration.
+- **Coverage gaps** (`v4/cov_v4.py`, `out/v4/golden_coverage.txt`: lines
+  the golden cases never execute; see minor v4-1):
+  - Bloom: the `reset` path (`bloom.py:234–235`), dissolve exhausted
+    (`:132`, `:147`, `:223`), a swap below 8, and the dissolve-via-bridge
+    retry (fix B). 1000 × 12 has 2 such retries (seed 264 stage 3, seed 716
+    stage 3) and 2 swaps below 8 (`out/v4/kinds_1000x12.txt`).
+  - Endless: index ≥ n never occurs (max index 49 < 283), so the `i div n`
+    wrap of the salt is untested.
+  - `classify` (`gen.py:117–123`) has no vectors. `shapeErrors` has none
+    (`custom.py:26–46`, `:105`).
+  - The build-time root list (`gen.py:493–506`) is pinned only indirectly,
+    through `certified.json`.
+
+## V5. Findings (all minor; none changes a golden output)
+
+**v4-1 Golden coverage gaps (minor).** The gaps are listed in V4. Since
+`(seed, BloomStage)` is the whole save state, single-step cases close the
+Bloom gaps cheaply: a `bloom_next.json` of (seed, prev record) → next
+record. Candidates:
+- seed 4 stage 267 → 268: reset;
+- seed 264 stage 2 → 3: dissolve via bridge;
+- a swap-below-8 stage from 1000 × 12.
+
+Also add Endless indices n, n+1 and 2n+5 per tier (the probe driver
+already runs them; `v4/hz_run.py`), `classify` vectors (GRID, BONUS,
+HIDDEN, FOUND, NONE, unspellable, a found word that is also an unsolved
+grid word) and a few `shapeErrors` cases. The FOUND cases need prototype
+work first: the prototype's `classify(w, grid, wheel)` has no `found`
+argument (Api.kt has one). These add golden entries and
+change none.
+
+**v4-2 Spec text lags the code (minor; golden catches every case).**
+- §2.5 gives the fallback seeds as `mix(i,1)`, `mix(i,2)`; the code masks
+  them with `& 0x7FFFFFFF`.
+- FINAL does not state the `generate` stream seed
+  `mix(GEN_VERSION, tierId, seed, Σ ord(ch) << 5i)` (42 bits).
+- The §1 hazard list lacks Python true division, `(-n) % 5` and the
+  64-bit shift (V3 table).
+- §18 calls the Endless field `score`, but it is the pick key
+  `score(m) + neff`.
+
+The Kotlin porter reads `gen.py`, so none of this blocks, but §1 calls the
+prototype the reference *and* lists hazards: the list should be complete.
+
+**v4-3 Long-run resets unmeasured in FINAL (minor).**
+- Measured: 0 resets at ≤ 60 stages, 1 in 32 × 300, 2 in 64 × 600 (first
+  at stage 268).
+- §8.2 should say that the 21,600 stages are all at ≤ 60 stages, and give
+  the 600-stage figure.
+- The cause is measured (V2-B): the no-repeat ban empties every candidate
+  at a wheel with 4–5 swap neighbours. The reset is a fresh board with no repeat, so CONCEPT's
+  "never runs out" still holds.
+- §8.2's "no compound bridge + early dissolve observed" holds at 200 runs;
+  1000 × 12 has 2.
+
+**Nits.**
+- v4-n1: the §10 "one difference with `Api.kt`" paragraph is stale (the
+  comment is already fixed).
+- v4-n2: §1 says `used` is "about 230 bytes after 100 stages" at 17-bit
+  ids. Measured growth is about 1.6 words a stage (p50 99 at stage 60, 476
+  at 300, 947 at 600). That is about 165 ids, or about 350 bytes; even
+  §1's own 1.8 words a stage gives about 380.
+- v4-n3: §1's `BloomStage` has no `ops` and `tried`, but golden
+  `bloom.json` carries them. Say whether tests compare them. `ops` must
+  match anyway, because budgets cut the search.
+
+## V6. Not run / unverified (round 3)
+
+- Kotlin, JVM and ART: no Kotlin was written or run. The Gson parsing of
+  64-bit golden values is unchecked: they must be read as
+  `BigInteger`/`String` → `ULong`, not through the default `Double`.
+- Bloom and Custom golden re-derivation by independent code (V4): only
+  replayed with S1's functions.
+- Daily, `dailies.bin`, ramp and D calibration (not built in the
+  prototype).
+- Whether any run enters the `…deffissu…` cluster beyond 64 × 600.
+
+## V7. Reproduce (round 3)
+
+```
+cd design/generator/review-s2/v4
+# W = scratch copy of final-proto with ../S1 symlink and data/{reviewed.tsv,dl_*}
+sh run_v4a.sh W; sh run_v4b.sh W; sh run_v4c.sh W  # rebuild, certify, golden cmp; reruns; Bloom checks
+python3 -I -B golden_oracle_v4.py                  # independent golden oracle
+python3 -I -B cov_v4.py W                          # golden line coverage
+python3 -I -B hz_run.py HZ endless|bloom|custom    # compare digests with: hz_run.py W PART
+# HZ = copy of W plus hz.py, wired in with:
+#   sed -i -E 's/\b([A-Za-z_][A-Za-z_0-9]*)\.sort\(\)/\1[:] = sorted(\1)/; s/\b([A-Za-z_][A-Za-z_0-9]*)\.sort\(/\1[:] = sorted(\1, /' gen.py bloom.py custom.py
+#   and the line "from hz import sorted, min, max, sum" after "import gen" (bloom, custom) / "import bisect, os, sys" (gen)
+python3 -I -B resetcause_v4.py                     # long-run reset cause
+python3 -I -B kinds_v4.py 1000 12 W; python3 -I -B graph_v4.py W; python3 -I -B trap_v4.py W
+python3 -I -B ../v2/bloomcheck_v2.py 1000 12 W     # v2 strict checks on v4
+```
