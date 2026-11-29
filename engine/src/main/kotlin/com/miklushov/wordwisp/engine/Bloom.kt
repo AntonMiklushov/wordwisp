@@ -27,7 +27,7 @@ internal class Bloom(private val lex: Lexicon) {
 
     fun start(seed: Long): BloomStage {
         val ops = Ops()
-        val (wheel, words) = fresh(rng(seed, 1), ops, emptySet())
+        val (wheel, words) = checkNotNull(fresh(rng(seed, 1), ops, emptySet()))
         val added = words.map { it.word }
         return BloomStage(1, START, wheel, words, added, emptyList(), listOf(wheel), added, ops.count, 1)
     }
@@ -37,10 +37,11 @@ internal class Bloom(private val lex: Lexicon) {
         val rng = rng(seed, stage)
         val ops = Ops()
         val ban = prev.used.toHashSet()
+        var used = prev.used
         var tried = 0
         fun result(kind: BloomKind, wheel: String, words: List<Placed>, added: List<String>, gone: List<String>) =
             BloomStage(stage, kind, wheel, words, added, gone, (prev.tabu + wheel).takeLast(TABU),
-                prev.used + added, ops.count, tried)
+                used + added, ops.count, tried)
 
         val chain = if (prev.wheel.length < 8) growthChain else swapChain
         for ((mode, wheels) in chain) {
@@ -65,7 +66,11 @@ internal class Bloom(private val lex: Lexicon) {
                 } while ((mode == SWAP8 || mode == DISSOLVE) && shrink())
             }
         }
-        val (wheel, words) = fresh(rng, ops, ban)
+        val (wheel, words) = fresh(rng, ops, ban) ?: run {
+            // The no-repeat rule yields only after the dictionary is exhausted.
+            used = emptyList()
+            checkNotNull(fresh(rng, ops, emptySet()))
+        }
         return result(RESET, wheel, words, words.map { it.word }, prev.words.map { it.word })
     }
 
@@ -83,7 +88,7 @@ internal class Bloom(private val lex: Lexicon) {
         }
     }
 
-    private fun fresh(rng: Rng, ops: Ops, ban: Set<String>): Pair<String, List<Placed>> {
+    private fun fresh(rng: Rng, ops: Ops, ban: Set<String>): Pair<String, List<Placed>>? {
         val available = startKeys.map { key -> key to lex.byKey.getValue(key)
             .filter { lex.rank[it] <= ranks[0] && lex.words[it] !in ban }.sortedBy { lex.rank[it] } }
         val starts = available.mapNotNull { (key, ids) ->
@@ -102,7 +107,7 @@ internal class Bloom(private val lex: Lexicon) {
             val words = attach(root, wheel, null, rng, ops, ban, exhaustive)
             if (words != null) return wheel to words
         }
-        error("Bloom has no unused four-letter start board")
+        return null
     }
 
     private fun attach(

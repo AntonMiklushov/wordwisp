@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.security.MessageDigest
 
 internal fun DataInputStream.ascii(length: Int): String =
     ByteArray(length).also { readFully(it) }.toString(Charsets.US_ASCII)
@@ -52,34 +53,52 @@ internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<IntArray> {
     return roots
 }
 
+// These bytes and weekday tiers are part of the archive format across generator updates.
+private const val DAILY_HEADER = "WWDL\u0001\u0001"
 private val weekdays = listOf(Tier.EASY, Tier.EASY, Tier.MEDIUM, Tier.MEDIUM, Tier.HARD, Tier.HARD, Tier.EXPERT)
 private const val DAILY_SALT = 0x4441494c59L
 
-// WWDL: u16 day count, u24 offsets relative to the records (including the end).
-// Each record packs step and word count, ops, difficulty, the shuffled wheel,
-// placed word IDs with packed coordinates/direction, reveal cells and autoFound bits.
-internal class DailyArchive(bytes: ByteArray, private val lex: Lexicon) {
-    private val asset = bytes.copyOf()
-    private val offsets: IntArray
+// Header, u16 day count, u24 offsets (including end), unchanged day records,
+// then a word table: u24 count followed by (u24 ID, u8 length, ASCII word).
+private class DailyRecords(private val bytes: ByteArray) {
+    val offsets: IntArray
+    val count: Int get() = offsets.lastIndex
+    val words: Map<Int, String>?
     private val start: Int
 
     init {
-        val input = readAsset(asset, "WWDL")
-        val count = input.readUnsignedShort()
-        require(count in 1..(input.available() / 3 - 1))
-        offsets = IntArray(count + 1) { input.u24() }
-        start = asset.size - input.available()
-        require(offsets.first() == 0 && offsets.last() == input.available())
-        for (i in 0 until count) require(offsets[i] < offsets[i + 1])
+        val input = DataInputStream(bytes.inputStream())
+        require(bytes.size >= 8 && input.ascii(6) == DAILY_HEADER) { "Invalid WWDL magic or version" }
+        val days = input.readUnsignedShort()
+        require(days in 1..(input.available() / 3 - 1))
+        offsets = IntArray(days + 1) { input.u24() }
+        start = bytes.size - input.available()
+        require(offsets.first() == 0 && offsets.last() <= input.available())
+        for (i in 0 until days) require(offsets[i] < offsets[i + 1])
+        input.skipBytes(offsets.last())
+        words = if (input.available() == 0) null else buildMap {
+            require(input.available() >= 3)
+            val size = input.u24()
+            require(size in 1..(input.available() / 7))
+            repeat(size) {
+                val id = input.u24()
+                val length = input.readUnsignedByte()
+                require(length in 3..8)
+                val word = input.ascii(length)
+                require(word.all { it in 'a'..'z' } && put(id, word) == null)
+            }
+            input.expectEnd()
+        }
     }
 
-    operator fun get(day: Int): Level {
-        require(day in 0 until offsets.lastIndex) { "Daily index out of range: $day" }
-        val input = DataInputStream(ByteArrayInputStream(asset, start + offsets[day], offsets[day + 1] - offsets[day]))
-        val tier = weekdays[day % 7]
+    fun copyRecords(to: ByteArrayOutputStream) = to.write(bytes, start, offsets.last())
+
+    fun decode(day: Int, wordAt: (Int) -> String): Level {
+        require(day in 0 until count) { "Daily index out of range: $day" }
+        val input = DataInputStream(ByteArrayInputStream(bytes, start + offsets[day], offsets[day + 1] - offsets[day]))
         val header = input.readUnsignedByte()
         val count = header and 31
-        require(count in tier.rules.effective.first..tier.rules.maxWords && header ushr 5 in 0..3)
+        require(count in 1..24)
         val ops = input.u24()
         val difficulty = input.readDouble()
         var packedWheel = (input.readUnsignedByte().toLong() shl 32) or (input.readInt().toLong() and 0xffffffffL)
@@ -90,10 +109,9 @@ internal class DailyArchive(bytes: ByteArray, private val lex: Lexicon) {
             }
         }
         val words = List(count) {
-            val id = input.u24()
-            require(lex.has(id, ANSWER))
+            val word = wordAt(input.u24())
             val p = input.readUnsignedByte()
-            Placed(lex.words[id], p ushr 5, (p ushr 1) and 15, p and 1)
+            Placed(word, p ushr 5, (p ushr 1) and 15, p and 1)
         }
         val reveal = List(input.readUnsignedByte()) {
             val p = input.readUnsignedByte()
@@ -101,8 +119,90 @@ internal class DailyArchive(bytes: ByteArray, private val lex: Lexicon) {
         }
         val full = input.u24()
         input.expectEnd()
-        return Level(tier, wheel, words.first().word, words, reveal,
+        return Level(weekdays[day % 7], wheel, words.first().word, words, reveal,
             words.indices.filter { full and (1 shl it) != 0 }, difficulty, header ushr 5, ops)
+    }
+}
+
+internal class DailyArchive(bytes: ByteArray) {
+    private val records = DailyRecords(bytes.copyOf())
+    private val words = requireNotNull(records.words) { "WWDL is missing its word table" }
+
+    operator fun get(day: Int): Level = records.decode(day) { id -> requireNotNull(words[id]) { "Unknown Daily word ID: $id" } }
+}
+
+/** Copies existing day records and adds consecutive new days with archive-local word IDs. */
+class DailyAssetBuilder(private val existing: ByteArray? = null, private val legacyLexicon: (() -> ByteArray)? = null) {
+    private val old = existing?.let(::DailyRecords)
+    val count: Int get() = old?.count ?: 0
+
+    fun append(levels: List<Level>): ByteArray {
+        if (levels.isEmpty() && old?.words != null) return checkNotNull(existing)
+        require(count + levels.size in 1..0xffff)
+        val words = old?.words?.toMutableMap() ?: legacyWords()
+        val ids = words.entries.associateTo(HashMap()) { (id, word) -> word to id }
+        var nextId = (words.keys.maxOrNull() ?: -1) + 1
+        val records = ByteArrayOutputStream()
+        val payload = DataOutputStream(records)
+        val offsets = IntArray(count + levels.size + 1)
+        old?.offsets?.copyInto(offsets)
+        old?.copyRecords(records)
+        for ((index, level) in levels.withIndex()) {
+            val day = count + index
+            require(level.words.size in 1..24 && level.step in 0..7)
+            require(level.tier == weekdays[day % 7] && level.root == level.words.first().word)
+            offsets[day] = records.size()
+            payload.writeByte((level.step shl 5) or level.words.size)
+            payload.u24(level.ops)
+            payload.writeDouble(level.difficulty)
+            val wheel = level.wheel.reversed().fold(0L) { acc, char -> (acc shl 5) or (char - 'a' + 1).toLong() }
+            payload.writeByte((wheel ushr 32).toInt())
+            payload.writeInt(wheel.toInt())
+            for (w in level.words) {
+                val id = ids.getOrPut(w.word) {
+                    require(w.word.length in 3..8 && w.word.all { it in 'a'..'z' })
+                    nextId++.also { words[it] = w.word }
+                }
+                payload.u24(id)
+                payload.writeByte((w.r shl 5) or (w.c shl 1) or w.dir)
+            }
+            payload.writeByte(level.reveal.size)
+            for (p in level.reveal) payload.writeByte((p.r shl 4) or p.c)
+            payload.u24(level.autoFound.fold(0) { mask, i -> mask or (1 shl i) })
+        }
+        offsets[offsets.lastIndex] = records.size()
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeBytes(DAILY_HEADER)
+            out.writeShort(offsets.lastIndex)
+            offsets.forEach { out.u24(it) }
+            records.writeTo(out)
+            out.u24(words.size)
+            for ((id, word) in words.toSortedMap()) {
+                out.u24(id)
+                out.writeByte(word.length)
+                out.writeBytes(word)
+            }
+        }
+        return bytes.toByteArray()
+    }
+
+    private fun legacyWords(): MutableMap<Int, String> {
+        val words = HashMap<Int, String>()
+        val archive = old ?: return words
+        val asset = requireNotNull(legacyLexicon) { "Legacy WWDL requires its original lexicon" }()
+        val digest = MessageDigest.getInstance("SHA-256").digest(asset).joinToString("") { "%02x".format(it) }
+        require(digest == "9e0972c8788f66cb29203681363da55e7055735dff21704b5511922fef08d762") {
+            "Legacy WWDL requires the original Wordwisp v1 lexicon"
+        }
+        val lex = Lexicon(asset)
+        for (day in 0 until count) archive.decode(day) { id ->
+            words.getOrPut(id) {
+                require(lex.has(id, ANSWER))
+                lex.words[id]
+            }
+        }
+        return words
     }
 }
 
@@ -126,35 +226,6 @@ class AssetBuilder(lexicon: ByteArray) {
             "Daily $day violates its near-duplicate or operation budget"
         }
         return level
-    }
-
-    fun dailies(levels: List<Level>): ByteArray {
-        val records = ByteArrayOutputStream()
-        val payload = DataOutputStream(records)
-        val offsets = IntArray(levels.size + 1)
-        for ((day, level) in levels.withIndex()) {
-            require(level.tier == weekdays[day % 7] && level.root == level.words.first().word)
-            offsets[day] = records.size()
-            payload.writeByte((level.step shl 5) or level.words.size)
-            payload.u24(level.ops)
-            payload.writeDouble(level.difficulty)
-            val wheel = level.wheel.reversed().fold(0L) { acc, char -> (acc shl 5) or (char - 'a' + 1).toLong() }
-            payload.writeByte((wheel ushr 32).toInt())
-            payload.writeInt(wheel.toInt())
-            for (w in level.words) {
-                payload.u24(lex.id(w.word))
-                payload.writeByte((w.r shl 5) or (w.c shl 1) or w.dir)
-            }
-            payload.writeByte(level.reveal.size)
-            for (p in level.reveal) payload.writeByte((p.r shl 4) or p.c)
-            payload.u24(level.autoFound.fold(0) { mask, i -> mask or (1 shl i) })
-        }
-        offsets[levels.size] = records.size()
-        return asset("WWDL") {
-            writeShort(levels.size)
-            offsets.forEach { u24(it) }
-            records.writeTo(this)
-        }
     }
 
     data class Row(val word: String, val rank: Int, val scowl: Int, val flags: Int)

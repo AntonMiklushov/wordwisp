@@ -15,4 +15,5 @@ application {
 dependencies {
     implementation(project(":engine"))
     implementation(libs.gson)
+    testImplementation(libs.junit)
 }

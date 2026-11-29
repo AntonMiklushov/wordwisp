@@ -31,11 +31,23 @@ internal fun connectedCells(cells: Set<Cell>, start: Cell): Set<Cell> {
     return seen
 }
 
-internal fun findShapeErrors(shape: Set<Cell>, slots: List<Slot> = runs(shape)): List<ShapeError> = buildList {
-    if (shape.isEmpty()) {
-        add(ShapeError("empty shape", emptyList()))
-        return@buildList
+private fun shapeSizeError(shape: Set<Cell>): ShapeError? {
+    if (shape.isEmpty()) return ShapeError("empty shape", emptyList())
+    val t = Tier.HARD.rules
+    if (shape.size > t.width * t.height ||
+        shape.maxOf { it.c }.toLong() - shape.minOf { it.c } >= t.width ||
+        shape.maxOf { it.r }.toLong() - shape.minOf { it.r } >= t.height) {
+        return ShapeError("larger than the 9x7 box", emptyList())
     }
+    return null
+}
+
+internal fun findShapeErrors(shape: Set<Cell>): List<ShapeError> {
+    shapeSizeError(shape)?.let { return listOf(it) }
+    return findShapeErrors(shape, runs(shape))
+}
+
+private fun findShapeErrors(shape: Set<Cell>, slots: List<Slot>): List<ShapeError> = buildList {
     for (slot in slots) if (slot.cells.size !in 3..8) add(ShapeError("run of ${slot.cells.size}", slot.cells))
     val ordered = shape.sortedWith(cellOrder)
     val inRun = slots.flatMap { it.cells }.toHashSet()
@@ -43,11 +55,6 @@ internal fun findShapeErrors(shape: Set<Cell>, slots: List<Slot> = runs(shape)):
     if (lone.isNotEmpty()) add(ShapeError("cell in no run", lone))
     val connected = connectedCells(shape, ordered.first())
     if (connected.size != shape.size) add(ShapeError("not connected", ordered.filterNot(connected::contains)))
-    val t = Tier.HARD.rules
-    if (shape.maxOf { it.c }.toLong() - shape.minOf { it.c } >= t.width ||
-        shape.maxOf { it.r }.toLong() - shape.minOf { it.r } >= t.height) {
-        add(ShapeError("larger than the 9x7 box", emptyList()))
-    }
 }
 
 private const val NODES = 300
@@ -57,6 +64,7 @@ private data class RootOrder(val id: Int, val score: Double)
 private data class Crossing(val at: Int, val slot: Int, val other: Int)
 
 internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int): CustomResult {
+    shapeSizeError(shape)?.let { return CustomResult.Invalid(listOf(it)) }
     val original = runs(shape)
     val errors = findShapeErrors(shape, original)
     if (errors.isNotEmpty()) return CustomResult.Invalid(errors)

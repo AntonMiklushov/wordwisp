@@ -53,10 +53,15 @@ data class BloomStage(
 class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     private val lex = Lexicon(lexicon)
     private val roots = readCertified(certified, lex)
-    private val calendar = DailyArchive(dailies, lex)
+    private val calendar = DailyArchive(dailies)
     private val bloom by lazy { Bloom(lex) }
 
     fun endless(tier: Tier, index: Int): Level = generate(lex, tier, roots[tier.ordinal], index)
+
+    /**
+     * Returns a shipped Daily by zero-based index (0–3,649, with day 0 a Monday).
+     * @throws IllegalArgumentException if [day] is outside the loaded archive.
+     */
     fun daily(day: Int): Level = calendar[day]
     fun classify(level: Level, traced: String, found: Set<String>): Trace = lex.classify(level, traced, found)
     fun shapeErrors(shape: Set<Cell>): List<ShapeError> = findShapeErrors(shape)

@@ -15,7 +15,8 @@ object ShareCode {
         val left = shape.minOf { it.c }
         val rows = shape.maxOf { it.r }.toLong() - top + 1
         val cols = shape.maxOf { it.c }.toLong() - left + 1
-        require(rows in 1..8 && cols in 1..16) { "shape exceeds the encoded size" }
+        val box = Tier.HARD.rules
+        require(rows <= box.height && cols <= box.width) { "shape exceeds the encoded size" }
         var value = ZERO
         var length = 0
         fun append(bits: Int, width: Int) {
