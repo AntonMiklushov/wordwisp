@@ -13,7 +13,10 @@ with a streak gives a reason to come back each day.
 1. **Clean look.** No textures, no bitmaps, no photos. Every pixel comes
    from code: shapes, strokes, a generated palette, synthesized sound.
 2. **Clean deal.** No ads, no tracking, no accounts, no coins, no
-   purchases. The app requests no Android permissions, not even `INTERNET`.
+   purchases. The app asks the user for no permissions and declares none
+   of its own, not even `INTERNET`. The only manifest entry is the
+   app-private signature permission that AndroidX adds for Compose's
+   non-exported broadcast receivers; removing it breaks Compose.
 3. **Clean solve.** Solving the daily without hints is the top achievement
    and has its own streak.
 

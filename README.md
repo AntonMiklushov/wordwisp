@@ -1,0 +1,17 @@
+# Word Tracer
+
+Word Tracer is an open-source Android word game intended for F-Droid.
+It is licensed under GPL-3.0. The app currently displays a placeholder.
+
+To build, use JDK 17 and an Android SDK with platform 37.1 and Build-Tools 37.0.0.
+Set `JAVA_HOME` and `ANDROID_HOME` to their installation directories on an
+executable filesystem. Running the wrapper through `sh` works when the checkout
+is on a `noexec` mount.
+
+```sh
+export JAVA_HOME=/home/admin/toolchain/jdk-17
+export ANDROID_HOME=/home/admin/toolchain/android-sdk
+sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run
+```
+
+The debug APK is generated in `app/build/outputs/apk/debug/`.
