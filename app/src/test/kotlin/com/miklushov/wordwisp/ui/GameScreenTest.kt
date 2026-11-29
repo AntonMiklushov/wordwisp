@@ -140,16 +140,13 @@ class GameScreenLayoutTest(
         }.onFailure { System.err.println("Roborazzi could not capture $screenshot: $it") }
 
         assertWindow(width, height)
-        val tags = listOf("grid", "wheel", "hint", "shuffle") + level.letters().keys.map { it.tag() } +
+        val cellTags = level.letters().keys.map { it.tag() }
+        val tags = listOf("grid", "wheel", "hint", "shuffle") + cellTags +
             level.wheel.indices.map { "letter:$it" }
         val bounds = tags.associateWith { tag ->
             tagged(tag).assertIsDisplayed().getUnclippedBoundsInRoot().also { box ->
                 assertTrue("$tag outside ${width}x$height dp: $box",
                     box.left >= 0.dp && box.top >= 0.dp && box.right <= width.dp && box.bottom <= height.dp)
-                if (tag.startsWith("cell:")) {
-                    assertTrue("$tag below 24 dp: $box",
-                        box.right - box.left >= 24.dp && box.bottom - box.top >= 24.dp)
-                }
             }
         }
         val grid = bounds.getValue("grid")
@@ -164,6 +161,12 @@ class GameScreenLayoutTest(
             val target = tagged("letter:$index").fetchSemanticsNode().touchBoundsInRoot
             assertTrue("letter:$index touch target below 44 dp: $target",
                 target.width >= minTarget && target.height >= minTarget)
+        }
+        val minimumCell = mockupGrid(width, height, level.tier).minimumCellSize.dp
+        for (tag in cellTags) {
+            val box = bounds.getValue(tag)
+            assertTrue("$tag below $minimumCell: $box",
+                box.right - box.left >= minimumCell && box.bottom - box.top >= minimumCell)
         }
     }
 }
