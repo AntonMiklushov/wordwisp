@@ -4,6 +4,9 @@ plugins {
 
 kotlin {
     jvmToolchain(17)
+    sourceSets.test {
+        kotlin.srcDir("src/testModes/kotlin")
+    }
 }
 
 dependencies {

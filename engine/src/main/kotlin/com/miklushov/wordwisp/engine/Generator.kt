@@ -1,6 +1,5 @@
 package com.miklushov.wordwisp.engine
 
-internal const val GEN_VERSION = 1
 internal const val DICT_VERSION = 1
 internal const val PROBE_SEED = 0L
 
@@ -8,16 +7,16 @@ internal data class Rules(
     val wheel: IntRange, val effective: IntRange, val rank: Int, val rootRank: Int, val richness: Int,
     val short: Int, val duplicates: Int, val reveal: Int, val budget: Int, val dense: Boolean = false,
     val width: Int = 9, val height: Int = 7, val minLen: Int = 3, val full: Int = 0,
+    val scowl: Int = if (dense) 50 else 35, val family: Int = if (dense) 2 else 1,
+    val beam: Int = if (dense) 8 else 1, val moves: Int = if (dense) 6 else 3,
+    val restarts: Int = if (dense) 2 else 16, val loops: Int = if (dense) 2 else 1,
+    val fixed: Boolean = false, val elbow: Double = if (dense) 1.0 else 0.5,
+    val lengthWeight: Double = 1.5, val growthPenalty: Double = 0.6,
 ) {
-    val family = if (dense) 2 else 1
-    val beam = if (dense) 8 else 1
-    val moves = if (dense) 6 else 3
-    val restarts = if (dense) 2 else 16
     val maxWords = effective.last + full
-    val loops = if (dense) 2 else 1
 
     fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean =
-        lex.rank[id] in 1..rankCap && lex.scowl[id] <= (if (dense && lex.words[id].length > 3) 50 else 35)
+        lex.rank[id] in 1..rankCap && lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl)
 }
 
 internal val Tier.rules: Rules get() = tiers[ordinal]
@@ -84,19 +83,16 @@ private fun assemble(tier: Tier, root: String, state: State, metrics: Metrics, r
         val (r, c) = cell(word.start)
         Placed(word.word.text, r, c, if (transposed) 1 - word.dir else word.dir)
     }
-    val wheel = root.toCharArray()
-    for (i in wheel.lastIndex downTo 1) {
-        val j = rng.below(i + 1)
-        val letter = wheel[i]
-        wheel[i] = wheel[j]
-        wheel[j] = letter
-    }
+    val wheel = rng.shuffle(root)
     val cross = (0 until state.size).filter { state.crossed(state.positions[it]) }
         .map { cell(state.positions[it]) }.sortedWith(compareBy(Cell::r, Cell::c)).toMutableList()
     val t = tier.rules
     val reveal = List(minOf((t.reveal * state.size + 50) / 100, cross.size)) { cross.removeAt(rng.below(cross.size)) }
     val autoFound = words.indices.filter { i -> state.words[i].let { w -> (0 until w.word.text.length).all { state.crossed(w.cell(it)) } } }
-    val d = (root.length - 4) + 0.3 * metrics.effective + 0.8 * (metrics.meanLen - 3) + (metrics.lrank - 3) +
-        (if (t.dense) 1 else 0) + (if (t.minLen >= 4) 1 else 0) - 0.8 * (metrics.cpw / 2) - 0.03 * t.reveal
-    return Level(tier, wheel.concatToString(), root, words, reveal, autoFound, d, 0, 0)
+    val d = difficulty(t, root.length, metrics.effective, metrics.meanLen, metrics.lrank, metrics.cpw)
+    return Level(tier, wheel, root, words, reveal, autoFound, d, 0, 0)
 }
+
+internal fun difficulty(t: Rules, length: Int, effective: Int, meanLen: Double, lrank: Double, cpw: Double): Double =
+    (length - 4) + 0.3 * effective + 0.8 * (meanLen - 3) + (lrank - 3) +
+        (if (t.dense) 1 else 0) + (if (t.minLen >= 4) 1 else 0) - 0.8 * (cpw / 2) - 0.03 * t.reveal

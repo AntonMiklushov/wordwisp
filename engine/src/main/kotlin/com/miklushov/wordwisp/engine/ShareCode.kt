@@ -1,0 +1,67 @@
+package com.miklushov.wordwisp.engine
+
+import java.math.BigInteger
+import java.math.BigInteger.ZERO
+
+object ShareCode {
+    private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+    private const val SEED_BITS = 24
+
+    internal fun seedBits(seed: Int): Int = seed and ((1 shl SEED_BITS) - 1)
+
+    fun encode(shape: Set<Cell>, seed: Int): String {
+        require(shape.isNotEmpty()) { "empty shape" }
+        val top = shape.minOf { it.r }
+        val left = shape.minOf { it.c }
+        val rows = shape.maxOf { it.r }.toLong() - top + 1
+        val cols = shape.maxOf { it.c }.toLong() - left + 1
+        require(rows in 1..8 && cols in 1..16) { "shape exceeds the encoded size" }
+        var value = ZERO
+        var length = 0
+        fun append(bits: Int, width: Int) {
+            value = value.shiftLeft(width).or(BigInteger.valueOf(bits.toLong()))
+            length += width
+        }
+
+        append(GEN_VERSION and 15, 4)
+        append(DICT_VERSION and 15, 4)
+        append(cols.toInt() - 1, 4)
+        append(rows.toInt() - 1, 3)
+        for (r in 0 until rows.toInt()) for (c in 0 until cols.toInt()) {
+            append(if (Cell(top + r, left + c) in shape) 1 else 0, 1)
+        }
+        append(seedBits(seed), SEED_BITS)
+        append(crc8(value), 8)
+        append(0, Math.floorMod(-length, 5))
+        return buildString { for (offset in length - 5 downTo 0 step 5) append(ALPHABET[value.shiftRight(offset).toInt() and 31]) }
+    }
+
+    fun decode(code: String): Decoded {
+        val text = code.uppercase().replace('I', '1').replace('L', '1').replace('O', '0').replace("-", "")
+        require(text.length in 3..35) { "length does not match the encoded size" }
+        var value = ZERO
+        for (ch in text) {
+            val digit = ALPHABET.indexOf(ch)
+            require(digit >= 0) { "substring not found" }
+            value = value.shiftLeft(5).or(BigInteger.valueOf(digit.toLong()))
+        }
+        val length = text.length * 5
+        fun bits(offset: Int, width: Int): Int = value.shiftRight(length - offset - width).toInt() and ((1 shl width) - 1)
+        val cols = bits(8, 4) + 1
+        val rows = bits(12, 3) + 1
+        val used = 15 + cols * rows + SEED_BITS
+        require(text.length == (used + 8 + 4) / 5) { "length does not match the encoded size" }
+        require(crc8(value.shiftRight(length - used)) == bits(used, 8)) { "bad checksum" }
+        val cells = buildSet { for (i in 0 until rows * cols) if (bits(15 + i, 1) == 1) add(Cell(i / cols, i % cols)) }
+        return Decoded(cells, bits(15 + cols * rows, SEED_BITS), bits(0, 4), bits(4, 4))
+    }
+
+    private fun crc8(value: BigInteger): Int {
+        var crc = 0
+        for (byte in value.toByteArray()) {
+            crc = crc xor (byte.toInt() and 255)
+            repeat(8) { crc = ((crc shl 1) xor (if (crc and 128 != 0) 7 else 0)) and 255 }
+        }
+        return crc
+    }
+}

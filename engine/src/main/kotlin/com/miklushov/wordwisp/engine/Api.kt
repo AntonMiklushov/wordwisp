@@ -4,6 +4,8 @@ package com.miklushov.wordwisp.engine
 
 enum class Tier { EASY, MEDIUM, HARD, EXPERT }
 
+const val GEN_VERSION = 1
+
 data class Cell(val r: Int, val c: Int)
 
 /** A grid word starting at row [r], column [c]; [dir] 0 = across, 1 = down. */
@@ -29,12 +31,36 @@ sealed interface Trace {
     data object None : Trace
 }
 
+data class ShapeError(val message: String, val cells: List<Cell>)
+
+sealed interface CustomResult {
+    data class Filled(val level: Level) : CustomResult
+    data class Invalid(val errors: List<ShapeError>) : CustomResult
+    data class NoFill(val region: List<Cell>) : CustomResult
+}
+
+data class Decoded(val cells: Set<Cell>, val seed: Int, val genVersion: Int, val dictVersion: Int)
+
+enum class BloomKind { START, GROW, BRIDGE, SWAP, DISSOLVE, SWAP8, RESET }
+
+/** Save the run seed and this value to resume from this stage. */
+data class BloomStage(
+    val stage: Int, val kind: BloomKind, val wheel: String, val words: List<Placed>,
+    val added: List<String>, val dissolved: List<String>, val tabu: List<String>, val used: List<String>,
+    val ops: Int, val tried: Int,
+)
+
 class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     private val lex = Lexicon(lexicon)
     private val roots = readCertified(certified, lex)
     private val calendar = DailyArchive(dailies, lex)
+    private val bloom by lazy { Bloom(lex) }
 
     fun endless(tier: Tier, index: Int): Level = generate(lex, tier, roots[tier.ordinal], index)
     fun daily(day: Int): Level = calendar[day]
     fun classify(level: Level, traced: String, found: Set<String>): Trace = lex.classify(level, traced, found)
+    fun shapeErrors(shape: Set<Cell>): List<ShapeError> = findShapeErrors(shape)
+    fun custom(shape: Set<Cell>, seed: Int): CustomResult = customFill(lex, shape, seed)
+    fun bloomStart(seed: Long): BloomStage = bloom.start(seed)
+    fun bloomNext(seed: Long, prev: BloomStage): BloomStage = bloom.next(seed, prev)
 }

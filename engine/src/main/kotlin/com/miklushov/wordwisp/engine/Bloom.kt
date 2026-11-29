@@ -1,0 +1,146 @@
+package com.miklushov.wordwisp.engine
+
+import com.miklushov.wordwisp.engine.BloomKind.*
+
+private const val TABU = 6
+private const val NEXT_MAX = 30
+private val ranks = intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
+private val alphabet = 'a'..'z'
+private val pairs = alphabet.flatMap { a -> (a..'z').map { b -> "$a$b" } }
+private val growthChain = listOf(GROW to GROW, BRIDGE to BRIDGE, SWAP to SWAP,
+    DISSOLVE to GROW, DISSOLVE to BRIDGE, DISSOLVE to SWAP)
+private val swapChain = listOf(SWAP8 to SWAP)
+
+private val bloomRules = Rules(
+    4..8, 0..99, ranks[0], 2_000, 0, 99, 0, 0, 20_000,
+    width = 10, height = 8, full = 99, scowl = 50, family = 2, moves = 1,
+    restarts = 1, loops = -99, fixed = true, elbow = 1.0, lengthWeight = 1.0, growthPenalty = 2.0,
+)
+
+// Four distinct letters can spell at most 24 three-letter and 24 four-letter
+// words, each with at most 4 × 4 candidate crossings on the initial word.
+private const val START_MOVES = 48 * 16
+
+internal class Bloom(private val lex: Lexicon) {
+    private val growable = lex.byKey.filterValues { ids -> ids.any { lex.has(it, GROWABLE) } }.keys
+    private val startKeys = growable.filter { it.length == 4 }.sorted()
+
+    fun start(seed: Long): BloomStage {
+        val ops = Ops()
+        val (wheel, words) = fresh(rng(seed, 1), ops, emptySet())
+        val added = words.map { it.word }
+        return BloomStage(1, START, wheel, words, added, emptyList(), listOf(wheel), added, ops.count, 1)
+    }
+
+    fun next(seed: Long, prev: BloomStage): BloomStage {
+        val stage = prev.stage + 1
+        val rng = rng(seed, stage)
+        val ops = Ops()
+        val ban = prev.used.toHashSet()
+        var tried = 0
+        fun result(kind: BloomKind, wheel: String, words: List<Placed>, added: List<String>, gone: List<String>) =
+            BloomStage(stage, kind, wheel, words, added, gone, (prev.tabu + wheel).takeLast(TABU),
+                prev.used + added, ops.count, tried)
+
+        val chain = if (prev.wheel.length < 8) growthChain else swapChain
+        for ((mode, wheels) in chain) {
+            for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels)
+                .map { it to rng.unit() }.sortedBy { it.second }.take(NEXT_MAX).map { it.first }) {
+                tried++
+                var board = prev.words
+                val gone = ArrayList<String>()
+                fun shrink(): Boolean {
+                    val (kept, removed) = dissolve(board) ?: return false
+                    board = kept
+                    gone.addAll(removed)
+                    return true
+                }
+                if (mode == SWAP8) shrink()
+                do {
+                    val words = attach(board, wheel, must, rng, ops, ban)
+                    if (words != null) {
+                        val kind = if (mode == BRIDGE && canSpell(prev.wheel, wheel)) GROW else mode
+                        return result(kind, wheel, words, words.drop(board.size).map { it.word }, gone)
+                    }
+                } while ((mode == SWAP8 || mode == DISSOLVE) && shrink())
+            }
+        }
+        val (wheel, words) = fresh(rng, ops, ban)
+        return result(RESET, wheel, words, words.map { it.word }, prev.words.map { it.word })
+    }
+
+    private fun nextWheels(wheel: String, tabu: List<String>, kind: BloomKind): List<Pair<String, Char>> {
+        val drops = if (kind == GROW) listOf(wheel) else wheel.indices.map { wheel.removeRange(it, it + 1) }
+        val keys = sortedSetOf<String>()
+        for (base in drops) {
+            if (kind == BRIDGE) for (pair in pairs) keys.add(letterKey(base + pair))
+            else for (letter in alphabet) keys.add(letterKey(base + letter))
+        }
+        val candidates = keys.filter { it != wheel && it in growable }
+        val unvisited = candidates.filterNot(tabu::contains)
+        return unvisited.ifEmpty { candidates }.map { key ->
+            key to key.last { ch -> key.count { it == ch } > wheel.count { it == ch } }
+        }
+    }
+
+    private fun fresh(rng: Rng, ops: Ops, ban: Set<String>): Pair<String, List<Placed>> {
+        val available = startKeys.map { key -> key to lex.byKey.getValue(key)
+            .filter { lex.rank[it] <= ranks[0] && lex.words[it] !in ban }.sortedBy { lex.rank[it] } }
+        val starts = available.mapNotNull { (key, ids) ->
+            ids.firstOrNull()?.takeIf { lex.rank[it] <= bloomRules.rootRank }?.let { key to lex.words[it] }
+        }
+        if (starts.isNotEmpty()) repeat(64) {
+            val (wheel, root) = starts[rng.below(starts.size)]
+            val words = attach(listOf(Placed(root, 0, 0, 0)), wheel, root.first(), rng, ops, ban)
+            if (words != null) return wheel to words
+        }
+
+        // Sampling can miss a viable reset as the unused pool shrinks.
+        val exhaustive = bloomRules.copy(effective = 2..99, beam = START_MOVES, moves = Int.MAX_VALUE, budget = Int.MAX_VALUE)
+        for ((wheel, ids) in available) for (id in ids) {
+            val root = listOf(Placed(lex.words[id], 0, 0, 0))
+            val words = attach(root, wheel, null, rng, ops, ban, exhaustive)
+            if (words != null) return wheel to words
+        }
+        error("Bloom has no unused four-letter start board")
+    }
+
+    private fun attach(
+        board: List<Placed>, wheel: String, must: Char?, rng: Rng, ops: Ops, ban: Set<String>, rules: Rules = bloomRules,
+    ): List<Placed>? {
+        val top = board.minOf { it.r }
+        val left = board.minOf { it.c }
+        val frozen = board.map { it.copy(r = it.r - top, c = it.c - left) }
+        val work = Ops()
+        val best = search(lex, rules.copy(rank = ranks[wheel.length - 4]), wheel, frozen, rng, work,
+            must, ban, maxWords = board.size + 2)
+        ops.count += work.count
+        return best?.first?.words?.map { w ->
+            Placed(w.word.text, row(w.start) - row(ORIGIN) + top, col(w.start) - col(ORIGIN) + left, w.dir)
+        }
+    }
+
+    private fun rng(seed: Long, stage: Int) = Rng(mix(GEN_VERSION.toLong(), 9, seed, stage.toLong()))
+}
+
+private fun dissolve(words: List<Placed>): Pair<List<Placed>, List<String>>? {
+    for (i in words.indices) {
+        val rest = words.toMutableList()
+        val gone = arrayListOf(rest.removeAt(i).word)
+        while (rest.size >= 2) {
+            val slots = rest.map { Slot(it.dir, it.cells()) }
+            val counts = slots.flatMap { it.cells }.groupingBy { it }.eachCount()
+            val hanging = slots.indexOfFirst { slot -> hangs(slot.cells.size) { counts[slot.cells[it]] == 2 } }
+            if (hanging >= 0) {
+                gone.add(rest.removeAt(hanging).word)
+                continue
+            }
+            val cells = counts.keys
+            if (connectedCells(cells, cells.first()).size == cells.size && runs(cells).toSet() == slots.toSet()) {
+                return rest to gone
+            }
+            break
+        }
+    }
+    return null
+}

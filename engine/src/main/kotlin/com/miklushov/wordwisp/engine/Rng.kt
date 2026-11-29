@@ -12,6 +12,17 @@ internal class Rng(private var state: Long) {
     fun below(n: Long): Long = java.lang.Long.remainderUnsigned(next(), n)
     fun below(n: Int): Int = below(n.toLong()).toInt()
     fun unit(): Double = (next() ushr 11) * (1.0 / (1L shl 53))
+
+    fun shuffle(word: String): String {
+        val chars = word.toCharArray()
+        for (i in chars.lastIndex downTo 1) {
+            val j = below(i + 1)
+            val letter = chars[i]
+            chars[i] = chars[j]
+            chars[j] = letter
+        }
+        return chars.concatToString()
+    }
 }
 
 internal fun mix(vararg parts: Long): Long {

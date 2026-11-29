@@ -1,0 +1,175 @@
+package com.miklushov.wordwisp.engine
+
+import java.math.BigInteger
+import java.math.BigInteger.ONE
+import java.math.BigInteger.ZERO
+
+internal data class Slot(val dir: Int, val cells: List<Cell>)
+internal val cellOrder = compareBy(Cell::r, Cell::c)
+private val directions = listOf(Cell(0, 1), Cell(1, 0))
+private operator fun Cell.plus(other: Cell) = Cell(r + other.r, c + other.c)
+private operator fun Cell.minus(other: Cell) = Cell(r - other.r, c - other.c)
+
+internal fun runs(cells: Set<Cell>): List<Slot> = buildList {
+    val ordered = cells.sortedWith(cellOrder)
+    for ((dir, delta) in directions.withIndex()) for (start in ordered) {
+        if (start - delta in cells || start + delta !in cells) continue
+        val run = generateSequence(start) { (it + delta).takeIf(cells::contains) }.toList()
+        add(Slot(dir, run))
+    }
+}
+
+internal fun connectedCells(cells: Set<Cell>, start: Cell): Set<Cell> {
+    val seen = hashSetOf(start)
+    val pending = ArrayDeque(listOf(start))
+    while (pending.isNotEmpty()) {
+        val p = pending.removeLast()
+        for (delta in directions) for (q in listOf(p + delta, p - delta)) {
+            if (q in cells && seen.add(q)) pending.addLast(q)
+        }
+    }
+    return seen
+}
+
+internal fun findShapeErrors(shape: Set<Cell>, slots: List<Slot> = runs(shape)): List<ShapeError> = buildList {
+    if (shape.isEmpty()) {
+        add(ShapeError("empty shape", emptyList()))
+        return@buildList
+    }
+    for (slot in slots) if (slot.cells.size !in 3..8) add(ShapeError("run of ${slot.cells.size}", slot.cells))
+    val ordered = shape.sortedWith(cellOrder)
+    val inRun = slots.flatMap { it.cells }.toHashSet()
+    val lone = ordered.filterNot(inRun::contains)
+    if (lone.isNotEmpty()) add(ShapeError("cell in no run", lone))
+    val connected = connectedCells(shape, ordered.first())
+    if (connected.size != shape.size) add(ShapeError("not connected", ordered.filterNot(connected::contains)))
+    val t = Tier.HARD.rules
+    if (shape.maxOf { it.c }.toLong() - shape.minOf { it.c } >= t.width ||
+        shape.maxOf { it.r }.toLong() - shape.minOf { it.r } >= t.height) {
+        add(ShapeError("larger than the 9x7 box", emptyList()))
+    }
+}
+
+private const val NODES = 300
+private const val ROOTS_MAX = 40
+
+private data class RootOrder(val id: Int, val score: Double)
+private data class Crossing(val at: Int, val slot: Int, val other: Int)
+
+internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int): CustomResult {
+    val original = runs(shape)
+    val errors = findShapeErrors(shape, original)
+    if (errors.isNotEmpty()) return CustomResult.Invalid(errors)
+    val top = shape.minOf { it.r }
+    val left = shape.minOf { it.c }
+    val cells = shape.map { Cell(it.r - top, it.c - left) }.sortedWith(cellOrder)
+    val slots = original.map { slot -> Slot(slot.dir, slot.cells.map { Cell(it.r - top, it.c - left) }) }
+    val lens = slots.map { it.cells.size }
+    val need = lens.groupingBy { it }.eachCount()
+    val wheelSize = minOf(8, lens.max() + 1)
+    val where = LinkedHashMap<Cell, MutableList<Pair<Int, Int>>>()
+    for ((i, slot) in slots.withIndex()) for ((p, cell) in slot.cells.withIndex()) {
+        where.getOrPut(cell) { ArrayList(2) }.add(i to p)
+    }
+    val neighbors = List(slots.size) { ArrayList<Crossing>() }
+    for (cross in where.values) if (cross.size == 2) {
+        val (i, p) = cross[0]
+        val (j, q) = cross[1]
+        neighbors[i].add(Crossing(p, j, q))
+        neighbors[j].add(Crossing(q, i, p))
+    }
+    val rng = Rng(mix(GEN_VERSION.toLong(), 5, ShareCode.seedBits(seed).toLong(),
+        *cells.map { (16 * it.r + it.c).toLong() }.toLongArray()))
+    val hard = Tier.HARD.rules
+    fun allowed(id: Int, cap: Int = hard.rank) = lex.rank[id] in 1..cap && lex.scowl[id] <= hard.scowl
+    val ascending = compareBy<RootOrder> { it.score }.thenBy { it.id }
+    val roots = lex.byKey.entries.filter { (key, ids) -> key.length == wheelSize && ids.any { allowed(it, hard.rootRank) } }
+        .sortedBy { it.key }.map { RootOrder(it.value.first(), rng.unit()) }.sortedWith(ascending)
+    var ops = 0
+    val order = roots.map { (id, _) ->
+        val counts = IntArray(9)
+        for (key in subKeys(lex.words[id], 3)) {
+            ops++
+            if (key.length in need) counts[key.length] += lex.byKey[key]?.count { allowed(it) } ?: 0
+        }
+        val slack = need.entries.sumOf { (n, count) -> count * logRank(1 + maxOf(0, counts[n] - count)) }
+        RootOrder(id, -(slack + 1.5 * rng.unit()))
+    }.sortedWith(ascending).take(ROOTS_MAX)
+
+    val wipe = IntArray(slots.size)
+    for (strict in listOf(true, false)) for ((rootId, _) in order) {
+        val root = lex.words[rootId]
+        val words = lex.spell(root).filter { lex.words[it].length in need && allowed(it) }.groupBy { lex.words[it].length }
+        if (need.any { (n, count) -> (words[n]?.size ?: 0) < count }) continue
+        val groups = words.mapValues { (_, ids) ->
+            ids.map { RootOrder(it, lex.logs[it] / 20.0 + 1.5 * rng.unit()) }.sortedWith(ascending).map { it.id }
+        }
+        val masks = groups.mapValues { (length, ids) ->
+            Array(length) { p ->
+                Array(26) { ZERO }.apply {
+                    for ((index, id) in ids.withIndex()) {
+                        val ch = lex.words[id][p] - 'a'
+                        this[ch] = this[ch].setBit(index)
+                    }
+                }
+            }
+        }
+        val assigned = IntArray(slots.size) { -1 }
+        var budget = NODES
+
+        fun solve(dom: Array<BigInteger>): Boolean? {
+            if (budget == 0) return null
+            budget--
+            val i = lens.indices.filter { assigned[it] == -1 }
+                .minWithOrNull(compareBy<Int> { dom[it].bitCount() }.thenByDescending { neighbors[it].size })
+                ?: return true
+            val n = lens[i]
+            var remaining = dom[i]
+            while (remaining.signum() != 0) {
+                val bit = remaining.lowestSetBit
+                remaining = remaining.clearBit(bit)
+                val id = groups.getValue(n)[bit]
+                val word = lex.words[id]
+                if (strict && assigned.any { it >= 0 && (lex.keys[it] == lex.keys[id] || nearDuplicate(lex.words[it], word)) }) continue
+                val next = dom.copyOf()
+                var ok = true
+                for ((at, j, other) in neighbors[i]) if (assigned[j] == -1) {
+                    next[j] = next[j].and(masks.getValue(lens[j])[other][word[at] - 'a'])
+                    if (next[j].signum() == 0) {
+                        ok = false
+                        wipe[j]++
+                    }
+                }
+                for (j in lens.indices) if (ok && j != i && assigned[j] == -1 && lens[j] == n) {
+                    next[j] = next[j].clearBit(bit)
+                    if (next[j].signum() == 0) {
+                        ok = false
+                        wipe[j]++
+                    }
+                }
+                if (!ok) continue
+                assigned[i] = id
+                val result = solve(next)
+                if (result == true) return true
+                assigned[i] = -1
+                if (result == null) return null
+            }
+            return false
+        }
+
+        val filled = solve(Array(slots.size) { ONE.shiftLeft(groups.getValue(lens[it]).size).subtract(ONE) })
+        ops += NODES - budget
+        if (filled == true) {
+            val placed = slots.mapIndexed { i, slot ->
+                val (r, c) = slot.cells.first()
+                Placed(lex.words[assigned[i]], r, c, slot.dir)
+            }
+            val autoFound = lens.indices.filter { neighbors[it].size == lens[it] }
+            val difficulty = difficulty(hard, root.length, lens.size - autoFound.size, lens.average(),
+                assigned.sumOf { lex.logs[it] }.toDouble() / (20 * lens.size), neighbors.sumOf { it.size }.toDouble() / lens.size)
+            return CustomResult.Filled(Level(Tier.HARD, rng.shuffle(root), root, placed,
+                emptyList(), autoFound, difficulty, if (strict) 0 else 1, ops))
+        }
+    }
+    return CustomResult.NoFill(slots[lens.indices.maxBy { wipe[it] }].cells)
+}

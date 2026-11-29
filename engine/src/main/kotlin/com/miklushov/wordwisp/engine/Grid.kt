@@ -138,7 +138,8 @@ internal fun check(st: State, word: Candidate, start: Int, dir: Int, rules: Rule
     val side = stride(1 - dir)
     val n = word.text.length
     val box = st.box.include(start, n, dir)
-    if (maxOf(box.rows, box.cols) > rules.width || minOf(box.rows, box.cols) > rules.height) return null
+    if (if (rules.fixed) box.cols > rules.width || box.rows > rules.height
+        else maxOf(box.rows, box.cols) > rules.width || minOf(box.rows, box.cols) > rules.height) return null
     val cells = st.cells
     if (cells[start - along] != 0.toByte() || cells[start + along * n] != 0.toByte()) return null
     var crossings = 0
@@ -184,8 +185,16 @@ internal data class Metrics(
 
     fun passes(rules: Rules): Boolean =
         effective in rules.effective && hanging == 0 && loops >= rules.loops &&
-            (if (rules.dense) blocks >= 1 else elbow <= 0.5 + 1e-9) &&
+            (!rules.dense || blocks >= 1) && elbow <= rules.elbow + 1e-9 &&
             full <= rules.full && short <= rules.short && family <= rules.family && duplicates <= rules.duplicates
+}
+
+internal inline fun hangs(length: Int, crossed: (Int) -> Boolean): Boolean =
+    (crossed(0) || crossed(length - 1)) && (0 until length).count(crossed) == 1
+
+internal fun rebuild(placements: List<Placement>): State {
+    val first = placements.first().start
+    return State(box = Box(row(first), row(first), col(first), col(first))).apply { placements.forEach(::put) }
 }
 
 internal fun stripHangs(initial: State): State {
@@ -193,11 +202,8 @@ internal fun stripHangs(initial: State): State {
     while (true) {
         val drop = (1 until state.words.size).firstOrNull { i ->
             val w = state.words[i]
-            (state.crossed(w.start) || state.crossed(w.cell(w.word.text.lastIndex))) &&
-                w.word.text.indices.count { state.crossed(w.cell(it)) } == 1
+            hangs(w.word.text.length) { state.crossed(w.cell(it)) }
         } ?: return state
-        val next = State()
-        for (i in state.words.indices) if (i != drop) next.put(state.words[i])
-        state = next
+        state = rebuild(state.words.filterIndexed { i, _ -> i != drop })
     }
 }

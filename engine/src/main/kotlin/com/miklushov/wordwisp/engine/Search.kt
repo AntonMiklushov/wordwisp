@@ -28,19 +28,28 @@ private val moveOrder = compareByDescending<Move> { it.score }
 private val childOrder = compareByDescending<Child> { it.score }.thenBy { it.key }
 
 internal fun search(lex: Lexicon, rules: Rules, rootId: Int, rng: Rng, ops: Ops): Pair<State, Metrics>? {
-    val ids = lex.spell(lex.words[rootId]).filter { it != rootId && rules.allows(lex, it) }
-    val words = (ids + rootId).mapIndexed { i, id ->
-        Candidate(id, lex.words[id], lex.keys[id], lex.logs[id], i, ids.size + 1)
+    val root = lex.words[rootId]
+    return search(lex, rules, root, listOf(Placed(root, 0, 0, 0)), rng, ops)
+}
+
+internal fun search(
+    lex: Lexicon, rules: Rules, wheel: String, frozen: List<Placed>, rng: Rng, ops: Ops,
+    must: Char? = null, ban: Set<String> = emptySet(), maxWords: Int = rules.maxWords,
+): Pair<State, Metrics>? {
+    val first = lex.id(frozen.first().word)
+    val ids = lex.spell(wheel).filter { it != first && rules.allows(lex, it) && lex.words[it] !in ban }
+    val words = (ids + frozen.map { lex.id(it.word) }).mapIndexed { i, id ->
+        Candidate(id, lex.words[id], lex.keys[id], lex.logs[id], i, ids.size + frozen.size)
     }
     for (i in words.indices) for (j in 0 until i) {
         val duplicate = nearDuplicate(words[i].text, words[j].text)
         words[i].duplicates[j] = duplicate
         words[j].duplicates[i] = duplicate
     }
-    val candidates = words.dropLast(1)
+    val candidates = words.take(ids.size)
     val pool = candidates.associateBy { it.text }
     val inflected = candidates.map { lex.inflected(it.text) }
-    val start = State().apply { put(Placement(words.last(), ORIGIN, 0)) }
+    val start = rebuild(frozen.mapIndexed { i, w -> Placement(words[ids.size + i], ORIGIN + w.r * STRIDE + w.c, w.dir) })
     var best: Pair<State, Metrics>? = null
     var bestScore = Double.NEGATIVE_INFINITY
     repeat(rules.restarts) {
@@ -52,8 +61,8 @@ internal fun search(lex: Lexicon, rules: Rules, rootId: Int, rng: Rng, ops: Ops)
         while (beam.isNotEmpty() && ops.count < rules.budget) {
             val children = ArrayList<State>()
             for (st in beam) {
-                if (st.words.size >= rules.maxWords) continue
-                for (move in moves(st, order, rules, pool, rng, ops)) {
+                if (st.words.size >= maxWords) continue
+                for (move in moves(st, order, rules, pool, rng, ops, if (st.words.size == frozen.size) must else null)) {
                     val child = st.copy()
                     child.put(move.placement)
                     val short = child.short
@@ -73,7 +82,8 @@ internal fun search(lex: Lexicon, rules: Rules, rootId: Int, rng: Rng, ops: Ops)
                 val stripped = if (metrics.hanging > 0) stripHangs(child) else child
                 val gated = if (stripped === child) metrics else stripped.metrics()
                 val pick = gated.score() + gated.effective
-                if (pick > bestScore && gated.passes(rules)) {
+                if (pick > bestScore && gated.passes(rules) &&
+                    (must == null || stripped.words.drop(frozen.size).any { must in it.word.text })) {
                     best = stripped to gated
                     bestScore = pick
                 }
@@ -88,6 +98,7 @@ internal fun search(lex: Lexicon, rules: Rules, rootId: Int, rng: Rng, ops: Ops)
 
 private fun moves(
     st: State, order: List<Preference>, rules: Rules, pool: Map<String, Candidate>, rng: Rng, ops: Ops,
+    must: Char?,
 ): List<Move> {
     val letters = Array(26) { ArrayList<Int>() }
     for (i in 0 until st.size) {
@@ -100,7 +111,8 @@ private fun moves(
     for ((word, pref) in order) {
         ops.count += st.words.size
         val n = word.text.length
-        if ((rules.dense && n < rules.minLen) || !st.allows(word, rules) || (n == 3 && st.short >= rules.short)) continue
+        if ((rules.dense && n < rules.minLen) || (must != null && must !in word.text) ||
+            !st.allows(word, rules) || (n == 3 && st.short >= rules.short)) continue
         ops.count++
         for ((j, ch) in word.text.withIndex()) for (anchor in letters[ch - 'a']) {
             val dir = anchor and 1
@@ -119,7 +131,7 @@ private fun moves(
             val grow = fit.box.rows + fit.box.cols - st.box.rows - st.box.cols
             val hang = fit.crossings == 1 && fit.incidental.isEmpty() &&
                 (st.cells[start] != 0.toByte() || st.cells[placed.cell(n - 1)] != 0.toByte())
-            val value = 8 * (xs - 1) + 1.5 * n + pref - 0.6 * grow - 3 * (if (hang) 1 else 0)
+            val value = 8 * (xs - 1) + rules.lengthWeight * n + pref - rules.growthPenalty * grow - 3 * (if (hang) 1 else 0)
             moves.add(Move(placed, fit, value + 2 * rng.unit()))
         }
         if (ops.count >= rules.budget) break
