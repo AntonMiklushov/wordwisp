@@ -11,7 +11,10 @@ data class Placed(val word: String, val r: Int, val c: Int, val dir: Int) {
     fun cells(): List<Cell> = word.indices.map { if (dir == 0) Cell(r, c + it) else Cell(r + it, c) }
 }
 
-/** [reveal]: cells shown at start. [autoFound]: indices into [words] that are solved at start. */
+/**
+ * [reveal]: cells shown at start. [autoFound]: indices into [words] of fully crossed words;
+ * each counts as found when its last cell fills (FINAL §3.3).
+ */
 data class Level(
     val tier: Tier, val wheel: String, val root: String, val words: List<Placed>,
     val reveal: List<Cell>, val autoFound: List<Int>, val difficulty: Double,

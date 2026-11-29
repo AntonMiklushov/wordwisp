@@ -1,0 +1,7 @@
+# Raw downloads, built data and measurement outputs stay local (re-creatable).
+**/data/*
+!final-proto/data/reviewed.tsv
+!**/data/README.md
+!**/data/LICENSES.md
+**/out/
+**/__pycache__/
