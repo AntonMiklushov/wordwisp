@@ -1,55 +1,27 @@
 package com.miklushov.wordwisp.ui
 
 import android.content.SharedPreferences
-import android.os.Build
-import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
-import com.miklushov.wordwisp.GameProgress
-import com.miklushov.wordwisp.engine.BloomKind
-import com.miklushov.wordwisp.engine.BloomRun
-import com.miklushov.wordwisp.engine.BloomRules
-import com.miklushov.wordwisp.engine.BloomStage
-import com.miklushov.wordwisp.engine.Engine
-import com.miklushov.wordwisp.engine.Level
-import com.miklushov.wordwisp.engine.Tier
-import com.miklushov.wordwisp.engine.Trace
-import com.miklushov.wordwisp.items
-import com.miklushov.wordwisp.packWords
-import com.miklushov.wordwisp.placedWords
-import com.miklushov.wordwisp.strings
+import com.miklushov.wordwisp.*
+import com.miklushov.wordwisp.engine.*
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -64,8 +36,8 @@ private data class BloomSave(val run: BloomRun, val stamp: Stamp, val retired: S
 
     fun update(next: BloomRun, now: Stamp): BloomSave {
         if (next == run && (now.mono >= stamp.mono || run.ended != null)) return this
-        val dropped = next.stage.used.size < run.stage.used.size
-        return BloomSave(next, now, if (dropped) retired + run.stage.used else retired)
+        val previous = run.stage.used
+        return BloomSave(next, now, if (next.stage.used.size < previous.size) retired + previous else retired)
     }
 }
 
@@ -93,14 +65,18 @@ internal fun BloomScreen(
                 (saved ?: BloomSave(BloomRun.start(engine, start.wall, start.wall), start)) to (saved == null)
             }
         }
-        val (initial, fresh) = loaded.getOrElse { failed = true; return@LaunchedEffect }
+        val (initial, fresh) = loaded.getOrElse {
+            failed = true
+            return@LaunchedEffect
+        }
         val time = clock()
-        var current = initial.update(initial.run.advance(initial.time(time)), time)
-        if (fresh || current != initial)
-            store.save(current, initial.run.ended == null && current.run.ended != null)
-        state.value = current
+        val resumed = initial.update(initial.run.advance(initial.time(time)), time)
+        if (fresh || resumed != initial)
+            store.save(resumed, initial.run.ended == null && resumed.run.ended != null)
+        state.value = resumed
 
         for (input in queue) {
+            val current = checkNotNull(state.value)
             val run = current.run
             if (run.ended != null) break
             val at = current.time(input.stamp)
@@ -112,32 +88,23 @@ internal fun BloomScreen(
                 result
             }
             val saved = current.update(next, input.stamp)
-            if (saved != current) {
-                store.save(saved, run.ended == null && next.ended != null)
-                current = saved
-                state.value = saved
-            }
+            if (saved == current) continue
+            store.save(saved, next.ended != null)
+            state.value = saved
         }
     }
-    if (!ready) {
-        Loading(if (failed) "Bloom unavailable" else "Loading")
-        return
-    }
+    if (!ready) return Loading(if (failed) "Bloom unavailable" else "Loading")
 
-    val lifecycle = (LocalActivity.current as? LifecycleOwner)?.lifecycle
-    LaunchedEffect(sampled, queue) { queue.trySend(Input(clock())) }
+    val lifecycle = activityLifecycle()
+    fun tick() { queue.trySend(Input(clock())) }
+    LaunchedEffect(sampled, queue) { tick() }
     DisposableEffect(lifecycle, queue) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_PAUSE) queue.trySend(Input(clock()))
-        }
-        lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer) }
+        observe(lifecycle) { if (it == Lifecycle.Event.ON_RESUME || it == Lifecycle.Event.ON_PAUSE) tick() }
     }
     LaunchedEffect(lifecycle, queue) {
         while (state.value?.run?.ended == null) {
             delay(125)
-            if (lifecycle == null || lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
-                queue.trySend(Input(clock()))
+            if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false) tick()
         }
     }
     BloomContent(engine, state, points, store, home, again = { store.clearRun(); attempt++ }) { word, reply ->
@@ -157,7 +124,7 @@ private fun BloomContent(
     if (end == null) {
         val stage = run.stage
         val level = remember(stage) {
-            Level(Tier.EXPERT, stage.wheel, stage.wheel, stage.words, emptyList(), emptyList(), 0.0, stage.stage, stage.ops)
+            with(stage) { Level(Tier.EXPERT, wheel, wheel, words, emptyList(), emptyList(), 0.0, this.stage, ops) }
         }
         val progress = remember(stage, run.solved, run.found) {
             val bonus = (run.found - stage.used.toSet() - save.retired).sorted()
@@ -168,18 +135,16 @@ private fun BloomContent(
             mutableStateOf(GameProgress(run.solved.flatMapTo(mutableSetOf()) { stage.words[it].cells() },
                 bonus = listed.map { it.uppercase() }, hidden = hidden.map { it.uppercase() }))
         }
-        PlayGame(level, { _, _ -> Trace.None }, {}, Modifier.testTag("game"), progress,
-            hud = { BloomHud(run, points.value, p) }, submitTimed = { word, respond ->
-                submit(word) { evaluatedStage, trace ->
-                    respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
-                }
-            })
+        PlayGame(level, Modifier.testTag("game"), progress, hud = { BloomHud(run, points.value, p) }) { word, _, respond ->
+            submit(word) { evaluatedStage, trace ->
+                respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
+            }
+        }
     } else {
         val leave = { store.clearRun(); home() }
         BackHandler(onBack = leave)
         Page("bloom-result") {
             val scores = remember(run) { store.top() }
-            val context = LocalContext.current
             Label("Bloom", 30, p.ink, bold = true)
             Label(run.score.toString(), 30, p.ink, Modifier.testTag("score"), bold = true)
             Label("Best ${scores.firstOrNull()?.score ?: run.score}", 18, p.muted, Modifier.testTag("best"))
@@ -188,9 +153,8 @@ private fun BloomContent(
             Label("Longest ${run.longest.uppercase().ifEmpty { "–" }}", 17, p.ink)
             Label("Best flow ${(run.bestFlow * 100).roundToInt()}%", 17, p.ink)
             val seconds = ((end - run.startedAt) / 1000).coerceAtLeast(0)
-            Label("Time ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", 17, p.ink)
-            val share = "Wordwisp Bloom · ${run.score}\nStage ${run.stage.stage} · ${run.words} words"
-            Menu("share", "Share", p, accent = true, description = share) { context.shareText(share) }
+            Label("Time ${seconds.minutesSeconds()}", 17, p.ink)
+            ShareMenu(p, "Wordwisp Bloom · ${run.score}\nStage ${run.stage.stage} · ${run.words} words")
             Menu("bloom-again", "Play again", p, onClick = again)
             Menu("home", "Home", p, onClick = leave)
             if (scores.isNotEmpty()) Label("Top scores", 21, p.ink, bold = true)
@@ -212,19 +176,14 @@ private fun BloomHud(run: BloomRun, points: Pair<Int, Int>, p: Palette) {
     val beat = if (hp > 0f && hp <= .25f) (run.at - run.startedAt) / 850 else -1
     val view = LocalView.current
     val haptics = LocalGameSettings.current.haptics
-    LaunchedEffect(beat, haptics) {
-        if (beat >= 0) {
-            if (haptics) view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 34)
-                HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else HapticFeedbackConstants.CLOCK_TICK)
-            pulse.snapTo(1f)
-            pulse.animateTo(0f, tween(475))
-        }
+    if (beat >= 0) LaunchedEffect(beat, haptics) {
+        if (haptics) view.performHapticFeedback(softTick)
+        pulse.snapTo(1f)
+        pulse.animateTo(0f, tween(475))
     }
-    LaunchedEffect(points.first) {
-        if (points.second > 0) {
-            float.snapTo(0f)
-            float.animateTo(1f, tween(600))
-        }
+    if (points.second > 0) LaunchedEffect(points.first) {
+        float.snapTo(0f)
+        float.animateTo(1f, tween(600))
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -243,12 +202,12 @@ private fun BloomHud(run: BloomRun, points: Pair<Int, Int>, p: Palette) {
             progressBarRangeInfo = ProgressBarRangeInfo(hp, 0f..1f)
         }) {
             val radius = CornerRadius(size.height / 2)
+            val filled = Size(size.width * fill, size.height)
             drawRoundRect(p.surface, cornerRadius = radius)
-            drawRoundRect(p.accent, size = Size(size.width * fill, size.height), cornerRadius = radius)
-            if (pulse.value > 0f) drawRoundRect(p.strong, size = Size(size.width * fill, size.height),
-                cornerRadius = radius, alpha = pulse.value * .65f)
-            drawLine(p.strong, Offset(0f, size.height - 1.dp.toPx()),
-                Offset(size.width * flow, size.height - 1.dp.toPx()), strokeWidth = 2.dp.toPx())
+            drawRoundRect(p.accent, size = filled, cornerRadius = radius)
+            if (pulse.value > 0f) drawRoundRect(p.strong, size = filled, cornerRadius = radius, alpha = pulse.value * .65f)
+            val baseline = size.height - 1.dp.toPx()
+            drawLine(p.strong, Offset(0f, baseline), Offset(size.width * flow, baseline), strokeWidth = 2.dp.toPx())
         }
     }
 }
@@ -256,17 +215,13 @@ private fun BloomHud(run: BloomRun, points: Pair<Int, Int>, p: Palette) {
 private data class BloomScore(val score: Int, val date: String)
 
 private class BloomStore(private val prefs: SharedPreferences) {
-    fun restore() = runCatching {
-        prefs.getString("bloom-run", null)?.let { JSONArray(it).bloomSave() }
-    }.getOrNull()
+    fun restore() = prefs.read("bloom-run") { JSONArray(it).bloomSave() }
 
     fun clearRun() = prefs.edit().remove("bloom-run").apply()
 
-    fun top(): List<BloomScore> = runCatching {
-        JSONArray(prefs.getString("bloom-top", "[]")).items { i ->
-            getJSONArray(i).let { BloomScore(it.getInt(0), it.getString(1)) }
-        }
-    }.getOrDefault(emptyList())
+    fun top() = prefs.read("bloom-top") { text ->
+        JSONArray(text).items { with(getJSONArray(it)) { BloomScore(getInt(0), getString(1)) } }
+    }.orEmpty()
 
     suspend fun save(state: BloomSave, record: Boolean) = withContext(Dispatchers.Default) {
         val edit = prefs.edit().putString("bloom-run", state.pack().toString())
@@ -288,7 +243,7 @@ private fun BloomSave.pack() = with(run) {
 private fun JSONArray.bloomSave(): BloomSave {
     val run = BloomRun(getLong(0), getJSONArray(1).bloomStage(), getLong(2),
         getDouble(3), getDouble(4), getLong(5), getInt(6), getJSONArray(7).strings().toSet(),
-        getJSONArray(8).items { getInt(it) }.toSet(), getInt(9), getString(10), getDouble(11),
+        getJSONArray(8).ints().toSet(), getInt(9), getString(10), getDouble(11),
         if (isNull(12)) null else getLong(12))
     val stage = run.stage
     require(stage.stage > 0 && BloomRules.drainPerSecond(stage.stage).isFinite() && stage.wheel.isWord(4))

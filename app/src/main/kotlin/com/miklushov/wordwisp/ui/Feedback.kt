@@ -1,26 +1,21 @@
 package com.miklushov.wordwisp.ui
 
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
+import android.media.*
 import android.os.Build
 import android.view.HapticFeedbackConstants as Haptic
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalView
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sin
+import kotlinx.coroutines.*
+import kotlin.math.*
 import kotlin.random.Random
 
 private const val RATE = 48000
 private const val FRAMES = RATE * 3 / 2
 
 internal enum class Beat { Select, Back, Grid, Bonus, Hidden, Found, Miss, Shuffle, Hint, Win }
+
+internal val softTick
+    get() = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_FREQUENT_TICK else Haptic.CLOCK_TICK
 
 @Composable
 internal fun rememberFeedback(): (Beat, Int) -> Unit {
@@ -37,24 +32,23 @@ internal fun rememberFeedback(): (Beat, Int) -> Unit {
             sound?.play(beat, index)
             if (!settings.haptics) return@feedback
             val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
-            val soft = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_FREQUENT_TICK else Haptic.CLOCK_TICK
             val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY
             val thud = if (Build.VERSION.SDK_INT >= 30) Haptic.REJECT else Haptic.LONG_PRESS
             view.performHapticFeedback(when (beat) {
                 Beat.Select, Beat.Bonus, Beat.Win -> tick
-                Beat.Back, Beat.Found, Beat.Hidden, Beat.Shuffle -> soft
+                Beat.Back, Beat.Found, Beat.Hidden, Beat.Shuffle -> softTick
                 Beat.Grid, Beat.Hint -> click
                 Beat.Miss -> thud
             })
-            when (beat) {
-                Beat.Grid -> scope.launch { delay(70); view.performHapticFeedback(tick) }
-                Beat.Bonus -> scope.launch { delay(60); view.performHapticFeedback(tick) }
-                Beat.Win -> scope.launch {
-                    repeat(5) { delay(70); view.performHapticFeedback(tick) }
+            if (beat == Beat.Grid || beat == Beat.Bonus || beat == Beat.Win) scope.launch {
+                repeat(if (beat == Beat.Win) 5 else 1) {
+                    delay(if (beat == Beat.Bonus) 60 else 70)
+                    view.performHapticFeedback(tick)
+                }
+                if (beat == Beat.Win) {
                     delay(100)
                     view.performHapticFeedback(click)
                 }
-                else -> Unit
             }
         }
     }
@@ -132,19 +126,23 @@ private class Biquad(frequency: Double, twiceQ: Double, private val bandPass: Bo
     }
 }
 
+private fun interface Sample { fun at(seconds: Double): Double }
+
 private fun synthesize(beat: Beat, index: Int): ShortArray {
     val mix = DoubleArray(FRAMES)
     var end = 0
+    fun add(delay: Double, duration: Double, sample: Sample) {
+        val start = (delay * RATE).toInt()
+        val count = (duration * RATE).toInt()
+        end = maxOf(end, start + count)
+        repeat(count) { i -> mix[start + i] += sample.at(i.toDouble() / RATE) }
+    }
     fun click(f0: Double, gain: Double = .30, decay: Double = .05, snap: Double = .05,
               delay: Double = 0.0, snapFreq: Double = 1900.0) {
-        val start = (delay * RATE).toInt()
         val noise = Random(29)
         val band = Biquad(snapFreq, 2.2, bandPass = true)
         var phase = 0.0
-        val count = ((decay + .02) * RATE).toInt()
-        end = maxOf(end, start + count)
-        repeat(count) { i ->
-            val t = i.toDouble() / RATE
+        add(delay, decay + .02) { t ->
             val envelope = when {
                 t < .0015 -> gain * t / .0015
                 t < decay -> gain * (.0001 / gain).pow((t - .0015) / (decay - .0015))
@@ -152,18 +150,12 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
             }
             phase += 2 * PI * f0 / RATE * 2.2.pow(1 - minOf(1.0, t / .012))
             val x = if (t < .03) (noise.nextDouble() * 2 - 1) * (1 - t / .03).pow(3) else 0.0
-            mix[start + i] += sin(phase) * envelope + snap * band.next(x)
+            sin(phase) * envelope + snap * band.next(x)
         }
     }
-    fun tail(f: Double, duration: Double, gain: Double, delay: Double) {
-        val start = (delay * RATE).toInt()
-        val count = (duration * RATE).toInt()
-        end = maxOf(end, start + count)
-        repeat(count) { i ->
-            val t = i.toDouble() / RATE
-            val envelope = if (t < .006) gain * t / .006 else gain * (.0001 / gain).pow(t / duration)
-            mix[start + i] += sin(2 * PI * f * t) * envelope
-        }
+    fun tail(f: Double, duration: Double, gain: Double, delay: Double) = add(delay, duration) { t ->
+        val envelope = if (t < .006) gain * t / .006 else gain * (.0001 / gain).pow(t / duration)
+        sin(2 * PI * f * t) * envelope
     }
     val step = 1.045.pow(index)
     when (beat) {

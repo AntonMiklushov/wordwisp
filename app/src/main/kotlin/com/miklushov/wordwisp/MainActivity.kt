@@ -6,22 +6,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
-import com.miklushov.wordwisp.engine.Cell
-import com.miklushov.wordwisp.engine.Engine
-import com.miklushov.wordwisp.engine.Level
-import com.miklushov.wordwisp.engine.Placed
-import com.miklushov.wordwisp.engine.Tier
-import com.miklushov.wordwisp.ui.App
-import com.miklushov.wordwisp.ui.GameSettings
-import com.miklushov.wordwisp.ui.Loading
+import androidx.compose.runtime.*
+import com.miklushov.wordwisp.engine.*
+import com.miklushov.wordwisp.ui.*
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -32,13 +24,9 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         val prefs = getSharedPreferences("wordwisp", MODE_PRIVATE)
         setContent {
-            val loaded by produceState<Result<Engine>?>(null) {
-                value = withContext(Dispatchers.IO) {
-                    runCatching {
-                        fun read(name: String) = assets.open(name).use { it.readBytes() }
-                        Engine(read("lexicon.bin"), read("certified.bin"), read("dailies.bin"))
-                    }
-                }
+            val loaded by load(assets, Dispatchers.IO) {
+                fun read(name: String) = assets.open(name).use { it.readBytes() }
+                Engine(read("lexicon.bin"), read("certified.bin"), read("dailies.bin"))
             }
             val engine = loaded?.getOrNull()
             if (engine != null) App(engine, prefs, LocalDate::now)
@@ -53,15 +41,13 @@ internal data class GameProgress(
 ) {
     val bonusCount get() = bonus.size + hidden.size
 
-    fun encode() = JSONObject()
-        .put("revealed", revealed.packCells()).put("hinted", hinted.packCells())
-        .put("bonus", JSONArray(bonus)).put("hidden", JSONArray(hidden))
-        .toString()
+    fun encode() = JSONObject().put("revealed", revealed.packCells()).put("hinted", hinted.packCells())
+        .put("bonus", JSONArray(bonus)).put("hidden", JSONArray(hidden)).toString()
 
     companion object {
-        fun decode(text: String): GameProgress = JSONObject(text).let {
-            GameProgress(it.getJSONArray("revealed").cells().toSet(), it.getJSONArray("hinted").cells().toSet(),
-                it.getJSONArray("bonus").strings(), it.getJSONArray("hidden").strings())
+        fun decode(text: String) = with(JSONObject(text)) {
+            GameProgress(getJSONArray("revealed").cells().toSet(), getJSONArray("hinted").cells().toSet(),
+                getJSONArray("bonus").strings(), getJSONArray("hidden").strings())
         }
     }
 }
@@ -86,68 +72,48 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
     fun settings() = GameSettings(prefs.getBoolean("tapMode", false), prefs.getBoolean("sound", true),
         prefs.getBoolean("haptics", true), prefs.getString("theme", "system") ?: "system")
 
-    fun saveSettings(settings: GameSettings) {
-        prefs.edit().putBoolean("tapMode", settings.tapMode).putBoolean("sound", settings.sound)
-            .putBoolean("haptics", settings.haptics).putString("theme", settings.theme).apply()
-    }
+    fun saveSettings(settings: GameSettings) = prefs.edit().putBoolean("tapMode", settings.tapMode)
+        .putBoolean("sound", settings.sound).putBoolean("haptics", settings.haptics)
+        .putString("theme", settings.theme).apply()
 
     fun endlessIndex(tier: Tier) = prefs.getInt("index:${tier.name}", 0)
 
-    fun advance(tier: Tier, index: Int, key: String) {
-        prefs.edit().putInt("index:${tier.name}", index + 1).remove("level:$key")
-            .remove("progress:$key").remove("elapsed:$key").remove("result:$key").apply()
+    fun advance(tier: Tier, index: Int, key: String) =
+        prefs.edit().putInt("index:${tier.name}", index + 1)
+            .remove("level:$key").remove("progress:$key").remove("elapsed:$key").remove("result:$key").apply()
+
+    fun level(key: String) = prefs.read("level:$key") { JSONArray(it).level() }
+
+    fun rememberLevel(key: String, level: Level) {
+        if (level(key) == null) prefs.edit().putString("level:$key", level.encode()).apply()
     }
 
-    fun level(key: String): Level? = runCatching {
-        prefs.getString("level:$key", null)?.let { text ->
-            val a = JSONArray(text)
-            Level(Tier.valueOf(a.getString(0)), a.getString(1), a.getString(2), a.getJSONArray(3).placedWords(), a.getJSONArray(4).cells(), a.getJSONArray(5).items { getInt(it) }, a.getDouble(6), a.getInt(7), a.getInt(8))
-        }
-    }.getOrNull()
+    fun markPlayed(day: Int) = prefs.edit().putDays("played", days("played") + day).apply()
 
-    fun start(key: String, level: Level, keepLevel: Boolean, daily: Int?) {
-        val edit = prefs.edit()
-        if (keepLevel && this.level(key) == null) edit.putString("level:$key", JSONArray(listOf(level.tier.name, level.wheel, level.root,
-            level.words.packWords(),
-            level.reveal.packCells(), JSONArray(level.autoFound), level.difficulty, level.step, level.ops)).toString())
-        if (daily != null) edit.putDays("played", days("played") + daily)
-        edit.apply()
-    }
-
-    private fun savedProgress(key: String) = runCatching {
-        prefs.getString("progress:$key", null)?.let { GameProgress.decode(it) }
-    }.getOrNull()
+    private fun savedProgress(key: String) = prefs.read("progress:$key", GameProgress::decode)
 
     fun progress(key: String, level: Level) = savedProgress(key) ?: GameProgress(level.reveal.toSet())
 
-    fun saveProgress(key: String, progress: GameProgress) {
+    fun saveProgress(key: String, progress: GameProgress) =
         prefs.edit().putString("progress:$key", progress.encode()).apply()
-    }
 
-    fun result(key: String): GameResult? = runCatching {
-        prefs.getString("result:$key", null)?.let {
-            val a = JSONArray(it)
-            GameResult(a.getLong(0), a.getInt(1))
-        }
-    }.getOrNull()
+    fun result(key: String) = prefs.read("result:$key") { JSONArray(it).gameResult() }
 
     fun restoreArchive(index: Int) {
         val key = "daily:$index"
         val archive = "archive:$index"
         if (result(key) != null || savedProgress(key) != null) return
-        val progress = savedProgress(archive)
-        val result = result(archive)
+        val progress = savedProgress(archive)?.encode()
+        val result = result(archive)?.encode()
         if (progress == null && result == null) return
-        val edit = prefs.edit()
-        if (progress != null) edit.putString("progress:$key", progress.encode())
-        if (result != null) edit.putString("result:$key", result.encode())
-        edit.remove("progress:$archive").remove("result:$archive").apply()
+        prefs.edit().apply {
+            progress?.let { putString("progress:$key", it) }
+            result?.let { putString("result:$key", it) }
+        }.remove("progress:$archive").remove("result:$archive").apply()
     }
 
     fun elapsed(key: String) = runCatching { prefs.getLong("elapsed:$key", 0) }.getOrDefault(0)
-    fun saveElapsed(key: String, millis: Long) {
-        prefs.edit().putLong("elapsed:$key", millis).apply()
-    }
+    fun saveElapsed(key: String, millis: Long) = prefs.edit().putLong("elapsed:$key", millis).apply()
 
     fun finish(key: String, daily: Int?, now: LocalDate, progress: GameProgress, millis: Long): GameResult {
         result(key)?.let { return it }
@@ -158,8 +124,7 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
             if (progress.hinted.isEmpty()) edit.putDays("clean", days("clean") + daily)
         }
         val result = GameResult(millis / 1000, currentRun(completed, streakEnd(now, completed)))
-        edit.putString("result:$key", result.encode())
-            .remove("elapsed:$key").apply()
+        edit.putString("result:$key", result.encode()).remove("elapsed:$key").apply()
         return result
     }
 
@@ -206,11 +171,21 @@ private fun maxRun(days: Set<Int>): Int {
 
 internal fun <T> JSONArray.items(read: JSONArray.(Int) -> T) = List(length()) { read(it) }
 internal fun JSONArray.strings() = items { getString(it) }
-private fun JSONArray.cells() = items { getInt(it).let { point -> Cell(point / 16, point % 16) } }
-private fun Collection<Cell>.packCells() = JSONArray(map { it.r * 16 + it.c })
+internal fun JSONArray.ints() = items { getInt(it) }
+internal fun Int.unpackCell(columns: Int) = Cell(this / columns, this % columns)
+internal fun Cell.pack(columns: Int) = r * columns + c
+private fun JSONArray.cells() = items { getInt(it).unpackCell(16) }
+private fun Collection<Cell>.packCells() = JSONArray(map { it.pack(16) })
+internal fun <T> SharedPreferences.read(key: String, decode: (String) -> T): T? =
+    runCatching { getString(key, null)?.let(decode) }.getOrNull()
 
-internal fun JSONArray.placedWords() = items { i ->
-    getJSONArray(i).let { Placed(it.getString(0), it.getInt(1), it.getInt(2), it.getInt(3)) }
+internal fun JSONArray.placedWords() = items {
+    with(getJSONArray(it)) { Placed(getString(0), getInt(1), getInt(2), getInt(3)) }
 }
 
 internal fun List<Placed>.packWords() = JSONArray(map { JSONArray(listOf(it.word, it.r, it.c, it.dir)) })
+private fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1), getString(2), getJSONArray(3).placedWords(),
+    getJSONArray(4).cells(), getJSONArray(5).ints(), getDouble(6), getInt(7), getInt(8))
+private fun Level.encode() = JSONArray(listOf(tier.name, wheel, root, words.packWords(), reveal.packCells(),
+    JSONArray(autoFound), difficulty, step, ops)).toString()
+private fun JSONArray.gameResult() = GameResult(getLong(0), getInt(1))

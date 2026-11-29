@@ -1,16 +1,13 @@
 package com.miklushov.wordwisp.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,33 +16,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.miklushov.wordwisp.engine.Cell
-import com.miklushov.wordwisp.engine.CustomResult
-import com.miklushov.wordwisp.engine.Engine
-import com.miklushov.wordwisp.engine.Level
-import com.miklushov.wordwisp.engine.ShareCode
-import com.miklushov.wordwisp.engine.Tier
+import androidx.compose.ui.unit.*
+import com.miklushov.wordwisp.pack
+import com.miklushov.wordwisp.unpackCell
+import com.miklushov.wordwisp.engine.*
 import kotlin.math.ceil
 import kotlin.random.Random
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 
 private const val EDITOR_COLS = 9
 private const val EDITOR_ROWS = 7
 private const val SHARE_SEED_LIMIT = 1 shl 24
 private val editorCellOutline = RoundedCornerShape(24)
 private val editorShapeSaver = listSaver<Set<Cell>, Int>(
-    save = { shape -> shape.map { it.r * EDITOR_COLS + it.c } },
-    restore = { indices -> indices.mapTo(mutableSetOf()) { Cell(it / EDITOR_COLS, it % EDITOR_COLS) } },
+    save = { shape -> shape.map { it.pack(EDITOR_COLS) } },
+    restore = { indices -> indices.mapTo(mutableSetOf()) { it.unpackCell(EDITOR_COLS) } },
 )
 
 @Composable
@@ -57,7 +45,7 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
     var constrained by remember { mutableStateOf<Set<Cell>?>(null) }
     var busy by remember { mutableStateOf(false) }
     val errors = remember(engine, shape) { engine.shapeErrors(shape) }
-    val errorCells = remember(errors) { errors.flatMap { it.cells }.toSet() }
+    val errorCells = remember(errors) { errors.flatMapTo(mutableSetOf()) { it.cells } }
     val palette = rememberPalette(Tier.HARD.ordinal)
     val feedback by rememberUpdatedState(rememberFeedback())
     val play by rememberUpdatedState(onPlay)
@@ -89,9 +77,7 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                         }
                     }
                 }
-            } finally {
-                busy = false
-            }
+            } finally { busy = false }
         }
     }
 
@@ -106,10 +92,9 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         val stride = size.width.toFloat() / EDITOR_COLS
-                        fun cellAt(point: Offset): Cell? {
-                            if (point.x !in 0f..<size.width.toFloat() || point.y !in 0f..<size.height.toFloat()) return null
-                            return Cell((point.y / stride).toInt(), (point.x / stride).toInt())
-                        }
+                        fun cellAt(point: Offset) =
+                            if (point.x in 0f..<size.width.toFloat() && point.y in 0f..<size.height.toFloat())
+                                Cell((point.y / stride).toInt(), (point.x / stride).toInt()) else null
                         val first = cellAt(down.position) ?: return@awaitEachGesture
                         val paint = first !in shape
                         edit(first, paint)
@@ -122,10 +107,8 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                             from = to
                         }
                         do {
-                            val point = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                            if (point.isConsumed) break
-                            for (sample in point.historical) trace(sample.position)
-                            trace(point.position)
+                            val point = nextChange(down.id) ?: break
+                            point.segments { _, to -> trace(to) }
                             point.consume()
                         } while (point.pressed)
                     }
@@ -134,22 +117,20 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                         repeat(EDITOR_COLS) { c ->
                             val cell = Cell(r, c)
                             val filled = cell in shape
-                            val status = when (cell) {
-                                in errorCells -> "error"
-                                in constrained.orEmpty() -> "constrained"
+                            val status = when {
+                                cell in errorCells -> "error"
+                                constrained?.contains(cell) == true -> "constrained"
                                 else -> null
                             }
+                            val fill = if (filled) palette.accent else palette.bg
+                            val line = if (filled) palette.accent else palette.hairline
                             Box(Modifier.size(side).testTag("ecell:$r:$c").semantics {
                                 role = Role.Button
                                 contentDescription = "Row ${r + 1}, column ${c + 1}"
                                 selected = filled
                                 if (status != null) stateDescription = status
-                                if (busy) disabled() else onClick {
-                                    edit(cell, cell !in shape)
-                                    true
-                                }
-                            }.padding(1.dp).background(if (filled) palette.accent else palette.bg, editorCellOutline)
-                                .border(1.4.dp, if (filled) palette.accent else palette.hairline, editorCellOutline),
+                                if (busy) disabled() else onClick { edit(cell, cell !in shape); true }
+                            }.padding(1.dp).background(fill, editorCellOutline).border(1.4.dp, line, editorCellOutline),
                                 contentAlignment = Alignment.Center) {
                                 if (status != null) Label(if (status == "error") "!" else "×", 20,
                                     palette.onAccent, Modifier.clearAndSetSemantics {}, bold = true, fixed = true)
@@ -182,9 +163,9 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                     ShareCode.decode(input)
                 } catch (_: IllegalArgumentException) {
                     codeError = "Invalid share code."
-                    null
+                    return@Menu
                 }
-                if (decoded != null) fill(decoded.cells, decoded.seed, input)
+                fill(decoded.cells, decoded.seed, input)
             }
         }
         codeError?.let { EditorMessage("code-error", it, palette) }
@@ -192,6 +173,5 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
 }
 
 @Composable
-private fun EditorMessage(tag: String, text: String, p: Palette) {
+private fun EditorMessage(tag: String, text: String, p: Palette) =
     Label(text, 16, p.ink, Modifier.testTag(tag).semantics { liveRegion = LiveRegionMode.Polite }, multiline = true)
-}
