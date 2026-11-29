@@ -137,7 +137,7 @@ class DailyAssetBuilder(private val existing: ByteArray? = null, private val leg
     val count: Int get() = old?.count ?: 0
 
     fun append(levels: List<Level>): ByteArray {
-        if (levels.isEmpty() && old?.words != null) return checkNotNull(existing)
+        if (levels.isEmpty() && old?.words != null) return checkNotNull(existing).copyOf()
         require(count + levels.size in 1..0xffff)
         val words = old?.words?.toMutableMap() ?: legacyWords()
         val ids = words.entries.associateTo(HashMap()) { (id, word) -> word to id }

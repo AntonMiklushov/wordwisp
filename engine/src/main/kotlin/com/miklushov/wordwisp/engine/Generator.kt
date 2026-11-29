@@ -66,12 +66,12 @@ internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int,
         val rng = levelRng(tier, root, seed)
         val best = search(lex, tier.rules, rootId, rng, ops)
         total += ops.count
-        if (best != null) return assemble(tier, root, best.first, best.second, rng).copy(step = step, ops = total)
+        if (best != null) return assemble(tier, root, best.first, best.second, rng, step, total)
     }
     error("Certified root ${lex.words[rootId]} failed its probe for $tier")
 }
 
-private fun assemble(tier: Tier, root: String, state: State, metrics: Metrics, rng: Rng): Level {
+private fun assemble(tier: Tier, root: String, state: State, metrics: Metrics, rng: Rng, step: Int, ops: Int): Level {
     val box = state.box
     val transposed = box.rows > box.cols
     fun cell(p: Int): Cell {
@@ -90,7 +90,7 @@ private fun assemble(tier: Tier, root: String, state: State, metrics: Metrics, r
     val reveal = List(minOf((t.reveal * state.size + 50) / 100, cross.size)) { cross.removeAt(rng.below(cross.size)) }
     val autoFound = words.indices.filter { i -> state.words[i].let { w -> (0 until w.word.text.length).all { state.crossed(w.cell(it)) } } }
     val d = difficulty(t, root.length, metrics.effective, metrics.meanLen, metrics.lrank, metrics.cpw)
-    return Level(tier, wheel, root, words, reveal, autoFound, d, 0, 0)
+    return Level(tier, wheel, root, words, reveal, autoFound, d, step, ops)
 }
 
 internal fun difficulty(t: Rules, length: Int, effective: Int, meanLen: Double, lrank: Double, cpw: Double): Double =

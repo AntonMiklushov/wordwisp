@@ -33,6 +33,20 @@ class DailyArchiveTest {
         assertEquals(Trace.Grid(0), engine.classify(engine.daily(0), first.root, emptySet()))
     }
 
+    @Test
+    fun changingAnExportCannotChangeAPublishedDayInTheNextAppend() {
+        val first = level(Tier.EASY, "cater")
+        val initial = DailyAssetBuilder().append(listOf(first))
+        val published = record(initial, 0)
+        val builder = DailyAssetBuilder(initial)
+        val exported = builder.append(emptyList())
+        val firstRecord = 8 + 3 * (builder.count + 1)
+        exported[firstRecord + 3] = 16
+
+        val extended = builder.append(listOf(level(Tier.EASY, "stare")))
+        assertArrayEquals("published day 0", published, record(extended, 0))
+    }
+
     private fun level(tier: Tier, root: String) =
         Level(tier, root.reversed(), root, listOf(Placed(root, 0, 0, 0)), emptyList(), emptyList(), 1.25, 0, 17)
 

@@ -53,6 +53,8 @@ object ShareCode {
         val used = 15 + cols * rows + SEED_BITS
         require(text.length == (used + 8 + 4) / 5) { "length does not match the encoded size" }
         require(crc8(value.shiftRight(length - used)) == bits(used, 8)) { "bad checksum" }
+        val box = Tier.HARD.rules
+        require(rows <= box.height && cols <= box.width) { "shape exceeds the encoded size" }
         val cells = buildSet { for (i in 0 until rows * cols) if (bits(15 + i, 1) == 1) add(Cell(i / cols, i % cols)) }
         return Decoded(cells, bits(15 + cols * rows, SEED_BITS), bits(0, 4), bits(4, 4))
     }

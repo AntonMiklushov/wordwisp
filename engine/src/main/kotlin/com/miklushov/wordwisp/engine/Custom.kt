@@ -31,19 +31,18 @@ internal fun connectedCells(cells: Set<Cell>, start: Cell): Set<Cell> {
     return seen
 }
 
-private fun shapeSizeError(shape: Set<Cell>): ShapeError? {
+private fun earlyShapeError(shape: Set<Cell>): ShapeError? {
     if (shape.isEmpty()) return ShapeError("empty shape", emptyList())
-    val t = Tier.HARD.rules
-    if (shape.size > t.width * t.height ||
-        shape.maxOf { it.c }.toLong() - shape.minOf { it.c } >= t.width ||
-        shape.maxOf { it.r }.toLong() - shape.minOf { it.r } >= t.height) {
+    if (shape.size > 256 ||
+        shape.maxOf { it.c }.toLong() - shape.minOf { it.c } >= 16 ||
+        shape.maxOf { it.r }.toLong() - shape.minOf { it.r } >= 16) {
         return ShapeError("larger than the 9x7 box", emptyList())
     }
     return null
 }
 
 internal fun findShapeErrors(shape: Set<Cell>): List<ShapeError> {
-    shapeSizeError(shape)?.let { return listOf(it) }
+    earlyShapeError(shape)?.let { return listOf(it) }
     return findShapeErrors(shape, runs(shape))
 }
 
@@ -55,6 +54,11 @@ private fun findShapeErrors(shape: Set<Cell>, slots: List<Slot>): List<ShapeErro
     if (lone.isNotEmpty()) add(ShapeError("cell in no run", lone))
     val connected = connectedCells(shape, ordered.first())
     if (connected.size != shape.size) add(ShapeError("not connected", ordered.filterNot(connected::contains)))
+    val box = Tier.HARD.rules
+    val top = ordered.first().r.toLong()
+    val left = shape.minOf { it.c }.toLong()
+    // Matches the Python reference: the box error names no cells.
+    if (ordered.any { it.r - top >= box.height || it.c - left >= box.width }) add(ShapeError("larger than the 9x7 box", emptyList()))
 }
 
 private const val NODES = 300
@@ -64,7 +68,7 @@ private data class RootOrder(val id: Int, val score: Double)
 private data class Crossing(val at: Int, val slot: Int, val other: Int)
 
 internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int): CustomResult {
-    shapeSizeError(shape)?.let { return CustomResult.Invalid(listOf(it)) }
+    earlyShapeError(shape)?.let { return CustomResult.Invalid(listOf(it)) }
     val original = runs(shape)
     val errors = findShapeErrors(shape, original)
     if (errors.isNotEmpty()) return CustomResult.Invalid(errors)

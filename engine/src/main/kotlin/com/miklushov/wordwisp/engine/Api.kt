@@ -63,7 +63,10 @@ class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
      * @throws IllegalArgumentException if [day] is outside the loaded archive.
      */
     fun daily(day: Int): Level = calendar[day]
-    fun classify(level: Level, traced: String, found: Set<String>): Trace = lex.classify(level, traced, found)
+    fun classify(level: Level, traced: String, found: Set<String>): Trace = lex.classify(level.words, level.wheel, traced, found)
+    internal fun classify(stage: BloomStage, traced: String, found: Set<String>): Trace =
+        lex.classify(stage.words, stage.wheel, traced, found)
+    internal fun wordRank(word: String): Int = lex.rank.getOrElse(lex.id(word)) { 0 }
     fun shapeErrors(shape: Set<Cell>): List<ShapeError> = findShapeErrors(shape)
     fun custom(shape: Set<Cell>, seed: Int): CustomResult = customFill(lex, shape, seed)
     fun bloomStart(seed: Long): BloomStage = bloom.start(seed)

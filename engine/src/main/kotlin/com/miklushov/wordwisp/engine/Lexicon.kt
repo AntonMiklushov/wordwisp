@@ -58,7 +58,6 @@ internal class Lexicon(asset: ByteArray) {
     val logs: IntArray
     val keys: Array<String>
     val byKey: Map<String, IntArray>
-    val bonusKey: Map<String, IntArray> by lazy { index(BONUS) }
 
     init {
         val input = readAsset(asset, "WWLX")
@@ -112,13 +111,14 @@ internal class Lexicon(asset: ByteArray) {
             (w.endsWith("ing") && (hasRank(w.dropLast(3)) || hasRank(w.dropLast(3) + "e")))
     }
 
-    fun classify(level: Level, traced: String, found: Set<String>): Trace {
-        if (!canSpell(traced, level.wheel)) return Trace.None
-        val grid = level.words.indexOfFirst { it.word == traced }
+    fun classify(words: List<Placed>, wheel: String, traced: String, found: Set<String>): Trace {
+        val word = traced.lowercase()
+        if (!canSpell(word, wheel)) return Trace.None
+        val grid = words.indexOfFirst { it.word == word }
         if (grid >= 0) return Trace.Grid(grid)
-        val id = id(traced)
+        val id = id(word)
         return when {
-            traced in found -> Trace.Found
+            word in found -> Trace.Found
             has(id, BONUS) -> Trace.Bonus
             has(id, HIDDEN) -> Trace.Hidden
             else -> Trace.None
