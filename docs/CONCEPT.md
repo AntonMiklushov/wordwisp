@@ -42,9 +42,10 @@ In particular it has no landmark, travel, or scenery themes.
 Controls besides tracing:
 
 - **Shuffle** rearranges the wheel letters.
-- **Hint** reveals one letter of an unfound word. Hints are free and
-  unlimited. Using one only removes the "clean" mark from that solve. There
-  is no currency.
+- **Hint** reveals one random unrevealed letter anywhere in the grid.
+  Hints are free and unlimited (except in Bloom, which has none). Using one
+  only removes the "clean" mark from that solve and from every word through
+  that cell. There is no currency.
 - **Tap mode** lets the player tap letters one by one instead of dragging,
   for accessibility.
 
@@ -79,9 +80,13 @@ Working name. A survival mode where the grid grows.
   grid always fits the screen. The mode never runs out.
 - An HP bar drains continuously, and faster with each stage. A grid word
   restores HP in proportion to its length; a bonus word restores less. A
-  miss costs nothing. A hint costs HP. Shuffle is free.
+  miss costs nothing. There are no hints. Shuffle is free.
 - Words get longer and rarer with each stage.
-- The game pauses whenever the app leaves the foreground.
+- There is no pause. Time keeps running while the app is in the
+  background or closed: on return, HP is recomputed from the elapsed time,
+  and if it reached zero the run ended at that moment. Elapsed time uses
+  the system wall clock cross-checked with the monotonic clock, so a run
+  survives an app restart.
 - Score: stage reached, words found, and time. The best result is stored
   on the device only. Bloom never affects streaks.
 - Motion: new cells grow in on springs as a wave along each word, and the
@@ -323,7 +328,7 @@ system touch-feedback setting and has its own off switch.
 - **Already found:** the existing cells pulse once.
 - **Not a word:** the current word shakes slightly and fades.
 - **Shuffle:** letters slide along the circle to their new places.
-- **Hint:** the revealed letter drops into its cell.
+- **Hint:** a random cell is chosen and its letter drops in.
 - **Level complete:** generated geometric particles (dots and short
   strokes in the palette), one arpeggio, then the result card slides up.
 - The system "remove animations" setting replaces motion with simple

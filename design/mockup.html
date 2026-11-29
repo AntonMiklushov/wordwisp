@@ -830,10 +830,10 @@ function bonusWord(word) {
 /* ---------- Hint ---------- */
 $("hint").addEventListener("click", () => {
   audio();
-  for (let wi = 0; wi < WORDS.length; wi++) {
-    if (S.found.has(wi)) continue;
-    const k = WORDS[wi].cells.find(k => !cells.get(k).el.classList.contains("filled") && !S.revealed.has(k));
-    if (!k) continue;
+  // Reveal one random unrevealed cell anywhere in the grid.
+  const open = [...cells.keys()].filter(k => !cells.get(k).el.classList.contains("filled") && !S.revealed.has(k));
+  if (open.length) {
+    const k = open[Math.floor(Math.random() * open.length)];
     if (!S.start) S.start = performance.now();
     S.hints++; S.revealed.add(k);
     cells.get(k).words.forEach(w => S.hinted.add(w));
