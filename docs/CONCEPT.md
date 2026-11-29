@@ -108,6 +108,7 @@ them, and the endless ramp moves within the tier's ranges.
 | Crossings per word | many (more help) | few |
 | Letters revealed at start | some | none |
 | Plural pairs (`CAT` and `CATS`) | allowed | limited |
+| Grid style | open crossword with loops | dense blocks: parallel words touch, every run is a word |
 
 The generator also computes a numeric difficulty score for each level from
 these features. The `tools` CLI reports score distributions, so the tiers can
