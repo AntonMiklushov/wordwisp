@@ -101,16 +101,14 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
     fun level(key: String): Level? = runCatching {
         prefs.getString("level:$key", null)?.let { text ->
             val a = JSONArray(text)
-            Level(Tier.valueOf(a.getString(0)), a.getString(1), a.getString(2), a.getJSONArray(3).items {
-                getJSONArray(it).let { w -> Placed(w.getString(0), w.getInt(1), w.getInt(2), w.getInt(3)) }
-            }, a.getJSONArray(4).cells(), a.getJSONArray(5).items { getInt(it) }, a.getDouble(6), a.getInt(7), a.getInt(8))
+            Level(Tier.valueOf(a.getString(0)), a.getString(1), a.getString(2), a.getJSONArray(3).placedWords(), a.getJSONArray(4).cells(), a.getJSONArray(5).items { getInt(it) }, a.getDouble(6), a.getInt(7), a.getInt(8))
         }
     }.getOrNull()
 
-    fun start(key: String, level: Level, endless: Boolean, daily: Int?) {
+    fun start(key: String, level: Level, keepLevel: Boolean, daily: Int?) {
         val edit = prefs.edit()
-        if (endless && this.level(key) == null) edit.putString("level:$key", JSONArray(listOf(level.tier.name, level.wheel, level.root,
-            JSONArray(level.words.map { JSONArray(listOf(it.word, it.r, it.c, it.dir)) }),
+        if (keepLevel && this.level(key) == null) edit.putString("level:$key", JSONArray(listOf(level.tier.name, level.wheel, level.root,
+            level.words.packWords(),
             level.reveal.packCells(), JSONArray(level.autoFound), level.difficulty, level.step, level.ops)).toString())
         if (daily != null) edit.putDays("played", days("played") + daily)
         edit.apply()
@@ -206,7 +204,13 @@ private fun maxRun(days: Set<Int>): Int {
     return longest
 }
 
-private fun <T> JSONArray.items(read: JSONArray.(Int) -> T) = List(length()) { read(it) }
-private fun JSONArray.strings() = items { getString(it) }
+internal fun <T> JSONArray.items(read: JSONArray.(Int) -> T) = List(length()) { read(it) }
+internal fun JSONArray.strings() = items { getString(it) }
 private fun JSONArray.cells() = items { getInt(it).let { point -> Cell(point / 16, point % 16) } }
 private fun Collection<Cell>.packCells() = JSONArray(map { it.r * 16 + it.c })
+
+internal fun JSONArray.placedWords() = items { i ->
+    getJSONArray(i).let { Placed(it.getString(0), it.getInt(1), it.getInt(2), it.getInt(3)) }
+}
+
+internal fun List<Placed>.packWords() = JSONArray(map { JSONArray(listOf(it.word, it.r, it.c, it.dir)) })

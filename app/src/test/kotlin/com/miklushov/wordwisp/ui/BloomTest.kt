@@ -1,0 +1,346 @@
+package com.miklushov.wordwisp.ui
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.AndroidComposeUiTest
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.test.waitUntilAtLeastOneExists
+import androidx.core.view.WindowCompat
+import com.miklushov.wordwisp.engine.BloomRun
+import com.miklushov.wordwisp.engine.Cell
+import com.miklushov.wordwisp.engine.CustomResult
+import com.miklushov.wordwisp.engine.Engine
+import com.miklushov.wordwisp.engine.Level
+import com.miklushov.wordwisp.engine.Placed
+import com.miklushov.wordwisp.engine.ShareCode
+import com.miklushov.wordwisp.engine.Trace
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToLong
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+private val bloomLaunchDate = LocalDate.of(2026, 11, 30)
+private fun LocalDate.noonMillis() = atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
+class BloomTest {
+    @Test fun tracesScoreAndGrowThenResumeDrainWithoutRefundAndExpire() = withApp { session ->
+        val dailyStats = completeDailyAndReadStats(session.engine)
+        val start = session.clock.now
+        var expected = BloomRun.start(session.engine, start, start)
+        click("mode:bloom")
+        assertRun(expected)
+
+        moveClock(session.clock, start + 12_000)
+        expected = expected.advance(session.clock.now)
+        assertRun(expected)
+        val words = expected.stage.words.map { it.word }
+        val (first, event) = expected.submit(session.engine, words.first(), session.clock.now)
+        assertTrue("The first grid word must score and restore HP", event.trace is Trace.Grid &&
+            first.score > expected.score && first.hp > expected.hp)
+        drag(words.first(), expected.stage.wheel.length)
+        assertRun(first)
+
+        session.restart(session.clock.now + 2_000)
+        resumeBloom()
+        expected = first.advance(session.clock.now)
+        assertRun(expected)
+        val originalStage = expected.stage.stage
+        for (word in words.drop(1)) {
+            drag(word, expected.stage.wheel.length)
+            expected = expected.submit(session.engine, word, session.clock.now).first
+            assertRun(expected)
+        }
+        assertTrue("The fixture clears its first stage", expected.stage.stage > originalStage)
+
+        session.restart(session.clock.now + 8_000)
+        resumeBloom()
+        expected = expected.advance(session.clock.now)
+        assertRun(expected)
+        session.restart(session.clock.now - 3_000)
+        resumeBloom()
+        assertRun(expected, allowLowerHp = true)
+
+        session.restart(expected.at + 60_000)
+        resumeBloom()
+        await("bloom-result")
+        assertTrue(number(expected.score).containsMatchIn(text("score")))
+        home()
+        assertEquals(dailyStats, readStats())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w450dp-h1400dp-port-notnight-mdpi")
+    fun topTenIsDatedBestFirstAndSurvivesFreshComposition() = withApp { session ->
+        val scores = linkedMapOf<LocalDate, Int>()
+        val dates = (0L..11L).map { bloomLaunchDate.plusDays(it) }
+        for ((i, date) in dates.withIndex()) {
+            if (i == 11) session.restart(date.noonMillis(), date)
+            runOnIdle { session.clock.date = date; session.clock.now = date.noonMillis() }
+            click("mode:bloom")
+            await("wheel")
+            await("score")
+            assertEquals("New run score", "0", text("score"))
+            var scored: BloomRun? = null
+            if (i == 1 || i == 4) {
+                var run = BloomRun.start(session.engine, date.noonMillis(), date.noonMillis())
+                val words = run.stage.words.map { it.word }.let { if (i == 1) it else it.take(1) }
+                for (word in words) {
+                    drag(word, run.stage.wheel.length)
+                    run = run.submit(session.engine, word, session.clock.now).first
+                    assertRun(run)
+                }
+                scored = run
+            }
+            scores[date] = scored?.score ?: 0
+            moveClock(session.clock, date.noonMillis() + 60_000)
+            await("bloom-result")
+            if (scored != null) assertResult(scored.advance(session.clock.now), best = scores.values.max())
+            if (i >= 10) {
+                assertEquals("The fixtures give two distinct positive scores and zero", 3, scores.values.toSet().size)
+                assertTopTen(scores)
+            }
+            home()
+        }
+    }
+
+    @Test fun customImportOpensPlayableGridAndResultShowsCodeWithoutChangingDailyStats() = withApp { session ->
+        val dailyStats = completeDailyAndReadStats(session.engine)
+        val shape = (0..4).flatMap { listOf(Cell(2, it), Cell(it, 2)) }.toSet()
+        val code = ShareCode.encode(shape, 1)
+        val filled = session.engine.custom(shape, 1) as CustomResult.Filled
+        click("mode:custom")
+        tag("ecell:6:8").assertIsDisplayed()
+        tag("code-input").performTextReplacement(code)
+        click("import")
+        awaitBoard()
+        val level = filled.level
+        assertBoard(level.words, level.wheel, level.reveal.toSet())
+        solve(level)
+        assertEquals(code, text("share-code"))
+        home()
+        assertEquals(dailyStats, readStats())
+    }
+
+    private class Clock(@Volatile var now: Long, @Volatile var date: LocalDate)
+    private class Session(val engine: Engine, val clock: Clock, val remount: (Long, LocalDate) -> Unit) {
+        fun restart(now: Long, date: LocalDate = clock.date) = remount(now, date)
+    }
+
+    private fun withApp(test: AndroidComposeUiTest<ComponentActivity>.(Session) -> Unit) {
+        runAndroidComposeUiTest<ComponentActivity> {
+            val host = requireNotNull(activity)
+            runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
+            val prefs = host.getSharedPreferences("bloom-oracle", Context.MODE_PRIVATE)
+            check(prefs.edit().clear().commit())
+            fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
+            val engine = Engine(asset("lexicon"), asset("certified"), asset("dailies"))
+            val mounted = mutableStateOf(true)
+            val clock = Clock(bloomLaunchDate.noonMillis(), bloomLaunchDate)
+            setContent {
+                if (mounted.value) App(engine = engine, prefs = prefs, today = { clock.date }, now = { clock.now })
+            }
+            test(Session(engine, clock) { next, date ->
+                runOnIdle { mounted.value = false }
+                waitForIdle()
+                runOnIdle { clock.now = next; clock.date = date; mounted.value = true }
+                waitForIdle()
+            })
+        }
+    }
+
+    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
+    private fun ComposeUiTest.click(name: String) = tag(name).performClick()
+    private fun ComposeUiTest.await(name: String) =
+        waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 10_000, useUnmergedTree = true)
+    private fun ComposeUiTest.awaitBoard() { await("grid"); await("wheel") }
+    private fun ComposeUiTest.exists(name: String) =
+        onAllNodes(hasTestTag(name), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun ComposeUiTest.moveClock(clock: Clock, next: Long) {
+        runOnIdle { clock.now = next }
+        mainClock.advanceTimeBy(1_000)
+    }
+
+    private fun ComposeUiTest.resumeBloom() {
+        waitUntil(timeoutMillis = 10_000) { exists("mode:bloom") || exists("hp") || exists("bloom-result") }
+        if (exists("mode:bloom")) click("mode:bloom")
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.home() {
+        val dispatcher = requireNotNull(activity).onBackPressedDispatcher
+        runOnUiThread { dispatcher.onBackPressed() }
+        await("mode:bloom")
+    }
+
+    private fun SemanticsNode.text(): String = (config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+        children.map { it.text() }).filter { it.isNotBlank() }.joinToString(" ")
+    private fun ComposeUiTest.text(name: String) = tag(name).fetchSemanticsNode().text()
+    private fun Cell.tagName() = "cell:$r:$c"
+
+    private fun ComposeUiTest.taggedTexts(prefix: String): Map<String, String> {
+        val matcher = SemanticsMatcher("tag prefix $prefix") {
+            it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
+        }
+        return onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().associate {
+            it.config[SemanticsProperties.TestTag] to it.text()
+        }
+    }
+
+    private fun ComposeUiTest.assertBoard(words: List<Placed>, wheel: String, shown: Set<Cell>) {
+        val letters = taggedTexts("letter:")
+        assertEquals(wheel.indices.map { "letter:$it" }.toSet(), letters.keys)
+        assertEquals(wheel.uppercase().map(Char::toString).sorted(), letters.values.sorted())
+        val cells = words.flatMap { word -> word.cells().zip(word.word.map { it.uppercase() }) }.toMap()
+        assertEquals(cells.entries.associate { (cell, letter) -> cell.tagName() to if (cell in shown) letter else "" },
+            taggedTexts("cell:"))
+    }
+
+    private fun ComposeUiTest.drag(word: String, wheelSize: Int) {
+        val wheel = tag("wheel")
+        val origin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
+        val slots = (0 until wheelSize).toMutableList()
+        val centres = word.uppercase().map { letter ->
+            val index = slots.first { text("letter:$it") == letter.toString() }
+            slots.remove(index)
+            tag("letter:$index").fetchSemanticsNode().boundsInRoot.center - origin
+        }
+        wheel.performTouchInput {
+            down(centres.first())
+            // Pass through the centre to avoid selecting an intervening slot.
+            for ((from, to) in centres.zipWithNext()) {
+                for (i in 1..4) moveTo(lerp(from, center, i / 4f))
+                for (i in 1..4) moveTo(lerp(center, to, i / 4f))
+            }
+            up()
+        }
+    }
+
+    private fun ComposeUiTest.solve(level: Level) {
+        for (word in level.words) {
+            val cells = taggedTexts("cell:")
+            if (cells.isEmpty()) break
+            if (word.cells().any { cells.getValue(it.tagName()).isEmpty() }) drag(word.word, level.wheel.length)
+        }
+        await("result")
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.completeDailyAndReadStats(engine: Engine): String {
+        click("daily")
+        awaitBoard()
+        solve(engine.daily(0))
+        home()
+        val stats = readStats()
+        assertMetric(stats, "Current streak", 1)
+        home()
+        return stats
+    }
+
+    private fun ComposeUiTest.readStats(): String {
+        click("stats")
+        await("stats-screen")
+        return text("stats-screen")
+    }
+
+    private fun ComposeUiTest.hp(): Double {
+        val info = tag("hp").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(0f..1f, info.range)
+        assertTrue("HP exceeded its semantic range", info.current in info.range)
+        return info.current.toDouble()
+    }
+
+    private fun ComposeUiTest.assertRun(expected: BloomRun, allowLowerHp: Boolean = false) {
+        assertTrue("Expected an active fixture", expected.ended == null)
+        awaitBoard()
+        await("hp")
+        await("score")
+        await("stage")
+        val hpDescription = if (allowLowerHp) "HP at most ${expected.hp}" else "HP ${expected.hp}"
+        waitUntil("$hpDescription, score ${expected.score}, stage ${expected.stage.stage}", timeoutMillis = 10_000) {
+            val delta = hp() - expected.hp
+            (if (allowLowerHp) delta < .001 else abs(delta) < .001) && text("score") == expected.score.toString() &&
+                number(expected.stage.stage).containsMatchIn(text("stage"))
+        }
+        tag("hint").assertDoesNotExist()
+        val shown = expected.solved.flatMap { expected.stage.words[it].cells() }.toSet()
+        assertBoard(expected.stage.words, expected.stage.wheel, shown)
+    }
+
+    private fun number(value: Int) = Regex("(?<!\\d)$value(?!\\d)")
+
+    private fun assertMetric(text: String, label: String, value: Int) {
+        val metric = Regex("(?i)\\b(?:$label)\\s*[:=#·]?\\s*${number(value).pattern}\\b|" +
+            "${number(value).pattern}\\s+(?:$label)\\b")
+        assertTrue("Missing $label $value in '$text'", metric.containsMatchIn(text))
+    }
+
+    private fun ComposeUiTest.assertResult(run: BloomRun, best: Int) {
+        val ended = checkNotNull(run.ended)
+        await("bloom-result")
+        tag("bloom-result").assertIsDisplayed()
+        assertTrue(number(run.score).containsMatchIn(text("score")))
+        assertTrue(number(best).containsMatchIn(text("best")))
+        val summary = text("bloom-result")
+        assertMetric(summary, "stage", run.stage.stage)
+        assertMetric(summary, "words", run.words)
+        assertTrue("Missing longest word '${run.longest}' in '$summary'", summary.contains(run.longest, ignoreCase = true))
+        val flow = Regex("(?i)\\bbest flow\\s*[:=·]?\\s*(?:[×x]\\s*)?(\\d+(?:\\.\\d+)?)\\s*(%?)")
+            .find(summary) ?: error("Missing best flow in '$summary'")
+        val shownFlow = flow.groupValues[1].toDouble()
+        assertTrue("Incorrect best flow in '$summary'", if (flow.groupValues[2] == "%") {
+            abs(shownFlow / 100 - run.bestFlow) <= .01
+        } else listOf(run.bestFlow, 1 + run.bestFlow, 100 * run.bestFlow).any { abs(shownFlow - it) <= .01 })
+        val duration = (ended - run.startedAt) / 1_000.0
+        val times = setOf(duration.toLong(), duration.roundToLong())
+        assertTrue("Missing run time in '$summary'", times.any { seconds ->
+            val clock = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+            Regex("(?<!\\d)0?$clock(?!\\d)|(?<!\\d)$seconds\\s*(?:s|sec|seconds)\\b", RegexOption.IGNORE_CASE)
+                .containsMatchIn(summary)
+        })
+        val share = tag("share").fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+        assertTrue("Share needs 'Wordwisp Bloom' and score ${run.score}: $share", share.any {
+            "Wordwisp Bloom" in it && number(run.score).containsMatchIn(it)
+        })
+    }
+
+    private fun ComposeUiTest.assertTopTen(scores: Map<LocalDate, Int>) {
+        val seen = mutableSetOf<LocalDate>()
+        for ((i, points) in scores.values.sortedDescending().take(10).withIndex()) {
+            val row = text("bloom-top:$i")
+            val match = scores.keys.firstNotNullOfOrNull { date ->
+                val formats = listOf("uuuu-MM-dd", "M/d/uuuu", "M/d/uu", "MMM d, uuuu", "MMMM d, uuuu", "MMM d", "d MMM")
+                formats.map { date.format(DateTimeFormatter.ofPattern(it, Locale.US)) }.firstOrNull {
+                    Regex("(?<!\\w)${Regex.escape(it)}(?!\\w)", RegexOption.IGNORE_CASE).containsMatchIn(row)
+                }?.let { date to it }
+            } ?: error("Leaderboard row $i is missing a played date: $row")
+            assertTrue("Duplicate leaderboard date ${match.first}", seen.add(match.first))
+            assertEquals("Leaderboard order or score date changed at row $i", points, scores.getValue(match.first))
+            assertTrue("Leaderboard row $i should show $points: $row", number(points).containsMatchIn(row.replace(match.second, "", ignoreCase = true)))
+        }
+        tag("bloom-top:10").assertDoesNotExist()
+    }
+}

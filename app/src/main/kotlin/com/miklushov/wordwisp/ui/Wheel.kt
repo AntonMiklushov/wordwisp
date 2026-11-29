@@ -55,7 +55,8 @@ import kotlin.math.sqrt
 internal fun PlayArea(
     letters: String, side: Dp, width: Dp, wordHeight: Dp, controlsBelow: Boolean,
     bonus: Int, p: Palette, feedback: (Beat, Int) -> Unit,
-    modifier: Modifier, onHint: () -> Unit, onBonus: () -> Unit, submit: (String, List<Offset>) -> Trace,
+    modifier: Modifier, onHint: (() -> Unit)?, onBonus: () -> Unit,
+    submit: (String, List<Offset>, (Trace) -> Unit) -> Unit,
 ) {
     var order by rememberSaveable { mutableStateOf(ArrayList(letters.indices.toList())) }
     var from by remember { mutableStateOf(order) }
@@ -112,8 +113,9 @@ internal fun PlayArea(
         selection = emptyList()
         finger = null
         if (traced.isNotEmpty() && submitWord) {
-            val verdict = currentSubmit(traced, released.map { currentCenters[it] + wheelOrigin })
-            result = traced.takeIf { verdict == Trace.None }
+            currentSubmit(traced, released.map { currentCenters[it] + wheelOrigin }) { verdict ->
+                result = traced.takeIf { verdict == Trace.None && selection.isEmpty() }
+            }
         }
     }
     LaunchedEffect(released) {
@@ -339,7 +341,7 @@ internal fun PlayArea(
                     .background(p.accent, CircleShape).padding(horizontal = 5.dp),
                     contentAlignment = Alignment.Center) { Label(bonus.toString(), 12, p.onAccent, bold = true) }
             }
-            Control("Hint", p, Modifier.align(Alignment.BottomEnd).size(52.dp), onHint)
+            if (onHint != null) Control("Hint", p, Modifier.align(Alignment.BottomEnd).size(52.dp), onHint)
         }
     }
 }
