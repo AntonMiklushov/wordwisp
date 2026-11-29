@@ -8,7 +8,7 @@ kotlin {
 }
 
 application {
-    mainClass = "dev.wordtracer.tools.MainKt"
+    mainClass = "com.miklushov.wordwisp.tools.MainKt"
 }
 
 dependencies {

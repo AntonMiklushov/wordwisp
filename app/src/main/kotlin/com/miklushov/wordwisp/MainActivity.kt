@@ -1,4 +1,4 @@
-package dev.wordtracer.app
+package com.miklushov.wordwisp
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,7 +14,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                BasicText("Word Tracer")
+                BasicText("Wordwisp")
             }
         }
     }

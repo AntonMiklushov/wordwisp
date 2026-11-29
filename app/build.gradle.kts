@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.wordtracer.app"
+    namespace = "com.miklushov.wordwisp"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -13,8 +13,7 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        // The final application ID is undecided.
-        applicationId = "dev.wordtracer.app"
+        applicationId = "com.miklushov.wordwisp"
         minSdk = 26
         targetSdk = 37
         versionCode = 1

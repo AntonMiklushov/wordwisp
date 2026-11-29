@@ -1,7 +1,9 @@
 # Concept
 
-Working title: **Word Tracer**, tagline **"the clean one"**. Name and
-`applicationId` are not final.
+Name: **Wordwisp**, tagline **"the clean one"**. Application ID:
+`com.miklushov.wordwisp`. Published under the owner's own name
+(miklushov.com), with no studio for now. The name "Word Tracer" was dropped
+because an F-Droid game of the same genre already uses it.
 
 A free, open-source (GPL-3.0), offline word game for Android. The player
 traces letters on a wheel to form words that fill a small crossword. Levels
@@ -84,7 +86,7 @@ Share text contains no spoilers and is sent through the Android share sheet,
 so the app still needs no network permission. Example:
 
 ```
-Word Tracer #42 · Thu
+Wordwisp #42 · Thu
 🟩🟩🟩🟨🟩🟩🟩  7/7
 +3 bonus · 1 hint · streak 12
 ```
@@ -399,7 +401,6 @@ Testing:
 
 ## Open questions
 
-- Final name and `applicationId`.
 - Which bundled typeface.
 - Endless level variety beyond difficulty, such as one long target word or
   hidden word lengths. Decided for v1: one mechanic, with variety coming

@@ -1,6 +1,6 @@
-# Word Tracer
+# Wordwisp
 
-Word Tracer is an open-source Android word game intended for F-Droid.
+Wordwisp is an open-source Android word game intended for F-Droid.
 It is licensed under GPL-3.0. The app currently displays a placeholder.
 
 To build, use JDK 17 and an Android SDK with platform 37.1 and Build-Tools 37.0.0.

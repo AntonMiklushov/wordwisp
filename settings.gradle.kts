@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "word-tracer"
+rootProject.name = "wordwisp"
 include(":engine", ":app", ":tools")

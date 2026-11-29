@@ -1,4 +1,4 @@
-package dev.wordtracer.engine
+package com.miklushov.wordwisp.engine
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

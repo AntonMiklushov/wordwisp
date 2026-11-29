@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Word Tracer Mockup</title>
+<title>Wordwisp Mockup</title>
 <!--
   Interactive design mockup of the game screen. Not production code.
   Everything on screen is drawn from shapes, strokes and a generated
@@ -891,7 +891,7 @@ function win() {
 }
 $("shareBtn").addEventListener("click", () => {
   const sq = WORDS.map((_, i) => S.hinted.has(i) ? "🟨" : "🟩").join("");
-  const text = `Word Tracer #42 · Thu\n${sq}  ${WORDS.length}/${WORDS.length}\n+${S.bonusFound.size} bonus · ${S.hints} hint${S.hints === 1 ? "" : "s"} · streak 12`;
+  const text = `Wordwisp #42 · Thu\n${sq}  ${WORDS.length}/${WORDS.length}\n+${S.bonusFound.size} bonus · ${S.hints} hint${S.hints === 1 ? "" : "s"} · streak 12`;
   navigator.clipboard?.writeText(text);
   $("shareBtn").textContent = "Copied";
   buzz(5);
