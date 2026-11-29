@@ -17,8 +17,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,7 +55,7 @@ import kotlin.math.sqrt
 internal fun PlayArea(
     letters: String, side: Dp, width: Dp, wordHeight: Dp, controlsBelow: Boolean,
     bonus: Int, p: Palette, feedback: (Beat, Int) -> Unit,
-    modifier: Modifier, onHint: () -> Unit, submit: (String) -> Trace,
+    modifier: Modifier, onHint: () -> Unit, onBonus: () -> Unit, submit: (String, List<Offset>) -> Trace,
 ) {
     var order by rememberSaveable { mutableStateOf(ArrayList(letters.indices.toList())) }
     var from by remember { mutableStateOf(order) }
@@ -83,7 +83,7 @@ internal fun PlayArea(
     fun hitAt(point: Offset) = currentCenters.indexOfFirst { (it - point).getDistance() <= currentHit }
         .takeIf { it >= 0 }
 
-    var selection by remember { mutableStateOf(emptyList<Int>()) }
+    var selection by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     var finger by remember { mutableStateOf<Offset?>(null) }
     var released by remember { mutableStateOf(emptyList<Int>()) }
     var result by remember { mutableStateOf<String?>(null) }
@@ -106,7 +106,7 @@ internal fun PlayArea(
         selection = emptyList()
         finger = null
         if (traced.isNotEmpty() && submitWord) {
-            val verdict = currentSubmit(traced)
+            val verdict = currentSubmit(traced, released.map { currentCenters[it] + wheelOrigin })
             result = traced.takeIf { verdict == Trace.None }
         }
     }
@@ -148,7 +148,7 @@ internal fun PlayArea(
                 }.background(p.accent, CircleShape)
                     .then(if (tap) Modifier.clickable(role = Role.Button, onClickLabel = "Submit word") { finish(true) }
                         else Modifier)
-                    .padding(horizontal = 18.dp, vertical = 5.dp)
+                    .padding(horizontal = 18.dp, vertical = if (wordHeight < 44.dp) 2.dp else 5.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite }) {
                     Label(word, 24, p.onAccent, spaced = true)
                 }
@@ -216,28 +216,18 @@ internal fun PlayArea(
                             val point = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                             if (point.isConsumed) break
                             val current = point.position
-                            val previous = point.previousPosition
-                            val delta = current - previous
                             val points = currentCenters
                             val origin = wheelOrigin
-                            if (delta != Offset.Zero) {
-                                if (points !== previousCenters || origin != previousOrigin) {
-                                    // A relocated wheel must not sweep through letters under the old finger position.
-                                    hitAt(current)?.let(::select)
-                                } else {
-                                    val hit = currentHit
-                                    val length = delta.getDistanceSquared()
-                                    points.mapIndexedNotNull { slot, c ->
-                                        val start = previous - c
-                                        val distance = start.getDistanceSquared() - hit * hit
-                                        val projection = start.x * delta.x + start.y * delta.y
-                                        val discriminant = projection * projection - length * distance
-                                        if (distance > 0 && discriminant >= 0) {
-                                            val t = (-projection - sqrt(discriminant)) / length
-                                            if (t in 0f..1f) t to slot else null
-                                        } else null
-                                    }.sortedBy { it.first }.forEach { select(it.second) }
+                            if (points !== previousCenters || origin != previousOrigin) {
+                                // Avoid sweeping newly placed letters from a pre-resize finger position.
+                                if (current != point.previousPosition) hitAt(current)?.let(::select)
+                            } else {
+                                var from = point.previousPosition
+                                for (sample in point.historical) {
+                                    sweep(from, sample.position, points, currentHit, ::select)
+                                    from = sample.position
                                 }
+                                sweep(from, current, points, currentHit, ::select)
                             }
                             previousCenters = points
                             previousOrigin = origin
@@ -264,31 +254,42 @@ internal fun PlayArea(
                     animateFloatAsState(if (selection.indexOf(slot) > 0) .5f else .08f, spring(.48f, 410f))
                 }
                 val blob = finger?.let { animateOffsetAsState(it, spring(.84f, 790f)) }
+                val path = remember { Path() }
                 Canvas(Modifier.matchParentSize().clipToBounds()) {
                     drawCircle(p.surface, 146 * unit)
-                    val path = Path()
+                    path.rewind()
                     val active = selection.isNotEmpty()
                     val slots = if (active) selection else released
-                    val radii = slots.map { slot -> 31 * unit * if (active) discs[slot].value else collapse.value }
-                    slots.forEachIndexed { i, slot ->
-                        path.circlePath(centers[slot], radii[i])
-                        if (i > 0) path.bridgePath(centers[slots[i - 1]], radii[i - 1], centers[slot], radii[i],
-                            if (active) spreads[slot].value else .5f * collapse.value)
+                    val disc = 31 * unit
+                    val fading = collapse.value
+                    var previous = Offset.Zero
+                    var previousRadius = 0f
+                    for (i in slots.indices) {
+                        val slot = slots[i]
+                        val center = centers[slot]
+                        val radius = disc * if (active) discs[slot].value else fading
+                        path.circlePath(center, radius)
+                        if (i > 0) path.bridgePath(previous, previousRadius, center, radius,
+                            if (active) spreads[slot].value else .5f * fading)
+                        previous = center
+                        previousRadius = radius
                     }
-                    if (active && blob != null && unit > 0f) path.tailShape(centers[slots.last()], radii.last(), blob.value, unit)
+                    if (active && blob != null && unit > 0f) path.tailShape(previous, previousRadius, blob.value, unit)
                     drawPath(path, p.accent)
                 }
 
                 order.forEachIndexed { slot, id -> key(id) {
                     val on = slot in selection
                     val glyph = if (on) p.onAccent else p.ink
-                    Label(letters[id].toString(), (side.value * (34f / 300)).roundToInt().coerceAtLeast(1), glyph,
+                    Label(letters[id].toString(), wheelGlyphSize(side), glyph,
                         Modifier.offset {
-                            val old = from.indexOf(id)
-                            var distance = slot - old
-                            if (distance > pitches / 2f) distance -= pitches
-                            if (distance < -pitches / 2f) distance += pitches
-                            val pos = if (shuffling) position(old + distance * shuffle.value) else centers[slot]
+                            val pos = if (shuffling) {
+                                val old = from.indexOf(id)
+                                var distance = slot - old
+                                if (distance > pitches / 2f) distance -= pitches
+                                if (distance < -pitches / 2f) distance += pitches
+                                position(old + distance * shuffle.value)
+                            } else centers[slot]
                             IntOffset((pos.x - target / 2).roundToInt(), (pos.y - target / 2).roundToInt())
                         }.size(48.dp).testTag("letter:$slot").semantics {
                             selected = on
@@ -300,13 +301,13 @@ internal fun PlayArea(
                                     true
                                 }
                             }
-                        }.wrapContentSize(Alignment.Center))
+                        }.wrapContentSize(Alignment.Center), fixed = true)
                 } }
             }
             Control("Shuffle", p, Modifier.align(Alignment.TopCenter)
                 .offset(y = (side - shuffleSize) / 2).size(shuffleSize), changeOrder)
             Box(Modifier.align(Alignment.BottomStart)) {
-                Control("Bonus words", p, Modifier.size(52.dp))
+                Control("Bonus words", p, Modifier.size(52.dp), onBonus)
                 Box(Modifier.align(Alignment.TopStart).offset(y = (-4).dp)
                     .graphicsLayer { scaleX = bonusBump.value; scaleY = bonusBump.value }
                     .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
@@ -317,6 +318,24 @@ internal fun PlayArea(
         }
     }
 }
+
+private inline fun sweep(from: Offset, to: Offset, centers: List<Offset>, hit: Float, select: (Int) -> Unit) {
+    if (from == to) return
+    val delta = to - from
+    val length = delta.getDistanceSquared()
+    centers.mapIndexedNotNull { slot, center ->
+        val start = from - center
+        val distance = start.getDistanceSquared() - hit * hit
+        val projection = start.x * delta.x + start.y * delta.y
+        val discriminant = projection * projection - length * distance
+        if (distance <= 0 || discriminant < 0) null else {
+            val t = (-projection - sqrt(discriminant)) / length
+            if (t in 0f..1f) t to slot else null
+        }
+    }.sortedBy { it.first }.forEach { select(it.second) }
+}
+
+internal fun wheelGlyphSize(side: Dp) = (side.value * (34f / 300)).roundToInt().coerceIn(1, 36)
 
 internal val controlsRowHeight = 60.dp
 
@@ -329,7 +348,7 @@ internal fun cornerControlsWidth(wheel: Dp): Dp {
 private fun radial(r: Float, a: Double) = Offset(r * cos(a).toFloat(), r * sin(a).toFloat())
 
 private fun Path.circlePath(c: Offset, r: Float) {
-    if (r > 0f) addOval(Rect(c, r))
+    if (r > 0f) asAndroidPath().addCircle(c.x, c.y, r, android.graphics.Path.Direction.CCW)
 }
 
 private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, unit: Float) {

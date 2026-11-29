@@ -2,6 +2,8 @@ package com.miklushov.wordwisp.ui
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -9,13 +11,18 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -25,7 +32,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -34,9 +40,11 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -45,6 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.miklushov.wordwisp.R
@@ -63,7 +73,7 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                modifier: Modifier = Modifier) {
     val palette = rememberPalette(level.tier.ordinal)
     val feedback = rememberFeedback()
-    key(level.tier.name, level.wheel, level.root, level.words, level.reveal, level.autoFound,
+    key(level.tier.name, level.wheel, level.root, level.words, level.reveal,
         level.difficulty, level.step, level.ops) {
         val wordCells = remember { level.words.map { it.cells() } }
         val cells = remember {
@@ -80,19 +90,25 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                 (rows - 1 - (positions.minOfOrNull { it.r } ?: 0) - (positions.maxOfOrNull { it.r } ?: 0)) / 2f,
             )
         }
-        val words = remember { level.words.map { it.word } }
-        var found by rememberSaveable { mutableStateOf(ArrayList(level.autoFound.map { words[it] })) }
-        var revealed by rememberSaveable {
-            mutableStateOf(ArrayList(level.reveal.map(positions::indexOf).filter { it >= 0 }))
+        val visibilitySaver = remember {
+            Saver<Set<Cell>, IntArray>(
+                save = { shown -> positions.indices.filter { positions[it] in shown }.toIntArray() },
+                restore = { indices -> indices.mapTo(mutableSetOf()) { positions[it] } },
+            )
         }
-        var bonus by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+        var revealed by rememberSaveable(stateSaver = visibilitySaver) { mutableStateOf(level.reveal.toSet()) }
+        var bonus by rememberSaveable { mutableStateOf(emptyList<String>()) }
+        var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
+        var showBonus by remember { mutableStateOf(false) }
         var completed by rememberSaveable { mutableStateOf(false) }
         var pulse by remember { mutableStateOf(0 to emptyList<Cell>()) }
-        var wave by remember { mutableStateOf(emptyList<Cell>()) }
-        val filled = remember(found) {
-            words.indices.filter { words[it] in found }.flatMap { wordCells[it] }.toSet()
+        var flights by remember { mutableStateOf(emptyList<Flight>()) }
+        val foundIndices by remember {
+            derivedStateOf { wordCells.indices.filter { revealed.containsAll(wordCells[it]) } }
         }
-        val solved = words.all { it in found }
+        val found by remember { derivedStateOf { foundIndices.mapTo(mutableSetOf()) { level.words[it].word } } }
+        val filled = remember(foundIndices) { foundIndices.flatMapTo(mutableSetOf()) { wordCells[it] } }
+        val solved = found.size == level.words.size
         LaunchedEffect(solved) {
             if (solved && !completed) {
                 completed = true
@@ -125,7 +141,7 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                 (height - minGridHeight - minimumWheel - 32.dp).coerceIn(0.dp, fullHeader)
                     .takeIf { it >= 32.dp } ?: 0.dp
             val stackRoom = if (horizontal) height - y(hinge!!.bottom) else
-                (height - stackHeader - minGridHeight).coerceAtLeast(minOf(minimumWheel, height - stackHeader))
+                (height - stackHeader - minGridHeight).coerceAtLeast(minOf(minimumWheel + 32.dp, height - stackHeader))
             val stackCap = if (horizontal) 440.dp else
                 minOf(420.dp, floor((height - stackHeader).value * .42f).dp).coerceAtLeast(minimumWheel)
             val stackPlay = measurePlay(width, stackRoom, stackCap)
@@ -136,8 +152,8 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
             val rightStart = if (vertical) x(hinge!!.right) else leftWidth
             val sidePlay = measurePlay(width - rightStart, height - fullHeader, 440.dp)
             val sideGrid = measureGrid(leftWidth, height - fullHeader, cols, rows)
-            val sideBySide = !horizontal && (vertical ||
-                (sidePlay.wheel >= minimumWheel && sideGrid.cell > stackGrid.cell))
+            val sideBySide = !horizontal && (vertical || sideGrid.cell > stackGrid.cell)
+            val grid = if (sideBySide) sideGrid else stackGrid
             val header = if (sideBySide) fullHeader else stackHeader
             val gridWidth = if (sideBySide) leftWidth else width
             val gridHeight = ((if (sideBySide) height else stackBottom) - header).coerceAtLeast(0.dp)
@@ -156,41 +172,59 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                     if (header >= 52.dp) Label(level.tier.name.lowercase().replaceFirstChar { it.titlecase() }, 13, palette.muted)
                 }
                 Box(Modifier.background(palette.surface, CircleShape).padding(horizontal = 11.dp, vertical = 6.dp)
-                    .semantics { contentDescription = "${found.size} of ${words.size} words found" }) {
-                    Label("${found.size}/${words.size}", 14, palette.ink)
+                    .semantics { contentDescription = "${found.size} of ${level.words.size} words found" }) {
+                    Label("${found.size}/${level.words.size}", 14, palette.ink)
                 }
             }
             Box(Modifier.offset(y = header).size(gridWidth, gridHeight), contentAlignment = Alignment.Center) {
-                Crossword(cells, rows, cols, gridOffset, if (sideBySide) sideGrid else stackGrid,
-                    filled, revealed.mapTo(mutableSetOf()) { positions[it] }, pulse, wave, palette)
+                Crossword(cells, rows, cols, gridOffset, grid, filled, revealed, pulse, flights, palette)
             }
             PlayArea(
-                level.wheel, play.wheel, width - playX, play.word, play.controlsBelow, bonus.size, palette, feedback,
+                level.wheel, play.wheel, width - playX, play.word, play.controlsBelow,
+                bonus.size + hidden.size, palette, feedback,
                 modifier = Modifier.offset(x = playX, y = playY),
                 onHint = {
-                    val open = positions.indices.filter { it !in revealed && positions[it] !in filled }
-                    if (open.isNotEmpty()) {
-                        revealed = ArrayList(revealed + open.random())
+                    positions.filterNot(revealed::contains).randomOrNull()?.let {
+                        revealed = revealed + it
                         feedback(Beat.Hint, 0)
                     }
                 },
-                submit = { word ->
-                    val result = classify(word, found.toSet())
+                onBonus = { showBonus = true },
+                submit = { word, starts ->
+                    val result = classify(word, found)
                     when (result) {
                         is Trace.Grid -> {
-                            val hit = words[result.index]
-                            if (hit !in found) {
-                                wave = wordCells[result.index]
-                                found = ArrayList(found + hit)
-                                if (found.size != words.size) feedback(Beat.Grid, 0)
+                            val hit = wordCells[result.index]
+                            if (!revealed.containsAll(hit)) {
+                                val stride = grid.cell + grid.gap
+                                val left = (gridWidth - stride * cols + grid.gap + grid.cell) / 2
+                                val top = header + (gridHeight - stride * rows + grid.gap + grid.cell) / 2
+                                flights = with(density) {
+                                    hit.mapIndexedNotNull { i, cell ->
+                                        val start = starts.getOrNull(i)
+                                        if (start == null || cell in revealed) null else Flight(
+                                            cell, cells.getValue(cell), start - origin, Offset(
+                                                (left + stride * (cell.c + gridOffset.x)).toPx(),
+                                                (top + stride * (cell.r + gridOffset.y)).toPx(),
+                                            ), i * 24,
+                                        )
+                                    }
+                                }
+                                revealed = revealed + hit
+                                if (found.size < level.words.size) feedback(Beat.Grid, 0)
                             }
                         }
-                        Trace.Bonus, Trace.Hidden -> if (word !in bonus) {
-                            bonus = ArrayList(bonus + word)
-                            feedback(if (result == Trace.Bonus) Beat.Bonus else Beat.Hidden, 0)
-                        } else feedback(Beat.Found, 0)
+                        Trace.Bonus, Trace.Hidden -> {
+                            val listed = result == Trace.Bonus
+                            val known = if (listed) bonus else hidden
+                            if (word in known) feedback(Beat.Found, 0) else {
+                                if (listed) bonus = bonus + word else hidden = hidden + word
+                                feedback(if (listed) Beat.Bonus else Beat.Hidden, 0)
+                            }
+                        }
                         Trace.Found -> {
-                            pulse = pulse.first + 1 to wordCells.getOrElse(words.indexOf(word)) { emptyList() }
+                            pulse = pulse.first + 1 to (wordCells.getOrNull(level.words.indexOfFirst { it.word == word })
+                                ?: emptyList())
                             feedback(Beat.Found, 0)
                         }
                         Trace.None -> feedback(Beat.Miss, 0)
@@ -198,6 +232,46 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
                     result
                 }
             )
+            if (flights.isNotEmpty()) key(flights) {
+                FlyLetters(flights, play.wheel, grid.cell, palette) { flights = emptyList() }
+            }
+            if (showBonus) Popup(Alignment.Center, onDismissRequest = { showBonus = false },
+                properties = PopupProperties(focusable = true)) {
+                Column(Modifier.widthIn(min = 160.dp).heightIn(max = height * .7f)
+                    .background(palette.surface, RoundedCornerShape(16.dp))
+                    .clickable { showBonus = false }.verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    Label("Bonus words", 17, palette.ink, bold = true)
+                    for (word in bonus.ifEmpty { listOf("No bonus words yet") }) Label(word, 16, palette.ink)
+                }
+            }
+        }
+    }
+}
+
+private data class Flight(val cell: Cell, val letter: String, val from: Offset, val to: Offset, val delay: Int)
+private const val FLIGHT_MS = 240
+
+@Composable
+private fun FlyLetters(flights: List<Flight>, wheel: Dp, cell: Dp, p: Palette, onLanded: () -> Unit) {
+    val elapsed = remember { Animatable(0f) }
+    val duration = FLIGHT_MS + flights.last().delay
+    LaunchedEffect(Unit) {
+        elapsed.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
+        onLanded()
+    }
+    val side = maxOf(1.dp, wheel * (62f / 300))
+    for (flight in flights) {
+        Box(Modifier.size(side).graphicsLayer {
+            val time = elapsed.value - flight.delay
+            val t = FastOutSlowInEasing.transform((time / FLIGHT_MS).coerceIn(0f, 1f))
+            val center = flight.from + (flight.to - flight.from) * t
+            translationX = center.x - size.width / 2
+            translationY = center.y - size.height / 2
+            scaleX = 1 + (cell / side - 1) * t
+            scaleY = scaleX
+            alpha = if (time in 0f..<FLIGHT_MS.toFloat()) 1f else 0f
+        }.background(p.accent, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+            Label(flight.letter, wheelGlyphSize(wheel), p.onAccent, fixed = true)
         }
     }
 }
@@ -222,7 +296,7 @@ private fun measurePlay(width: Dp, height: Dp, cap: Dp): PlayFit {
     val limit = minOf(width, (width - 64.dp).coerceAtLeast(minimumWheel), cap)
     val controlsBelow = width < cornerControlsWidth(limit)
     val room = (height - if (controlsBelow) controlsRowHeight else 0.dp).coerceAtLeast(0.dp)
-    val word = (room - minimumWheel).coerceIn(0.dp, 56.dp)
+    val word = (room - minimumWheel).coerceIn(minOf(room, 32.dp), minOf(room, 56.dp))
     val bottom = (room - minimumWheel - word).coerceIn(0.dp, 16.dp)
     return PlayFit(minOf(limit, room - word - bottom), word, bottom, controlsBelow)
 }
@@ -230,7 +304,7 @@ private fun measurePlay(width: Dp, height: Dp, cap: Dp): PlayFit {
 @Composable
 private fun Crossword(
     cells: Map<Cell, String>, rows: Int, cols: Int, inset: Offset, fit: GridFit,
-    filled: Set<Cell>, revealed: Set<Cell>, pulse: Pair<Int, List<Cell>>, wave: List<Cell>, p: Palette,
+    filled: Set<Cell>, revealed: Set<Cell>, pulse: Pair<Int, List<Cell>>, flights: List<Flight>, p: Palette,
 ) {
     val (side, gap) = fit
     val stride = side + gap
@@ -240,7 +314,8 @@ private fun Crossword(
             val solved = cell in filled
             val hinted = cell in revealed && !solved
             val shown = solved || hinted
-            val delay = wave.indexOf(cell).coerceAtLeast(0) * 25
+            val flight = flights.firstOrNull { it.cell == cell }
+            val delay = if (flight == null) 0 else FLIGHT_MS + flight.delay
             val fillAmount by animateFloatAsState(if (solved) 1f else 0f, tween(150, delay))
             val size by animateFloatAsState(if (shown) 1f else .65f, spring(.56f, 430f))
             val bump = remember { Animatable(1f) }
@@ -260,7 +335,7 @@ private fun Crossword(
                         lerp(if (hinted) p.strong else p.hairline, p.accent, fillAmount),
                         topLeft = Offset(stroke / 2, stroke / 2),
                         size = Size((this.size.width - stroke).coerceAtLeast(0f), (this.size.height - stroke).coerceAtLeast(0f)),
-                        cornerRadius = radius, style = Stroke(stroke, pathEffect = if (hinted) dash() else null),
+                        cornerRadius = radius, style = Stroke(stroke, pathEffect = if (hinted) dash(density) else null),
                     )
                 }
                 Label(if (shown) letter else "", side.value.times(.5f).toInt().coerceAtLeast(1),
@@ -271,6 +346,7 @@ private fun Crossword(
                             scaleX = size * bump.value
                             scaleY = size * bump.value
                             if (hinted) translationY = (size - 1f) * 15.dp.toPx()
+                            if (flight != null) alpha = fillAmount
                         })
             }
         }
@@ -289,7 +365,7 @@ internal fun rememberPalette(tier: Int): Palette {
         val hue = listOf(165, 250, 315, 45)[tier] * Math.PI / 180
         fun color(l: Float, c: Float) = Color(l, c * cos(hue).toFloat(), c * sin(hue).toFloat(),
             colorSpace = ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
-        if (dark) Palette(color(.17f, .009f), color(.215f, .011f), color(.33f, .013f), color(.94f, .006f),
+        if (dark) Palette(color(.17f, .009f), color(.215f, .011f), color(.51f, .013f), color(.94f, .006f),
             color(.68f, .01f), color(.8f, .065f), color(.76f, .075f), color(.2f, .02f))
         else Palette(color(.985f, .004f), color(.955f, .007f), color(.86f, .01f), color(.24f, .014f),
             color(.54f, .012f), color(.86f, .065f), color(.62f, .085f), color(.27f, .03f))
@@ -303,44 +379,49 @@ private val lexend = FontFamily(
 
 @Composable
 internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = Modifier,
-                   bold: Boolean = false, spaced: Boolean = false) {
-    BasicText(text, modifier, style = TextStyle(color = color, fontFamily = lexend,
-        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium, fontSize = size.sp,
-        letterSpacing = if (spaced) (size * .1f).sp else 0.sp), maxLines = 1, softWrap = false)
+                   bold: Boolean = false, spaced: Boolean = false, fixed: Boolean = false) {
+    val style = TextStyle(color = color, fontFamily = lexend,
+        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
+        fontSize = if (fixed) with(LocalDensity.current) { size.dp.toSp() } else size.sp,
+        letterSpacing = if (spaced) (size * .1f).sp else 0.sp)
+    if (fixed) BasicText(remember(text) { AnnotatedString(text) }, modifier, style, maxLines = 1, softWrap = false)
+    else BasicText(text, modifier, style, maxLines = 1, softWrap = false)
 }
 
 @Composable
 internal fun Control(
-    name: String, p: Palette, modifier: Modifier, onClick: (() -> Unit)? = null,
+    name: String, p: Palette, modifier: Modifier, onClick: () -> Unit,
 ) {
     Box(modifier.background(if (name == "Shuffle") p.bg else p.surface, CircleShape)
-        .then(if (onClick == null) Modifier else Modifier.testTag(name.lowercase())
-            .clickable(role = Role.Button, onClick = onClick))
+        .testTag(name.lowercase()).clickable(role = Role.Button, onClick = onClick)
         .semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(26.dp)) {
+        Spacer(Modifier.size(26.dp).drawWithCache {
             val u = size.width / 26f
             val stroke = Stroke(2.1f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            when (name) {
-                "Hint" -> {
-                    drawRoundRect(p.ink, Offset(5*u, 5*u), Size(16*u, 16*u), CornerRadius(4.5f*u),
-                        style = Stroke(stroke.width, pathEffect = dash()))
-                    drawCircle(p.ink, 2.4f*u)
-                }
-                "Shuffle" -> drawPath(Path().apply {
-                    moveTo(2*u, 7*u); lineTo(7*u, 7*u); cubicTo(12*u, 7*u, 14*u, 19*u, 19*u, 19*u); lineTo(24*u, 19*u)
-                    moveTo(20*u, 15*u); lineTo(24*u, 19*u); lineTo(20*u, 23*u)
-                    moveTo(2*u, 19*u); lineTo(7*u, 19*u); quadraticTo(10*u, 19*u, 12*u, 16*u)
-                    moveTo(14*u, 10*u); quadraticTo(16*u, 7*u, 19*u, 7*u); lineTo(24*u, 7*u)
-                    moveTo(20*u, 3*u); lineTo(24*u, 7*u); lineTo(20*u, 11*u)
-                }, p.ink, style = stroke)
-                else -> {
-                    drawCircle(p.ink, 8.5f*u, style = stroke)
-                    drawLine(p.ink, Offset(9*u, 13*u), Offset(17*u, 13*u), stroke.width, StrokeCap.Round)
-                    drawLine(p.ink, Offset(13*u, 9*u), Offset(13*u, 17*u), stroke.width, StrokeCap.Round)
+            val outline = Stroke(stroke.width, pathEffect = dash(density))
+            val shuffle = if (name == "Shuffle") Path().apply {
+                moveTo(2*u, 7*u); lineTo(7*u, 7*u); cubicTo(12*u, 7*u, 14*u, 19*u, 19*u, 19*u); lineTo(24*u, 19*u)
+                moveTo(20*u, 15*u); lineTo(24*u, 19*u); lineTo(20*u, 23*u)
+                moveTo(2*u, 19*u); lineTo(7*u, 19*u); quadraticTo(10*u, 19*u, 12*u, 16*u)
+                moveTo(14*u, 10*u); quadraticTo(16*u, 7*u, 19*u, 7*u); lineTo(24*u, 7*u)
+                moveTo(20*u, 3*u); lineTo(24*u, 7*u); lineTo(20*u, 11*u)
+            } else null
+            onDrawBehind {
+                when (name) {
+                    "Hint" -> {
+                        drawRoundRect(p.ink, Offset(5*u, 5*u), Size(16*u, 16*u), CornerRadius(4.5f*u), style = outline)
+                        drawCircle(p.ink, 2.4f*u)
+                    }
+                    "Shuffle" -> drawPath(shuffle!!, p.ink, style = stroke)
+                    else -> {
+                        drawCircle(p.ink, 8.5f*u, style = stroke)
+                        drawLine(p.ink, Offset(9*u, 13*u), Offset(17*u, 13*u), stroke.width, StrokeCap.Round)
+                        drawLine(p.ink, Offset(13*u, 9*u), Offset(13*u, 17*u), stroke.width, StrokeCap.Round)
+                    }
                 }
             }
-        }
+        })
     }
 }
 
-private fun DrawScope.dash() = PathEffect.dashPathEffect(floatArrayOf(3.2.dp.toPx(), 2.6.dp.toPx()))
+private fun dash(density: Float) = PathEffect.dashPathEffect(floatArrayOf(3.2f * density, 2.6f * density))

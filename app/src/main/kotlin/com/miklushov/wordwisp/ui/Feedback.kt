@@ -57,62 +57,59 @@ internal fun rememberFeedback(): (Beat, Int) -> Unit {
 }
 
 private class ClickPlayer {
-    private var bank = emptyMap<Beat, List<ShortArray>>()
-    private var voices = emptyList<AudioTrack>()
-    private var voice = 0
-    private var closed = false
+    private var bank = emptyMap<Beat, List<AudioTrack?>>()
+    @Volatile private var closed = false
 
     fun prepare() {
-        val clips = Beat.entries.associateWith { beat ->
-            List(if (beat == Beat.Select || beat == Beat.Back) 8 else 1) { index -> synthesize(beat, index) }
-        }
-        val tracks = List(4) {
-            runCatching {
-                AudioTrack.Builder()
-                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .setBufferSizeInBytes(FRAMES * 2)
-                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                    .build()
-            }.getOrNull()
-        }.filterNotNull()
-        synchronized(this) {
-            if (closed) tracks.forEach(AudioTrack::release)
-            else {
-                voices = tracks
-                bank = clips
+        val tracks = Beat.entries.associateWith { beat ->
+            List(if (beat == Beat.Select || beat == Beat.Back) 8 else 1) { index ->
+                if (closed) null else loadClip(synthesize(beat, index))
             }
+        }
+        synchronized(this) {
+            if (closed) tracks.values.flatten().forEach { it?.release() } else bank = tracks
         }
     }
 
     @Synchronized
     fun play(beat: Beat, index: Int) {
         val clips = bank[beat] ?: return
-        if (voices.isEmpty()) return
-        val track = voices[voice++ % voices.size]
-        val pcm = clips[index.coerceIn(0, clips.lastIndex)]
+        val track = clips[index.coerceIn(0, clips.lastIndex)] ?: return
         runCatching {
-            if (track.state == AudioTrack.STATE_INITIALIZED) track.stop()
-            if (track.write(pcm, 0, pcm.size) == pcm.size) {
-                track.reloadStaticData()
-                track.play()
-            }
+            track.stop()
+            track.reloadStaticData()
+            track.play()
         }
     }
 
     @Synchronized
     fun close() {
         closed = true
-        voices.forEach(AudioTrack::release)
-        voices = emptyList()
+        bank.values.flatten().forEach { it?.release() }
+        bank = emptyMap()
     }
+}
+
+private fun loadClip(pcm: ShortArray): AudioTrack? {
+    val track = runCatching {
+        AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(pcm.size * 2)
+            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            .build()
+    }.getOrNull() ?: return null
+    if (runCatching { track.write(pcm, 0, pcm.size) }.getOrDefault(0) == pcm.size) return track
+    track.release()
+    return null
 }
 
 private fun synthesize(beat: Beat, index: Int): ShortArray {
     val mix = DoubleArray(FRAMES)
+    var end = 0
     fun click(f0: Double, gain: Double = .30, decay: Double = .05, snap: Double = .05,
               delay: Double = 0.0, snapFreq: Double = 1900.0) {
         val start = (delay * RATE).toInt()
@@ -127,7 +124,9 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
         var y1 = 0.0
         var y2 = 0.0
         var phase = 0.0
-        repeat(((decay + .02) * RATE).toInt()) { i ->
+        val count = ((decay + .02) * RATE).toInt()
+        end = maxOf(end, start + count)
+        repeat(count) { i ->
             val t = i.toDouble() / RATE
             val envelope = when {
                 t < .0015 -> gain * t / .0015
@@ -146,7 +145,9 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
     }
     fun tail(f: Double, duration: Double, gain: Double, delay: Double) {
         val start = (delay * RATE).toInt()
-        repeat((duration * RATE).toInt()) { i ->
+        val count = (duration * RATE).toInt()
+        end = maxOf(end, start + count)
+        repeat(count) { i ->
             val t = i.toDouble() / RATE
             val envelope = if (t < .006) gain * t / .006 else gain * (.0001 / gain).pow(t / duration)
             mix[start + i] += sin(2 * PI * f * t) * envelope
@@ -184,7 +185,7 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
     var x2 = 0.0
     var y1 = 0.0
     var y2 = 0.0
-    return ShortArray(FRAMES) { i ->
+    return ShortArray(minOf(FRAMES, end + RATE / 100)) { i ->
         val x = mix[i]
         val y = b * (x + 2 * x1 + x2) + c * y1 - d * y2
         x2 = x1
