@@ -17,16 +17,15 @@ The adapted answer list, bonus lexicon and combined derived data are [CC BY-SA 4
 
 ## Build and policy
 
-Download the dictionary, reader and LDNOOBW links into `data/opencorpora.whl`, `data/dawg.whl` and `data/ldnoobw-ru`. Run these commands from the repository root on Linux with Python 3.10 or newer.
+Run these commands from the repository root with Python 3.10 or newer.
 
 ```sh
-python3 -B design/russian/ngrams.py 0
-python3 -B design/russian/ngrams.py 1
-python3 -B design/russian/build.py
-python3 -B design/russian/measure.py
+python3 -B design/russian/fetch.py
+sh ./gradlew :tools:run
 ```
 
-The first two Python commands stream directly from Google Books, retaining only compressed surface counts. The build writes `data/surface-counts.tsv.gz` as a smaller cache of dictionary-matched counts. With that cache present, remove the two shard aggregates to reclaim disk space. To rebuild with an expanded dictionary or changed rejection policy, stream both shards again. Data files and benchmark caches are ignored by Git.
+The fetch validates the small source files and, if the validated cache is
+missing, streams the two pinned Google Books shards. The build writes `data/surface-counts.tsv.gz` as a smaller cache of dictionary-matched counts. With that cache present, remove the two shard aggregates to reclaim disk space. To rebuild with an expanded dictionary or changed rejection policy, stream both shards again. Data files and benchmark caches are ignored by Git.
 
 - Normalize case and fold Ё to Е, before lookup and deduplication. Single-word Cyrillic spellings are the lexicon unit. Proper-name, abbreviation, typo and distortion analyses are excluded. A spelling with an independent common-word analysis stays eligible.
 - A ranked grid candidate has an OpenCorpora nominative singular noun lemma. Archaic, literary, colloquial, slang and plural-only readings remain bonus material. The tier's rank cap sets the commonness cutoff. Ranked nouns beyond the tier cap and otherwise valid inflections can count as bonuses.
@@ -34,11 +33,25 @@ The first two Python commands stream directly from Google Books, retaining only 
 - Sum untagged Google Books match counts for 1950–2019 inclusive. Untagged rows include multiple parts of speech, so split ambiguous spellings equally among their distinct (folded lemma, POS) analyses, in integer millionths. Rank all attested lemma/POS pairs together by total, then by spelling and POS. Grid nouns use their noun rank. Other forms use the best available lemma rank. Corpus ranks reflect book language and ambiguous words can inherit some frequency from unrelated senses or names.
 - `data/answers.tsv` is lemma and rank. `data/bonus.tsv` is form, rank and listed/hidden flag, including answer forms when they are outside a particular grid. Rank zero denotes unattested lemmas. `data/lexicon.tsv` projects lengths 3–8 into the prototype format with a zero SCOWL column. `stats.json` records noncumulative answer-length bands, letter counts, vowel share for ranks ≤20k, and distinct candidate multisets by length before tier-specific caps.
 
-## Measurement
+## Game assets
+
+The Python and Kotlin ports use the tier table below, v5 effort ordering,
+full obvious-word coverage for onboarding, and Daily wheels spaced by at
+least 60 days across tiers. The Russian effort estimate follows the
+noun-first rule. Rebuild the golden fixtures with
+`python3 -I -B design/russian/proto/certify.py` and then
+`python3 -I -B design/russian/proto/golden.py`.
+
+The three files under `app/src/main/assets/ru/` carry the noun table,
+certificates, and 3,650 self-contained Dailies. The lexicon also carries
+the sorted 3–8-letter bonus forms, front-coded in blocks of 32 with a
+restart offset per block and a hidden/listed bit per word.
+
+## Historical measurement
 
 The copy of `design/generator/final-proto/` is pinned to `f04634d72754457282d69e8ef89bb9a33912bccf`. The Russian copy changes the lexicon path, wheel table and R1 coverage, and applies the owner's optional-loop decision from FINAL §19. No change to the placement rules, other layout gates or operation budgets. The benchmark certifies one full-word root per letter multiset. Ъ is excluded from wheels, with at most one each of Ь, Ы and Й, as in R9. The benchmark feeds an injective ASCII encoding of each board to the original layout oracle. It checks R1 coverage on all levels and performs the pinned bonus full scan on the first 50 delivered levels per tier.
 
-R1 uses the English cutoffs in the Russian cross-POS rank universe, ≤5k for lengths 3–4 and ≤12k for 5+. All eligible obvious 5+ answers and at least two thirds of all eligible obvious answers must be placed. P@n, b50 and miss5k use the PROPOSAL model with all listed forms. E skips auto-found words and scores the rank depth of the rarest required word at each chosen length. The diagnostic surface-frequency order uses the same grids, word sets and formulas with directly observed form counts. The benchmark orders certified roots by lemma-order probe E and uses the copied generator's Endless fallback. The copy's English standalone utilities and golden fixtures remain historical artifacts. Use `measure.py` for Russian.
+R1 uses the English cutoffs in the Russian cross-POS rank universe, ≤5k for lengths 3–4 and ≤12k for 5+. All eligible obvious 5+ answers and at least two thirds of all eligible obvious answers must be placed. P@n, b50 and miss5k use the PROPOSAL model with all listed forms. E skips auto-found words and scores the rank depth of the rarest required word at each chosen length. The diagnostic surface-frequency order uses the same grids, word sets and formulas with directly observed form counts. The benchmark orders certified roots by lemma-order probe E and uses the copied generator's Endless fallback. These measurements predate the v5 port and its Russian golden fixtures.
 
 ## Dictionary results
 

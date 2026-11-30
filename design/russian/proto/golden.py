@@ -32,21 +32,24 @@ def vectors():
              for n, salt in ((1, 0), (7, 3), (241, 12345), (1844, gen.mix(4, 0)))]
     return dict(rng=rng, mix=mixes, perm_index=perms, log_th=gen.LOG_TH,
                 log_rank={str(r): gen.log_rank(r) for r in (0, 1, 2, 9, 10, 11, 99, 100, 101, 999, 1000, 12000, 40000, 80775)},
-                sub_keys={w: gen.sub_keys(w, 3) for w in ("tea", "letter", "abcdefgh")},
+                sub_keys={w: gen.sub_keys(w, 3) for w in ("кот", "буква", "абвгдежз")},
                 crc8=[dict(value=v, nbits=n, crc=custom.crc8(v, n)) for v, n in ((0, 8), (1, 8), (0xABCDEF, 24), ((1 << 70) - 3, 71))])
 
 
 def lexicon(lex):
-    rows = [ln.rstrip("\n").split("\t") for ln in open(gen.LEX_PATH)]
+    rows = [ln.rstrip("\n").split("\t") for ln in open(gen.LEX_PATH, encoding="utf-8") if "\tA" in ln]
+    grown = bloom.grow_keys(lex)
     flags = {}
     for r in rows:
+        if gen.key(r[0]) in grown.get(len(r[0]), {}):
+            r[4] += "G"
         flags[r[4]] = flags.get(r[4], 0) + 1
     ans = sorted(f"{r[0]}\t{r[3]}\t{r[1]}\t{r[4]}" for r in rows if "A" in r[4])
     return dict(words=len(rows), flag_combinations=flags,
                 answers=len(ans), answers_sha256=hashlib.sha256("\n".join(ans).encode()).hexdigest(),
                 answers_sha256_input="sorted lines word TAB rank TAB scowl TAB flags, joined by LF, no final LF",
                 lexicon_tsv_sha256=hashlib.sha256(open(gen.LEX_PATH, "rb").read()).hexdigest(),
-                growable_keys_by_length={str(k): sum(1 for x in lex.grow if len(x) == k) for k in range(4, 9)},
+                growable_keys_by_length={str(k): len(grown[k]) for k in range(4, 9)},
                 log_th=gen.LOG_TH)
 
 
@@ -59,13 +62,8 @@ def level(a):
     tier, i = a
     lv = gen.endless(LEX, tier, i, gen.viable(tier))
     words = [list(w) for w in lv["words"]]
-    cnt = {}
-    for w in lv["words"]:
-        for p in gen.word_cells(*w):
-            cnt[p] = cnt.get(p, 0) + 1
-    auto = [k for k, w in enumerate(lv["words"]) if all(cnt[p] == 2 for p in gen.word_cells(*w))]
     return dict(tier=tier, index=i, seed=lv["seed"], wheel=lv["wheel"], root=lv["root"], words=words,
-                reveal=[list(p) for p in lv["reveal"]], autoFound=auto, difficulty=lv["difficulty"],
+                reveal=[list(p) for p in lv["reveal"]], autoFound=lv["autoFound"], difficulty=lv["difficulty"],
                 step=lv["step"], ops=lv["ops"], grid=lv["grid"], metrics=lv["metrics"], score=lv["score"])
 
 

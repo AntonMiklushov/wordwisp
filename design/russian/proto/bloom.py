@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bloom: growing wheel on a fixed-orientation open grid. Reuses gen.check/put.
 usage: python3 -I bloom.py RUNS STAGES"""
-import hashlib, json, os, sys, time
+import hashlib, json, os, re, sys, time
 from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen
@@ -31,7 +31,7 @@ def growable(lex, swaps=SWAP_MIN):
     for key_, ws in lex.by_key.items():
         if 4 <= len(key_) <= 8 and any(ok(lex, w, len(key_)) for w in ws):
             keys[len(key_)][key_] = 1
-    abc = "abcdefghijklmnopqrstuvwxyz"
+    abc = gen.ALPHABET
 
     def nb(k, pool, swap):
         out = {}
@@ -58,7 +58,7 @@ def next_wheels(G, wheel, tabu, mode):
     """Candidate keys, sorted, each with its must-use letter (the multiset
     difference new - old): grow = old + 1 letter; bridge = old - 1 + 2 (still
     one longer); swap = old - 1 + 1. Tabu is ignored if it empties the list."""
-    abc = "abcdefghijklmnopqrstuvwxyz"
+    abc = gen.ALPHABET
     k = len(wheel)
     out = {}
     drops = [wheel] if mode == "grow" else [wheel[:i] + wheel[i + 1:] for i in range(k)]
@@ -73,7 +73,7 @@ def next_wheels(G, wheel, tabu, mode):
     return [kv for kv in items if kv[0] not in tabu] or items
 
 
-def attach(lex, st, wheel, new_ch, rng, ops, ban=()):
+def attach(lex, st, wheel, new_ch, rng, ops, ban=(), **overrides):
     """Add 1-2 words to the frozen grid with the shared search core (beam 1,
     open rules, fixed box); the first must use the new letter. Variety caps
     are the tier caps (family 2, no near-duplicates); hanging new words are
@@ -81,8 +81,9 @@ def attach(lex, st, wheel, new_ch, rng, ops, ban=()):
     placed again. On failure the grid is unchanged and [] is returned."""
     n0 = len(st.words)
     t = dict(T, rank=CAP[len(wheel)], scowl=SCOWL, scowl3=SCOWL3, min_len=3, n=(0, 99), max_words=n0 + ADD,
-             family=2, ndup=0, s3=99, beam=1, moves=1, restarts=1, budget=BUDGET, lenw=1.0, grow=GROW,
+             family=2, ndup=0, s3=99, beam=1, moves=1, restarts=1, budget=BUDGET, lenw=1.0, grow=GROW, rank_weight=0.1,
              gate=dict(loops=-99, fullx=99), ban=set(ban))
+    t.update(overrides)
     o = [0]
     best, _ = gen.search(lex, t, wheel, rng, o, start=st, must=new_ch)
     ops[0] += o[0]
@@ -149,7 +150,6 @@ def dissolve(st):
 
 def runs_ok(words):
     """Every run of 2+ letters is one of the words, at its position."""
-    import oracle
     cells = {}
     for w in words:
         for j, p in enumerate(gen.word_cells(*w)):
@@ -157,29 +157,40 @@ def runs_ok(words):
     r0, c0 = min(p[0] for p in cells), min(p[1] for p in cells)
     H, W = max(p[0] for p in cells) - r0 + 1, max(p[1] for p in cells) - c0 + 1
     g = ["".join(cells.get((r + r0, c + c0), ".") for c in range(W)) for r in range(H)]
-    return sorted(oracle.runs(g)) == sorted((w, r - r0, c - c0, d) for w, r, c, d in words)
+    actual = [(m.group(), r, m.start(), 0) for r, row in enumerate(g) for m in re.finditer(r"[а-я]{2,}", row)]
+    for c, column in enumerate(zip(*g)):
+        actual.extend((m.group(), m.start(), c, 1) for m in re.finditer(r"[а-я]{2,}", "".join(column)))
+    return sorted(actual) == sorted((w, r - r0, c - c0, d) for w, r, c, d in words)
 
 
 def start(lex, G, rng, ops, used=()):
     """Stage 1 (and a reset): a common 4-letter root plus 1-2 words, no word
     hanging, no word already used in this run."""
-    starts = sorted(k for k in G[4] if any(lex.rank[w] <= 2000 and w not in used for w in lex.by_key[k]))
-    for _ in range(64):
-        key0 = starts[rng.below(len(starts))]
-        root = min((w for w in lex.by_key[key0] if lex.rank[w] <= 2000 and w not in used), key=lambda w: lex.rank[w])
-        st = gen.new_state(root)
-        added = attach(lex, st, key0, root[0], rng, ops, used)
-        if added:
-            return key0, st, [root] + added
-    raise RuntimeError("no start")      # never reached in measurements
+    available = [(key, sorted((w for w in lex.by_key[key] if lex.rank[w] <= CAP[4] and w not in used),
+                              key=lex.rank.get)) for key in sorted(G[4])]
+    starts = [(key, ws[0]) for key, ws in available if ws and lex.rank[ws[0]] <= 2000]
+    if starts:
+        for _ in range(64):
+            key, root = starts[rng.below(len(starts))]
+            st = gen.new_state(root)
+            added = attach(lex, st, key, root[0], rng, ops, used)
+            if added:
+                return key, st, [root] + added
+    for key, ws in available:
+        for root in ws:
+            st = gen.new_state(root)
+            added = attach(lex, st, key, None, rng, ops, used, n=(2, 99), beam=48 * 16,
+                           moves=2**31 - 1, budget=2**31 - 1)
+            if added:
+                return key, st, [root] + added
+    return None
 
 
 def grow_keys(lex):
-    """Runtime view of the build's growable keys (lexicon flag G)."""
-    G = {k: {} for k in range(4, 9)}
-    for k in lex.grow:
-        G[len(k)][k] = 1
-    return G
+    """Build flags from the same noun-key graph as the tools."""
+    if not hasattr(lex, "grow_keys_cache"):
+        lex.grow_keys_cache = growable(lex)
+    return lex.grow_keys_cache
 
 
 def first_stage(lex, G, seed):
@@ -231,7 +242,11 @@ def next_stage(lex, G, seed, prev):
         if res:
             break
     if res is None:                       # terminal never-fail resort: fresh small board (FINAL §8.2 for the rate)
-        wheel, st, added = start(lex, G, rng, ops, ban)
+        fresh = start(lex, G, rng, ops, ban)
+        if fresh is None:
+            used = []
+            fresh = start(lex, G, rng, ops)
+        wheel, st, added = fresh
         res = ("reset", wheel, st, added, [w[0] for w in words])
     kind, wheel, st, added, dissolved = res
     return dict(stage=s, kind=kind, wheel=wheel, added=added, dissolved=dissolved, ops=ops[0], tried=tried,

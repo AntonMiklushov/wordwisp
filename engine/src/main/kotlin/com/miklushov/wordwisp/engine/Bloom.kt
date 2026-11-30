@@ -5,8 +5,6 @@ import com.miklushov.wordwisp.engine.BloomKind.*
 private const val TABU = 6
 private const val NEXT_MAX = 30
 private val ranks = intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
-private val alphabet = 'a'..'z'
-private val pairs = alphabet.flatMap { a -> (a..'z').map { b -> "$a$b" } }
 private val growthChain = listOf(GROW to GROW, BRIDGE to BRIDGE, SWAP to SWAP,
     DISSOLVE to GROW, DISSOLVE to BRIDGE, DISSOLVE to SWAP)
 private val swapChain = listOf(SWAP8 to SWAP)
@@ -22,6 +20,8 @@ private val bloomRules = Rules(
 private const val START_MOVES = 48 * 16
 
 internal class Bloom(private val lex: Lexicon) {
+    private val alphabet = lex.alphabet.letters
+    private val pairs = alphabet.flatMap { a -> (a..alphabet.last).map { b -> "$a$b" } }
     private val growable = lex.byKey.filterValues { ids -> ids.any { lex.has(it, GROWABLE) } }.keys
     private val startKeys = growable.filter { it.length == 4 }.sorted()
 

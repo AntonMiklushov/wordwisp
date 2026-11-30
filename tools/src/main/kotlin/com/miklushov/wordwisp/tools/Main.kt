@@ -19,11 +19,17 @@ fun main(args: Array<String>) {
     val project = generateSequence(File(".").canonicalFile) { it.parentFile }
         .first { it.resolve("tools/data").isDirectory }
     val assets = project.resolve("app/src/main/assets")
+    val rows = buildWords(project.resolve("tools/data"), project.resolve("tools/build/generator"))
+    val russian = buildRussianLexicon(project.resolve("design/russian/data"))
+    buildAssets(assets, AssetBuilder.lexicon(rows), regenerate)
+    buildAssets(assets.resolve("ru"), russian, regenerate, russian = true)
+}
+
+private fun buildAssets(assets: File, lexicon: ByteArray, regenerate: Boolean, russian: Boolean = false) {
     val archive = assets.resolve("dailies.bin")
     val existing = archive.takeIf { !regenerate && it.exists() }?.readBytes()
-    val dailies = DailyAssetBuilder(existing)
-    val rows = buildWords(project.resolve("tools/data"), project.resolve("tools/build/generator"))
-    val lexicon = AssetBuilder.lexicon(rows)
+    val dailies = DailyAssetBuilder(existing, russian)
+    println(if (russian) "Russian generator" else "English generator")
     val builder = AssetBuilder(lexicon)
     val jobs = Executors.newFixedThreadPool(minOf(8, Runtime.getRuntime().availableProcessors()))
     try {
@@ -40,7 +46,6 @@ fun main(args: Array<String>) {
             println("$tier: ${roots.size}/${candidates.size} roots certified")
             roots
         }
-        val words = rows.associateBy { it.word }
         val previous = if (dailies.count < DAYS) dailies.wheels() else emptyList()
         val days = if (dailies.count >= DAYS) emptyList() else {
             val schedule = builder.dailySchedule(certified, previous, DAYS)
@@ -54,7 +59,7 @@ fun main(args: Array<String>) {
         for ((day, wheel) in previous.withIndex()) last[letterKey(wheel)] = day
         for ((index, level) in days.withIndex()) {
             val day = dailies.count + index
-            verifyDaily(day, level, words)
+            verifyDaily(day, level, builder)
             val seen = last.put(letterKey(level.wheel), day)
             check(seen == null || day - seen >= 60) { "Daily $day repeats wheel from day $seen" }
         }

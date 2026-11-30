@@ -6,6 +6,26 @@ Wordwisp is free software under the GNU General Public License, version 3
 warranties of merchantability or fitness for a particular purpose.
 See https://www.gnu.org/licenses/gpl-3.0.html for the licence.
 
+Russian word data
+
+OpenCorpora dictionary, revision 417127, © OpenCorpora contributors.
+https://opencorpora.org/
+CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/).
+Compiled mirror pymorphy2-dicts-ru 2.4.417127.4579844.
+
+Google Books Russian 1-grams (20200217), © Google Inc.
+https://storage.googleapis.com/books/ngrams/books/20200217/rus/rus-1-ngrams_exports.html
+CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+
+LDNOOBW Russian filter, © LDNOOBW list contributors.
+https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/blob/9a0c3d25120275e97e6974a8abb86caf3fb5fbd1/ru
+CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+
+Wordwisp folds Ё into Е, selects and ranks noun lemmas, and filters and
+encodes eligible forms from these sources. The adapted Russian word data
+and derived Russian puzzle assets are distributed under CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/).
+
 SCOWL 2020.12.07
 https://sourceforge.net/projects/wordlist/files/SCOWL/2020.12.07/
 

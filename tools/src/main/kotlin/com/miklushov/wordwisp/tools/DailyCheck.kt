@@ -1,6 +1,6 @@
 package com.miklushov.wordwisp.tools
 
-import com.miklushov.wordwisp.engine.AssetBuilder.Row
+import com.miklushov.wordwisp.engine.AssetBuilder
 import com.miklushov.wordwisp.engine.Cell
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
@@ -10,16 +10,16 @@ private val directions = listOf(Cell(0, 1), Cell(1, 0))
 private operator fun Cell.plus(other: Cell) = Cell(r + other.r, c + other.c)
 private operator fun Cell.minus(other: Cell) = Cell(r - other.r, c - other.c)
 
-private data class Caps(val effective: IntRange, val rank: Int, val root: Int, val full: Int, val short: Int, val reveal: Int)
+private data class Caps(val effective: IntRange, val full: Int, val short: Int, val reveal: Int)
 
 private val caps = listOf(
-    Caps(4..7, 12_000, 12_000, 0, 4, 15),
-    Caps(6..9, 15_000, 8_000, 0, 3, 5),
-    Caps(8..11, 25_000, 12_000, 2, 3, 0),
-    Caps(10..14, 40_000, 20_000, 3, 0, 0),
+    Caps(4..7, 0, 4, 15),
+    Caps(6..9, 0, 3, 5),
+    Caps(8..11, 2, 3, 0),
+    Caps(10..14, 3, 0, 0),
 )
 
-internal fun verifyDaily(day: Int, level: Level, lexicon: Map<String, Row>) {
+internal fun verifyDaily(day: Int, level: Level, builder: AssetBuilder) {
     fun verify(ok: Boolean, rule: String) = check(ok) { "Daily $day violates $rule" }
     val cap = caps[level.tier.ordinal]
     val dense = level.tier >= Tier.HARD
@@ -31,10 +31,7 @@ internal fun verifyDaily(day: Int, level: Level, lexicon: Map<String, Row>) {
     verify(words.first().word == level.root && letterKey(level.wheel) == letterKey(level.root), "root letters")
     verify(words.distinctBy { it.word }.size == words.size, "distinct words")
     for (word in words) {
-        val row = lexicon.getValue(word.word)
-        val rank = if (word.word == level.root) cap.root else cap.rank
-        verify(row.flags and 1 != 0 && row.rank in 1..rank && row.scowl <= if (dense && word.word.length > 3) 50 else 35,
-            "answer policy")
+        verify(builder.allows(level.tier, word.word, word.word == level.root), "answer policy")
         verify(word.word.all { ch -> word.word.count { it == ch } <= level.wheel.count { it == ch } }, "spellability")
         val cells = word.cells()
         for ((i, p) in cells.withIndex()) {

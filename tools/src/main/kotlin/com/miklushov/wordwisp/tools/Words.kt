@@ -112,9 +112,7 @@ internal fun buildWords(data: File, audit: File): List<Row> {
     }
     audit.resolve("build_report.txt").writeText(report)
     print(report.lineSequence().take(3).joinToString("\n", postfix = "\n"))
-    return rows.map { row ->
-        if (row.flags and ANSWER != 0 && letterKey(row.word) in grow) row.copy(flags = row.flags or GROWABLE) else row
-    }
+    return markGrowable(rows, grow)
 }
 
 private fun filterBases(data: File, vocabulary: Set<String>): MutableMap<String, Filter> {
@@ -144,7 +142,12 @@ private fun filterBases(data: File, vocabulary: Set<String>): MutableMap<String,
 
 internal fun letterKey(word: String): String = word.toCharArray().apply { sort() }.concatToString()
 
-private fun growable(rows: List<Row>): Set<String> {
+internal fun markGrowable(rows: List<Row>, grow: Set<String>): List<Row> =
+    rows.map { row ->
+        if (row.flags and ANSWER != 0 && letterKey(row.word) in grow) row.copy(flags = row.flags or GROWABLE) else row
+    }
+
+internal fun growable(rows: List<Row>, alphabet: CharRange = 'a'..'z'): Set<String> {
     val caps = intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
     val keys = Array(9) { HashSet<String>() }
     for ((word, rank, _, flags) in rows) {
@@ -157,7 +160,7 @@ private fun growable(rows: List<Row>): Set<String> {
             val neighbors = HashSet<String>()
             for (i in key.indices) {
                 val base = key.removeRange(i, i + 1)
-                for (letter in 'a'..'z') {
+                for (letter in alphabet) {
                     val neighbor = letterKey(base + letter)
                     if (neighbor != key && neighbor in current) neighbors.add(neighbor)
                 }
@@ -168,7 +171,7 @@ private fun growable(rows: List<Row>): Set<String> {
     }
     val grown = swaps.toMutableSet()
     for (length in 7 downTo 4) grown += keys[length].filter { key ->
-        ('a'..'z').any { letterKey(key + it) in grown }
+        alphabet.any { letterKey(key + it) in grown }
     }
     return grown
 }

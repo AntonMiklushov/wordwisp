@@ -63,7 +63,7 @@ internal fun search(
         longs.indices.sumOf { i -> (0 until i).count { longs[i].duplicates[longs[it].order] } } > rules.duplicates) return null
     val pool = candidates.associateBy { it.text }
     val inflected = candidates.map { lex.inflected(it.text) }
-    val start = rebuild(frozen.mapIndexed { i, w -> Placement(words[ids.size + i], ORIGIN + w.r * STRIDE + w.c, w.dir) })
+    val start = rebuild(frozen.mapIndexed { i, w -> Placement(words[ids.size + i], ORIGIN + w.r * STRIDE + w.c, w.dir) }, lex.alphabet)
     var best: Pair<State, Metrics>? = null
     var bestScore = Double.NEGATIVE_INFINITY
     for (restart in 0 until rules.restarts) {
@@ -120,11 +120,11 @@ private fun moves(
     st: State, order: List<Preference>, rules: Rules, pool: Map<String, Candidate>, rng: Rng, ops: Ops,
     must: Char?,
 ): List<Move> {
-    val letters = Array(26) { ArrayList<Int>() }
+    val letters = Array(st.alphabet.size) { ArrayList<Int>() }
     for (i in 0 until st.size) {
         val p = st.positions[i]
         val cell = st.cells[p].toInt()
-        if (cell and CROSSED != CROSSED) letters[(cell and LETTER) - 1].add(2 * p + if (cell and 32 != 0) 1 else 0)
+        if (cell and CROSSED != CROSSED) letters[(cell and LETTER) - 1].add(2 * p + if (cell and ACROSS != 0) 1 else 0)
     }
     val moves = ArrayList<Move>()
     val tried = IntArray(2 * st.cells.size)
@@ -134,7 +134,7 @@ private fun moves(
         if ((rules.dense && n < rules.minLen) || (must != null && must !in word.text) ||
             !st.allows(word, rules) || (n == 3 && st.short >= rules.short)) continue
         ops.count++
-        for ((j, ch) in word.text.withIndex()) for (anchor in letters[ch - 'a']) {
+        for ((j, ch) in word.text.withIndex()) for (anchor in letters[st.alphabet.index(ch)]) {
             val dir = anchor and 1
             val start = anchor / 2 - j * stride(dir)
             val position = 2 * start + dir

@@ -92,7 +92,7 @@ internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int): CustomResult
     }
     val rng = Rng(mix(GEN_VERSION.toLong(), 5, ShareCode.seedBits(seed).toLong(),
         *cells.map { (16 * it.r + it.c).toLong() }.toLongArray()))
-    val hard = Tier.HARD.rules
+    val hard = lex.rules(Tier.HARD)
     fun allowed(id: Int, cap: Int = hard.rank) = lex.rank[id] in 1..cap && lex.scowl[id] <= hard.scowl
     val ascending = compareBy<RootOrder> { it.score }.thenBy { it.id }
     val roots = lex.byKey.entries.filter { (key, ids) -> key.length == wheelSize && ids.any { allowed(it, hard.rootRank) } }
@@ -118,9 +118,9 @@ internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int): CustomResult
         }
         val masks = groups.mapValues { (length, ids) ->
             Array(length) { p ->
-                Array(26) { ZERO }.apply {
+                Array(lex.alphabet.size) { ZERO }.apply {
                     for ((index, id) in ids.withIndex()) {
-                        val ch = lex.words[id][p] - 'a'
+                        val ch = lex.alphabet.index(lex.words[id][p])
                         this[ch] = this[ch].setBit(index)
                     }
                 }
@@ -146,7 +146,7 @@ internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int): CustomResult
                 val next = dom.copyOf()
                 var ok = true
                 for ((at, j, other) in neighbors[i]) if (assigned[j] == -1) {
-                    next[j] = next[j].and(masks.getValue(lens[j])[other][word[at] - 'a'])
+                    next[j] = next[j].and(masks.getValue(lens[j])[other][lex.alphabet.index(word[at])])
                     if (next[j].signum() == 0) {
                         ok = false
                         wipe[j]++

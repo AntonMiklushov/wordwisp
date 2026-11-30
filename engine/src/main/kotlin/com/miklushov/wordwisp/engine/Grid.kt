@@ -6,9 +6,10 @@ internal const val ORIGIN = 16 * STRIDE + 16
 internal fun row(p: Int) = p / STRIDE
 internal fun col(p: Int) = p % STRIDE
 internal fun stride(dir: Int) = if (dir == 0) 1 else STRIDE
-private fun bit(dir: Int) = 32 shl dir
-internal const val CROSSED = 96
-internal const val LETTER = 31
+internal const val ACROSS = 64
+private fun bit(dir: Int) = ACROSS shl dir
+internal const val CROSSED = 192
+internal const val LETTER = 63
 
 internal class Candidate(val id: Int, val text: String, val key: String, val log: Int, val order: Int, count: Int) {
     val duplicates = BooleanArray(count)
@@ -47,6 +48,7 @@ internal data class Box(val top: Int, val bottom: Int, val left: Int, val right:
 }
 
 internal class State(
+    val alphabet: Alphabet,
     val cells: ByteArray = ByteArray(STRIDE * STRIDE),
     val positions: IntArray = IntArray(80),
     val words: ArrayList<Placement> = ArrayList(),
@@ -55,7 +57,7 @@ internal class State(
     var duplicates: Int = 0,
     var short: Int = 0,
 ) {
-    fun copy() = State(cells.copyOf(), positions.copyOf(), ArrayList(words), size, box, duplicates, short)
+    fun copy() = State(alphabet, cells.copyOf(), positions.copyOf(), ArrayList(words), size, box, duplicates, short)
     fun crossed(p: Int) = cells[p].toInt() and CROSSED == CROSSED
 
     fun put(placement: Placement) {
@@ -66,7 +68,7 @@ internal class State(
         for (i in word.text.indices) {
             val p = placement.cell(i)
             if (cells[p] == 0.toByte()) positions[size++] = p
-            cells[p] = (cells[p].toInt() or (word.text[i] - 'a' + 1) or bit(dir)).toByte()
+            cells[p] = (cells[p].toInt() or (alphabet.index(word.text[i]) + 1) or bit(dir)).toByte()
         }
         box = box.include(start, word.text.length, dir)
     }
@@ -149,7 +151,7 @@ internal fun check(st: State, word: Candidate, start: Int, dir: Int, rules: Rule
         val old = cells[p].toInt()
         val letter = word.text[i]
         if (old != 0) {
-            if (old and LETTER != letter - 'a' + 1 || old and bit(dir) != 0) return null
+            if (old and LETTER != st.alphabet.index(letter) + 1 || old and bit(dir) != 0) return null
             crossings++
             continue
         }
@@ -161,7 +163,7 @@ internal fun check(st: State, word: Candidate, start: Int, dir: Int, rules: Rule
         var q = top
         while (q == p || cells[q] != 0.toByte()) {
             if (cells[q].toInt() and bit(1 - dir) != 0) return null
-            run.append(if (q == p) letter else ('a' - 1) + (cells[q].toInt() and LETTER))
+            run.append(if (q == p) letter else st.alphabet.base + ((cells[q].toInt() and LETTER) - 1))
             q += side
         }
         ops.count += run.length
@@ -192,9 +194,9 @@ internal data class Metrics(
 internal inline fun hangs(length: Int, crossed: (Int) -> Boolean): Boolean =
     (crossed(0) || crossed(length - 1)) && (0 until length).count(crossed) == 1
 
-internal fun rebuild(placements: List<Placement>): State {
+internal fun rebuild(placements: List<Placement>, alphabet: Alphabet): State {
     val first = placements.first().start
-    return State(box = Box(row(first), row(first), col(first), col(first))).apply { placements.forEach(::put) }
+    return State(alphabet, box = Box(row(first), row(first), col(first), col(first))).apply { placements.forEach(::put) }
 }
 
 internal fun stripHangs(initial: State): State {
@@ -204,6 +206,6 @@ internal fun stripHangs(initial: State): State {
             val w = state.words[i]
             hangs(w.word.text.length) { state.crossed(w.cell(it)) }
         } ?: return state
-        state = rebuild(state.words.filterIndexed { i, _ -> i != drop })
+        state = rebuild(state.words.filterIndexed { i, _ -> i != drop }, state.alphabet)
     }
 }

@@ -24,6 +24,17 @@ internal const val BONUS = 2
 internal const val HIDDEN = 4
 internal const val GROWABLE = 8
 
+internal enum class Alphabet(val letters: CharRange) {
+    ENGLISH('a'..'z'), RUSSIAN('а'..'я');
+
+    val base = letters.first
+    val size = letters.last - base + 1
+    fun index(letter: Char): Int = letter - base
+    fun normalize(word: String): String = word.lowercase().let {
+        if (this == RUSSIAN) it.replace('ё', 'е') else it
+    }
+}
+
 internal fun letterKey(word: String): String = word.toCharArray().apply { sort() }.concatToString()
 
 internal fun subKeys(letters: String, minLen: Int): List<String> {
@@ -51,6 +62,10 @@ internal fun canSpell(word: String, wheel: String): Boolean =
     word.length <= wheel.length && word.all { ch -> word.count { it == ch } <= wheel.count { it == ch } }
 
 internal class Lexicon(asset: ByteArray) {
+    val alphabet = if (asset.getOrNull(3) == 'R'.code.toByte()) Alphabet.RUSSIAN else Alphabet.ENGLISH
+    private val forms: BonusForms?
+    fun rules(tier: Tier): Rules = rulesFor(tier, alphabet)
+
     val words: Array<String>
     val rank: IntArray
     val scowl: ByteArray
@@ -61,7 +76,7 @@ internal class Lexicon(asset: ByteArray) {
     private val bonusByKey by lazy { index(BONUS) }
 
     init {
-        val input = readAsset(asset, "WWLX")
+        val input = readAsset(asset, if (alphabet == Alphabet.RUSSIAN) "WWLR" else "WWLX")
         val size = input.u24()
         require(size <= input.available() / 8)
         rank = IntArray(size)
@@ -73,8 +88,8 @@ internal class Lexicon(asset: ByteArray) {
             val prefix = input.readUnsignedByte()
             val suffix = input.readUnsignedByte()
             require(prefix <= previous.length && suffix > 0 && prefix + suffix in 3..8)
-            val word = previous.take(prefix) + input.ascii(suffix)
-            require(word > previous && word.all { it in 'a'..'z' })
+            val word = previous.take(prefix) + input.letters(suffix, alphabet)
+            require(word > previous && word.all { it in alphabet.letters })
             rank[i] = input.u24()
             logs[i] = logRank(rank[i])
             scowl[i] = input.readByte()
@@ -83,6 +98,7 @@ internal class Lexicon(asset: ByteArray) {
             previous = word
             word
         }
+        forms = if (alphabet == Alphabet.RUSSIAN) BonusForms(input) else null
         input.expectEnd()
         keys = Array(size) { if (has(it, ANSWER)) letterKey(words[it]) else "" }
         byKey = index(ANSWER)
@@ -113,7 +129,9 @@ internal class Lexicon(asset: ByteArray) {
             val length = words[id].length
             rarest[length] = maxOf(rarest[length], order(id))
         }
-        return required.count { !has(it, BONUS) } + spell(wheel, index = bonusByKey).count {
+        // Russian effort follows the noun-first rule taught to players.
+        val listed = if (forms == null) bonusByKey else byKey
+        return required.count { !has(it, BONUS) } + spell(wheel, index = listed).count {
             it !in automatic && order(it) <= rarest[words[it].length]
         }
     }
@@ -128,13 +146,14 @@ internal class Lexicon(asset: ByteArray) {
     }
 
     fun classify(words: List<Placed>, wheel: String, traced: String, found: Set<String>): Trace {
-        val word = traced.lowercase()
+        val word = alphabet.normalize(traced)
         if (!canSpell(word, wheel)) return Trace.None
         val grid = words.indexOfFirst { it.word == word }
         if (grid >= 0) return Trace.Grid(grid)
+        if (word in found) return Trace.Found
+        forms?.let { return it.classify(word) }
         val id = id(word)
         return when {
-            word in found -> Trace.Found
             has(id, BONUS) -> Trace.Bonus
             has(id, HIDDEN) -> Trace.Hidden
             else -> Trace.None

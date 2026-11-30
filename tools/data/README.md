@@ -46,3 +46,15 @@ for the project’s manual archaic review.
 | `scowl/english-words.55` | `be646fbdc9c4b4fef5b23e9c5678f7479534c428a7581745178642dfd9c744d6` |
 | `scowl/english-words.60` | `8922ac79ea926ae876d68f178fcb1107bbdf1b90996086f63ffc3e97da55427f` |
 | `scowl/english-words.70` | `283f54865410e896bdab53bdaf04fa4e1a3a189dc6961a4033714944ee67cb6a` |
+
+## Russian inputs
+
+The Russian sources are prepared into the ignored `design/russian/data/`
+directory. The [source table](../../design/russian/README.md#sources-and-licence)
+lists the original URLs, pinned versions, SHA-256 hashes and licences.
+
+Run `python3 -B design/russian/fetch.py` once, then `sh ./gradlew :tools:run`.
+The fetch streams the two pinned Google Books shards if the validated
+surface-count cache is unavailable. The tools use the local 3–8-letter
+projection and build `app/src/main/assets/ru/` offline. Both Daily archives
+are append-only by default.

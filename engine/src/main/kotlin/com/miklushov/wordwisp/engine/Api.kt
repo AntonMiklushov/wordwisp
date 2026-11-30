@@ -53,7 +53,7 @@ data class BloomStage(
 class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     private val lex = Lexicon(lexicon)
     private val roots = readCertified(certified, lex)
-    private val calendar = DailyArchive(dailies)
+    private val calendar = DailyArchive(dailies, lex.alphabet)
     private val bloom by lazy { Bloom(lex) }
 
     fun endless(tier: Tier, index: Int): Level = generate(lex, tier, roots[tier.ordinal], index)
@@ -66,7 +66,10 @@ class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     fun classify(level: Level, traced: String, found: Set<String>): Trace = lex.classify(level.words, level.wheel, traced, found)
     internal fun classify(stage: BloomStage, traced: String, found: Set<String>): Trace =
         lex.classify(stage.words, stage.wheel, traced, found)
-    fun wordRank(word: String): Int = lex.rank.getOrElse(lex.id(word)) { 0 }
+    internal fun normalize(word: String): String = lex.alphabet.normalize(word)
+    fun wordRank(word: String): Int = lex.rank.getOrElse(
+        lex.id(if (lex.alphabet == Alphabet.RUSSIAN) normalize(word) else word),
+    ) { 0 }
     fun shapeErrors(shape: Set<Cell>): List<ShapeError> = findShapeErrors(shape)
     fun custom(shape: Set<Cell>, seed: Int): CustomResult = customFill(lex, shape, seed)
     fun bloomStart(seed: Long): BloomStage = bloom.start(seed)

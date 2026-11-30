@@ -34,13 +34,26 @@ private val tiers = listOf(
     Rules(7..8, 10..14, 40_000, 20_000, 0, 0, 0, 600_000, dense = true, width = 10, height = 8, minLen = 4, full = 3),
 )
 
+private val russianTiers = listOf(
+    tiers[0].copy(wheel = 5..6),
+    tiers[1].copy(rank = 20_000, rootRank = 18_000),
+    tiers[2].copy(wheel = 7..8, rootRank = 18_000),
+    tiers[3].copy(wheel = 8..8, rootRank = 40_000),
+)
+
+internal fun rulesFor(tier: Tier, alphabet: Alphabet): Rules =
+    if (alphabet == Alphabet.RUSSIAN) russianTiers[tier.ordinal] else tier.rules
+
+private fun wheelOk(word: String, alphabet: Alphabet): Boolean =
+    alphabet != Alphabet.RUSSIAN || ('ъ' !in word && "ьый".all { ch -> word.count { it == ch } <= 1 })
+
 internal fun roots(lex: Lexicon, tier: Tier): List<Int> {
-    val t = tier.rules
+    val t = lex.rules(tier)
     val seen = HashSet<String>()
     return lex.words.indices.filter { id ->
         val word = lex.words[id]
         val key = lex.keys[id]
-        lex.has(id, ANSWER) && word.length in t.wheel && t.allows(lex, id, t.rootRank) && key !in seen &&
+        lex.has(id, ANSWER) && word.length in t.wheel && t.allows(lex, id, t.rootRank) && wheelOk(word, lex.alphabet) && key !in seen &&
             lex.spell(word, t.minLen).filter { t.allows(lex, it) }.distinctBy { lex.keys[it] }.size >= t.effective.first &&
             seen.add(key)
     }
@@ -54,7 +67,7 @@ private fun levelRng(tier: Tier, root: String, seed: Long): Rng {
 }
 
 internal fun probe(lex: Lexicon, tier: Tier, rootId: Int): AssetBuilder.RootFit? {
-    val rules = tier.rules
+    val rules = lex.rules(tier)
     val root = lex.words[rootId]
     val rng = levelRng(tier, root, PROBE_SEED)
     val (state) = search(lex, rules, rootId, rng, Ops()) ?: return null
@@ -81,7 +94,7 @@ internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int)
     var j = if (onboarding) index else rootIndex(index)
     // Reassign the early slots' displaced roots to keep the first cycle a permutation.
     while (!onboarding && cycle == 0 && j < 10) j = rootIndex(j)
-    val range = tier.rules.effective
+    val range = lex.rules(tier).effective
     val target = range.first + (range.last - range.first) * (phase / 4.0)
     return generate(lex, tier, certified[j], index.toLong(), target, onboarding)
 }
@@ -89,7 +102,7 @@ internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int)
 internal fun generate(
     lex: Lexicon, tier: Tier, rootId: Int, seedIndex: Long, target: Double? = null, onboarding: Boolean = false,
 ): Level {
-    val rules = tier.rules
+    val rules = lex.rules(tier)
     val root = lex.words[rootId]
     var total = 0
     fun deliver(seed: Long, goal: Double?, step: Int): Level? {
@@ -129,7 +142,7 @@ private fun assemble(lex: Lexicon, tier: Tier, root: String, state: State, rng: 
     val wheel = rng.shuffle(root)
     val cross = (0 until state.size).filter { state.crossed(state.positions[it]) }
         .map { cell(state.positions[it]) }.sortedWith(compareBy(Cell::r, Cell::c)).toMutableList()
-    val t = tier.rules
+    val t = lex.rules(tier)
     val reveal = List(minOf((t.reveal * state.size + 50) / 100, cross.size)) { cross.removeAt(rng.below(cross.size)) }
     val autoFound = words.indices.filter { i -> state.words[i].let { w -> (0 until w.word.text.length).all { state.crossed(w.cell(it)) } } }
     val d = lex.effort(wheel, words, autoFound).toDouble()

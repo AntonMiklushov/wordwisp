@@ -8,6 +8,15 @@ import java.io.DataOutputStream
 internal fun DataInputStream.ascii(length: Int): String =
     ByteArray(length).also { readFully(it) }.toString(Charsets.US_ASCII)
 
+internal fun DataInputStream.letters(length: Int, alphabet: Alphabet): String =
+    if (alphabet == Alphabet.ENGLISH) ascii(length) else CharArray(length) {
+        val index = readUnsignedByte()
+        require(index < alphabet.size) { "Invalid letter code $index" }
+        alphabet.base + index
+    }.concatToString()
+
+internal const val BONUS_BLOCK_SIZE = 32
+
 internal fun DataInputStream.u24(): Int = (readUnsignedByte() shl 16) or readUnsignedShort()
 internal fun DataInputStream.expectEnd() = require(read() == -1) { "Unexpected trailing asset bytes" }
 
@@ -18,6 +27,10 @@ internal fun readAsset(asset: ByteArray, magic: String): DataInputStream {
             "Invalid $magic magic or version"
         }
     }
+}
+
+private fun DataOutputStream.letters(word: String, alphabet: Alphabet) {
+    if (alphabet == Alphabet.ENGLISH) writeBytes(word) else word.forEach { writeByte(alphabet.index(it)) }
 }
 
 private fun asset(magic: String, write: DataOutputStream.() -> Unit): ByteArray {
@@ -44,7 +57,7 @@ internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<IntArray> {
         require(count in 1..(input.available() / 3))
         IntArray(count) {
             val id = input.u24()
-            require(id in lex.words.indices && lex.has(id, ANSWER) && lex.words[id].length in tier.rules.wheel)
+            require(id in lex.words.indices && lex.has(id, ANSWER) && lex.words[id].length in lex.rules(tier).wheel)
             id
         }
     }
@@ -53,14 +66,15 @@ internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<IntArray> {
 }
 
 // These bytes and weekday tiers are part of the archive format across generator updates.
-private const val DAILY_HEADER = "WWDL\u0001\u0001"
+private fun dailyHeader(alphabet: Alphabet): String =
+    if (alphabet == Alphabet.ENGLISH) "WWDL\u0001\u0001" else "WWDR\u0001\u0001"
 private val weekdays = listOf(Tier.EASY, Tier.EASY, Tier.MEDIUM, Tier.MEDIUM, Tier.HARD, Tier.HARD, Tier.EXPERT)
 private const val DAILY_SALT = 0x4441494c59L
 private const val DAILY_MIN_GAP = 60
 
 // Header, u16 day count, u24 offsets (including end), unchanged day records,
-// then a word table: u24 count followed by (u24 ID, u8 length, ASCII word).
-private class DailyRecords(private val bytes: ByteArray) {
+// then a word table: u24 count followed by (u24 ID, u8 length, encoded word).
+private class DailyRecords(private val bytes: ByteArray, private val alphabet: Alphabet) {
     val offsets: IntArray
     val count: Int get() = offsets.lastIndex
     val words: Map<Int, String>
@@ -68,7 +82,7 @@ private class DailyRecords(private val bytes: ByteArray) {
 
     init {
         val input = DataInputStream(bytes.inputStream())
-        require(bytes.size >= 8 && input.ascii(6) == DAILY_HEADER) { "Invalid WWDL magic or version" }
+        require(bytes.size >= 8 && input.ascii(6) == dailyHeader(alphabet)) { "Invalid WWDL magic or version" }
         val days = input.readUnsignedShort()
         require(days in 1..(input.available() / 3 - 1))
         offsets = IntArray(days + 1) { input.u24() }
@@ -84,8 +98,8 @@ private class DailyRecords(private val bytes: ByteArray) {
                 val id = input.u24()
                 val length = input.readUnsignedByte()
                 require(length in 3..8)
-                val word = input.ascii(length)
-                require(word.all { it in 'a'..'z' } && put(id, word) == null)
+                val word = input.letters(length, alphabet)
+                require(word.all { it in alphabet.letters } && put(id, word) == null)
             }
             input.expectEnd()
         }
@@ -102,18 +116,22 @@ private class DailyRecords(private val bytes: ByteArray) {
         val ops = input.u24()
         val difficulty = input.readDouble()
         var packedWheel = (input.readUnsignedByte().toLong() shl 32) or (input.readInt().toLong() and 0xffffffffL)
-        val wheel = buildString {
-            while (packedWheel != 0L) {
-                append(('a' - 1) + (packedWheel.toInt() and 31))
-                packedWheel = packedWheel ushr 5
-            }
-        }
         val words = List(count) {
             val id = input.u24()
             val word = requireNotNull(words[id]) { "Unknown Daily word ID: $id" }
             val p = input.readUnsignedByte()
             Placed(word, p ushr 5, (p ushr 1) and 15, p and 1)
         }
+        val wheel = if (alphabet == Alphabet.ENGLISH) buildString {
+            while (packedWheel != 0L) {
+                append(('a' - 1) + (packedWheel.toInt() and 31))
+                packedWheel = packedWheel ushr 5
+            }
+        } else CharArray(words.first().word.length) {
+            val letter = alphabet.base + (packedWheel.toInt() and 31)
+            packedWheel = packedWheel ushr 5
+            letter
+        }.concatToString()
         val reveal = List(input.readUnsignedByte()) {
             val p = input.readUnsignedByte()
             Cell(p ushr 4, p and 15)
@@ -125,15 +143,16 @@ private class DailyRecords(private val bytes: ByteArray) {
     }
 }
 
-internal class DailyArchive(bytes: ByteArray) {
-    private val records = DailyRecords(bytes.copyOf())
+internal class DailyArchive(bytes: ByteArray, alphabet: Alphabet) {
+    private val records = DailyRecords(bytes.copyOf(), alphabet)
 
     operator fun get(day: Int): Level = records.decode(day)
 }
 
 /** Copies existing day records and adds consecutive new days with archive-local word IDs. */
-class DailyAssetBuilder(private val existing: ByteArray? = null) {
-    private val old = existing?.let(::DailyRecords)
+class DailyAssetBuilder(private val existing: ByteArray? = null, russian: Boolean = false) {
+    private val alphabet = if (russian) Alphabet.RUSSIAN else Alphabet.ENGLISH
+    private val old = existing?.let { DailyRecords(it, alphabet) }
     val count: Int get() = old?.count ?: 0
 
     fun wheels(): List<String> = List(count) { checkNotNull(old).decode(it).wheel }
@@ -157,12 +176,15 @@ class DailyAssetBuilder(private val existing: ByteArray? = null) {
             payload.writeByte((level.step shl 5) or level.words.size)
             payload.u24(level.ops)
             payload.writeDouble(level.difficulty)
-            val wheel = level.wheel.reversed().fold(0L) { acc, char -> (acc shl 5) or (char - 'a' + 1).toLong() }
+            val bias = if (alphabet == Alphabet.ENGLISH) 1 else 0
+            val wheel = level.wheel.reversed().fold(0L) { acc, char ->
+                (acc shl 5) or (alphabet.index(char) + bias).toLong()
+            }
             payload.writeByte((wheel ushr 32).toInt())
             payload.writeInt(wheel.toInt())
             for (w in level.words) {
                 val id = ids.getOrPut(w.word) {
-                    require(w.word.length in 3..8 && w.word.all { it in 'a'..'z' })
+                    require(w.word.length in 3..8 && w.word.all { it in alphabet.letters })
                     nextId++.also { words[it] = w.word }
                 }
                 payload.u24(id)
@@ -175,7 +197,7 @@ class DailyAssetBuilder(private val existing: ByteArray? = null) {
         offsets[offsets.lastIndex] = records.size()
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeBytes(DAILY_HEADER)
+            out.writeBytes(dailyHeader(alphabet))
             out.writeShort(offsets.lastIndex)
             offsets.forEach { out.u24(it) }
             records.writeTo(out)
@@ -183,7 +205,7 @@ class DailyAssetBuilder(private val existing: ByteArray? = null) {
             for ((id, word) in words.toSortedMap()) {
                 out.u24(id)
                 out.writeByte(word.length)
-                out.writeBytes(word)
+                out.letters(word, alphabet)
             }
         }
         return bytes.toByteArray()
@@ -196,6 +218,12 @@ class AssetBuilder(lexicon: ByteArray) {
 
     fun roots(tier: Tier): List<Int> = roots(lex, tier)
     fun probe(tier: Tier, root: Int): RootFit? = probe(lex, tier, root)
+
+    fun allows(tier: Tier, word: String, root: Boolean): Boolean {
+        val id = lex.id(word)
+        val rules = lex.rules(tier)
+        return lex.has(id, ANSWER) && rules.allows(lex, id, if (root) rules.rootRank else rules.rank)
+    }
 
     data class RootFit(val id: Int, val effort: Int, val coverage: Double)
 
@@ -247,7 +275,8 @@ class AssetBuilder(lexicon: ByteArray) {
         val pairs = words.indices.sumOf { i ->
             (i + 1 until words.size).count { j -> nearDuplicate(words[i].word, words[j].word) }
         }
-        check(pairs <= tier.rules.duplicates && level.ops in 0..4 * (tier.rules.budget + 5_000)) {
+        val rules = lex.rules(tier)
+        check(pairs <= rules.duplicates && level.ops in 0..4 * (rules.budget + 5_000)) {
             "Daily $day violates its near-duplicate or operation budget"
         }
         return level
@@ -256,19 +285,23 @@ class AssetBuilder(lexicon: ByteArray) {
     data class Row(val word: String, val rank: Int, val scowl: Int, val flags: Int)
 
     companion object {
-        fun lexicon(rows: List<Row>): ByteArray = asset("WWLX") {
-            u24(rows.size)
-            var previous = ""
-            for ((word, rank, scowl, flags) in rows) {
-                require(word > previous && word.length in 3..8 && word.all { it in 'a'..'z' })
-                val prefix = word.commonPrefixWith(previous).length
-                writeByte(prefix)
-                writeByte(word.length - prefix)
-                writeBytes(word.substring(prefix))
-                u24(rank)
-                writeByte(scowl)
-                writeByte(flags)
-                previous = word
+        fun lexicon(rows: List<Row>, russianBonus: ByteArray? = null): ByteArray {
+            val alphabet = if (russianBonus == null) Alphabet.ENGLISH else Alphabet.RUSSIAN
+            return asset(if (russianBonus == null) "WWLX" else "WWLR") {
+                u24(rows.size)
+                var previous = ""
+                for ((word, rank, scowl, flags) in rows) {
+                    require(word > previous && word.length in 3..8 && word.all { it in alphabet.letters })
+                    val prefix = word.commonPrefixWith(previous).length
+                    writeByte(prefix)
+                    writeByte(word.length - prefix)
+                    letters(word.substring(prefix), alphabet)
+                    u24(rank)
+                    writeByte(scowl)
+                    writeByte(flags)
+                    previous = word
+                }
+                if (russianBonus != null) write(russianBonus)
             }
         }
 

@@ -64,7 +64,7 @@ data class BloomRun(
     fun submit(engine: Engine, word: String, now: Long): Pair<BloomRun, BloomEvent> {
         val run = advance(now)
         if (run.ended != null) return run to BloomEvent(Trace.None, 0, false)
-        val text = word.lowercase()
+        val text = engine.normalize(word)
         val trace = engine.classify(stage, text, found)
         val grid = trace as? Trace.Grid
         if (grid != null && grid.index in solved) return run to BloomEvent(Trace.Found, 0, false)
