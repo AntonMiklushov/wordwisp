@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -20,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.*
 import com.miklushov.wordwisp.engine.*
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -28,6 +31,7 @@ import kotlinx.coroutines.channels.Channel
 
 private data class Input(val stamp: Stamp, val word: String? = null, val reply: ((Int, Trace) -> Unit)? = null)
 private data class Points(val id: Int = 0, val value: Int = 0, val rare: Boolean = false)
+private class HpGain(val fraction: Double)
 
 @Composable
 internal fun BloomScreen(
@@ -40,6 +44,7 @@ internal fun BloomScreen(
     val queue = remember(attempt) { Channel<Input>(Channel.UNLIMITED) }
     val state = remember(attempt) { mutableStateOf<BloomSave?>(null) }
     val points = remember(attempt) { mutableStateOf(Points()) }
+    val hpGain = remember(attempt) { mutableStateOf<HpGain?>(null) }
     var failed by remember(attempt) { mutableStateOf(false) }
     val ready by remember(state) { derivedStateOf { state.value != null } }
 
@@ -95,6 +100,8 @@ internal fun BloomScreen(
             fun respond() {
                 input.reply?.invoke(run.stage.stage, event.trace)
                 if (event.points > 0) points.value = Points(points.value.id + 1, event.points, rare)
+                val restored = next.hp - run.advance(at).hp
+                if (restored > 0) hpGain.value = HpGain(restored)
             }
             val accepted = next.found != run.found || event.trace is Trace.Grid
             if (!publish(save, current, if (accepted) ::respond else null)) break
@@ -115,14 +122,14 @@ internal fun BloomScreen(
             if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false) tick()
         }
     }
-    BloomContent(engine, state, points, store, home, again = { store.clearBloom(); attempt++ }) { word, reply ->
+    BloomContent(engine, state, points, hpGain, store, home, again = { store.clearBloom(); attempt++ }) { word, reply ->
         queue.trySend(Input(clock(), word, reply))
     }
 }
 
 @Composable
 private fun BloomContent(
-    engine: Engine, runState: State<BloomSave?>, points: State<Points>, store: ProgressStore,
+    engine: Engine, runState: State<BloomSave?>, points: State<Points>, hpGain: State<HpGain?>, store: ProgressStore,
     home: () -> Unit, again: () -> Unit, submit: (String, (Int, Trace) -> Unit) -> Unit,
 ) {
     val save = runState.value ?: return
@@ -144,7 +151,7 @@ private fun BloomContent(
             mutableStateOf(GameProgress(run.solved.flatMapTo(mutableSetOf()) { stage.words[it].cells() },
                 bonus = listed.map { it.uppercase() }, hidden = hidden.map { it.uppercase() }))
         }
-        PlayGame(level, Modifier.testTag("game"), progress, hud = { BloomHud(run, points.value, p) },
+        PlayGame(level, Modifier.testTag("game"), progress, hud = { BloomHud(run, points.value, hpGain.value, p) },
             bloomReset = stage.kind == BloomKind.RESET, showRule = showRule) { word, _, respond ->
             submit(word) { evaluatedStage, trace ->
                 respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
@@ -187,10 +194,19 @@ private fun BloomContent(
 }
 
 @Composable
-private fun BloomHud(run: BloomRun, points: Points, p: Palette) {
+private fun BloomHud(run: BloomRun, points: Points, gain: HpGain?, p: Palette) {
     val hp = run.hp.toFloat()
     val gauge = tween<Float>(125, easing = LinearEasing)
-    val fill by animateFloatAsState(hp, gauge)
+    val fill = remember { Animatable(hp) }
+    LaunchedEffect(hp) {
+        if (hp != fill.value) fill.animateTo(hp, if (hp > fill.value) spring(.84f, 700f) else gauge)
+    }
+    val recovery = remember(gain) { Animatable(if (gain == null) 1f else 0f) }
+    if (gain != null) LaunchedEffect(recovery) {
+        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) delay(500)
+        recovery.animateTo(1f, tween(500, easing = LinearEasing))
+    }
+    val showGain by remember(recovery) { derivedStateOf { recovery.value < 1f } }
     val flow by animateFloatAsState(run.flow.toFloat(), gauge)
     val score by animateIntAsState(run.score, tween(300))
     val pulse = remember { Animatable(0f) }
@@ -204,30 +220,46 @@ private fun BloomHud(run: BloomRun, points: Points, p: Palette) {
     }
     val float = eventMotion(points.id.takeIf { points.value > 0 }, 0f, 1f, tween(600))
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Label(stringResource(R.string.bloom_stage, run.stage.stage), 16, p.ink, Modifier.testTag("stage"), bold = true)
-            Box(contentAlignment = Alignment.CenterEnd) {
-                Label(score.toString(), 20, p.ink, Modifier.testTag("score"), bold = true)
-                if (points.value > 0) Label(stringResource(if (points.rare) R.string.bloom_rare_points else R.string.bloom_points, points.value), 14, p.strong,
-                    Modifier.offset(x = (-34).dp).graphicsLayer {
-                        alpha = 1f - float.value
-                        translationY = (10.dp.toPx()) * (1f - 2f * float.value)
-                    })
+    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Label(stringResource(R.string.bloom_stage, run.stage.stage), 16, p.ink, Modifier.testTag("stage"), bold = true)
+                Box(contentAlignment = Alignment.CenterEnd) {
+                    Label(score.toString(), 20, p.ink, Modifier.testTag("score"), bold = true)
+                    if (points.value > 0) Label(stringResource(if (points.rare) R.string.bloom_rare_points else R.string.bloom_points, points.value), 14, p.strong,
+                        Modifier.offset(x = (-34).dp).graphicsLayer {
+                            alpha = 1f - float.value
+                            translationY = (10.dp.toPx()) * (1f - 2f * float.value)
+                        })
+                }
+            }
+            val hpDescription = stringResource(R.string.bloom_hp, (hp * 100).roundToInt())
+            Canvas(Modifier.fillMaxWidth().height(8.dp).testTag("hp").semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(hp, 0f..1f)
+                stateDescription = hpDescription
+            }) {
+                val radius = CornerRadius(size.height / 2)
+                val filled = Size(size.width * fill.value.coerceIn(0f, 1f), size.height)
+                drawRoundRect(p.surface, cornerRadius = radius)
+                drawRoundRect(p.accent, size = filled, cornerRadius = radius)
+                if (pulse.value > 0f) drawRoundRect(p.strong, size = filled, cornerRadius = radius, alpha = pulse.value * .65f)
+                val brighten = (1f - recovery.value * 2f).coerceAtLeast(0f)
+                if (brighten > 0f) drawRoundRect(Color.White, size = filled, cornerRadius = radius, alpha = brighten * .35f)
+                val baseline = size.height - 1.dp.toPx()
+                drawLine(p.strong, Offset(0f, baseline), Offset(size.width * flow, baseline), strokeWidth = 2.dp.toPx())
             }
         }
-        val hpDescription = stringResource(R.string.bloom_hp, (hp * 100).roundToInt())
-        Canvas(Modifier.fillMaxWidth().height(8.dp).testTag("hp").semantics {
-            progressBarRangeInfo = ProgressBarRangeInfo(hp, 0f..1f)
-            stateDescription = hpDescription
-        }) {
-            val radius = CornerRadius(size.height / 2)
-            val filled = Size(size.width * fill, size.height)
-            drawRoundRect(p.surface, cornerRadius = radius)
-            drawRoundRect(p.accent, size = filled, cornerRadius = radius)
-            if (pulse.value > 0f) drawRoundRect(p.strong, size = filled, cornerRadius = radius, alpha = pulse.value * .65f)
-            val baseline = size.height - 1.dp.toPx()
-            drawLine(p.strong, Offset(0f, baseline), Offset(size.width * flow, baseline), strokeWidth = 2.dp.toPx())
+        if (showGain && gain != null) {
+            val locale = LocalResources.current.configuration.locales[0]
+            val percent = remember(locale, gain) {
+                NumberFormat.getPercentInstance(locale).apply {
+                    if (gain.fraction < .005) maximumFractionDigits = 2
+                }.format(gain.fraction)
+            }
+            Label("+$percent", 14, p.ink, Modifier.align(Alignment.BottomCenter).graphicsLayer {
+                alpha = ((1f - recovery.value) * 1.25f).coerceAtMost(1f)
+                translationY = -8.dp.toPx() - 14.dp.toPx() * recovery.value
+            }, bold = true)
         }
     }
 }
