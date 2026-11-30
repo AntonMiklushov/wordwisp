@@ -7,3 +7,6 @@ local.properties
 .tmp/
 design/gameplay/scratch/
 .omnigent/
+
+# Release signing key copy (never commit)
+.signing/
