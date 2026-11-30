@@ -226,9 +226,10 @@ private fun PuzzleScreen(
         val lifecycle = activityLifecycle()
         var elapsed by remember { mutableLongStateOf(store.elapsed(progressKey)) }
         var started by remember { mutableStateOf<Long?>(null) }
+        fun currentElapsed() = elapsed + (started?.let { SystemClock.uptimeMillis() - it } ?: 0L)
         fun pause() {
-            val start = started ?: return
-            elapsed += SystemClock.uptimeMillis() - start
+            if (started == null) return
+            elapsed = currentElapsed()
             started = null
             store.saveElapsed(progressKey, elapsed)
         }
@@ -245,7 +246,7 @@ private fun PuzzleScreen(
             onProgress = {
                 val stamped = it.copy(inputDate = today(), dailyEligible = kind == "daily")
                 progressState.value = stamped
-                store.saveProgress(progressKey, stamped, route)
+                store.saveProgress(progressKey, stamped, route, currentElapsed())
             },
             onSolved = {
                 pause()

@@ -124,8 +124,9 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
 
     private fun savedProgress(key: String) = read("progress:$key", GameProgress::decode)
     fun progress(key: String, level: Level) = savedProgress(key) ?: GameProgress(level.reveal.toSet())
-    fun saveProgress(key: String, progress: GameProgress, route: String) =
-        prefs.edit().putString("progress:$key", progress.encode()).putString("active-board", route).apply()
+    fun saveProgress(key: String, progress: GameProgress, route: String, millis: Long) =
+        prefs.edit().putString("progress:$key", progress.encode()).putString("active-board", route)
+            .putLong("elapsed:$key", millis).apply()
 
     fun markPlayed(day: Int) = prefs.edit().putDays("played", days("played") + day).apply()
     fun result(key: String) = array("result:$key") { GameResult(getLong(0), getInt(1)) }
