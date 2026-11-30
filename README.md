@@ -1,7 +1,13 @@
 # Wordwisp
 
-Wordwisp is an open-source Android word game intended for F-Droid.
-It is licensed under GPL-3.0. The app currently opens a playable demo crossword.
+Wordwisp is a free, offline Android word game: trace letters on a wheel to fill
+a generated crossword. It is licensed under GPL-3.0 and has no network access.
+
+Modes: Daily (one shared puzzle per day, with streaks, stats and an archive),
+Endless (Easy, Medium, Hard, Expert), Bloom (a timed survival run that grows
+the grid) and Custom grid (draw a shape, share it as a code). Levels come from
+a deterministic generator in `:engine`; `:tools` builds the word data. The
+design is in `docs/CONCEPT.md` and `design/generator/FINAL.md`.
 
 To build, use JDK 17 and an Android SDK with platform 37.1 and Build-Tools 37.0.0.
 Set `JAVA_HOME` and `ANDROID_HOME` to their installation directories on an
@@ -11,7 +17,7 @@ is on a `noexec` mount.
 ```sh
 export JAVA_HOME=/home/admin/toolchain/jdk-17
 export ANDROID_HOME=/home/admin/toolchain/android-sdk
-sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run
+sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run :tools:test :app:testDebugUnitTest
 ```
 
 The debug APK is generated in `app/build/outputs/apk/debug/`.
@@ -22,3 +28,8 @@ The debug APK is generated in `app/build/outputs/apk/debug/`.
 from Google Fonts, commit `beda156f5a2abc96ec52442f60bb1ab4d122e38d`,
 SHA-256 `3add53e641fbc81da64da4bb254285e2831b52b029527bc0714e2b9610832ee6`.
 Licensed under the [SIL Open Font License 1.1](LICENSES/OFL-1.1-Lexend.txt).
+
+Word data sources and their licences are listed in `tools/data/README.md`.
+AndroidX, Kotlin and kotlinx.coroutines are under the
+[Apache License 2.0](LICENSES/Apache-2.0.txt). The app shows all notices under
+Settings > Licences.
