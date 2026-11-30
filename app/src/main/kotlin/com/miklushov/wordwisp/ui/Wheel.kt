@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.zIndex
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.Trace
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -58,8 +59,9 @@ internal fun PlayArea(
     val shuffleClearance = ((48.dp + shuffleSize) * .707107f + 2.dp).px()
     val ring = minOf(wheelSize / 2 - target / 2, maxOf(96 * unit, shuffleClearance)).coerceAtLeast(0f)
     val spacing = (2 * ring * sin(PI / pitches.coerceAtLeast(2))).toFloat()
-    val sampleHit by rememberUpdatedState(minOf(maxOf(44 * unit, target / 2), spacing / 2))
-    val dragHit by rememberUpdatedState(.365f * spacing)
+    val touchRadius = minOf(maxOf(44 * unit, target / 2), spacing / 2)
+    val sampleHit by rememberUpdatedState(touchRadius)
+    val dragHit by rememberUpdatedState(minOf(.365f * spacing, touchRadius))
     val center = Offset(wheelSize / 2, wheelSize / 2)
     fun position(turn: Float) = center + radial(ring, 2 * PI * turn - PI / 2)
     val centers = remember(wheelSize, ring, pitches) { letters.indices.map { position(it.toFloat() / pitches) } }
@@ -285,44 +287,65 @@ internal fun PlayArea(
                     if (dragging) startTrace(first)
                     var previousCenters = currentCenters
                     var previousOrigin = wheelOrigin
-                    var previousMove = Offset.Zero
+                    var dwell: Job? = null
+                    var dwellPoint = down.position
+                    var dwellSlot = first
                     val slop = viewConfiguration.touchSlop
                     fun Offset.beyondSlop() = (this - down.position).getDistance() > slop
                     try {
                         val up = trackPointer(down) { point ->
                             val centers = currentCenters
                             val origin = wheelOrigin
+                            var lastSample = point.previousPosition
                             if (!dragging && (point.position.beyondSlop() || point.historical.any { it.position.beyondSlop() })) {
                                 dragging = true
                                 startTrace(first)
                             }
                             if (dragging && (centers !== previousCenters || origin != previousOrigin)) {
                                 // Avoid sweeping from a pre-resize finger position.
-                                previousMove = Offset.Zero
+                                dwell?.cancel()
                                 if (point.position != point.previousPosition)
-                                    hitAt(point.position, visibleSlots)?.let { select(it) }
+                                    hitAt(point.position, visibleSlots)?.let {
+                                        if ((drawnCenters[it] - point.position).getDistance() <= dragHit) select(it)
+                                    }
                             } else if (dragging) {
                                 val positions = drawnCenters
                                 point.segments { from, to ->
                                     val move = to - from
-                                    val dot = previousMove.x * move.x + previousMove.y * move.y
-                                    val cross = previousMove.x * move.y - previousMove.y * move.x
-                                    // A turn confirms the outer hit zone without catching straight grazes.
-                                    if (abs(cross) > .35f * dot)
-                                        hitAt(from, visibleSlots)?.let { select(it) }
                                     sweep(from, to, positions, dragHit) { if (it in visibleSlots) select(it) }
                                     if (move != Offset.Zero) {
+                                        lastSample = from
                                         hitAt(to, visibleSlots)?.let { slot ->
                                             val toward = positions[slot] - to
                                             val ahead = move.x * toward.x + move.y * toward.y
                                             val across = abs(move.x * toward.y - move.y * toward.x)
                                             if (ahead > across) select(slot)
                                         }
-                                        previousMove = move
                                     }
                                 }
                             }
-                            if (dragging && !point.pressed) hitAt(point.position, visibleSlots)?.let { select(it) }
+                            val slot = if (dragging) hitAt(point.position, visibleSlots) else null
+                            val movingAway = slot?.let {
+                                val at = drawnCenters[it]
+                                (at - point.position).getDistance() > (at - lastSample).getDistance() + slop / 8
+                            } == true
+                            if (!point.pressed && slot != null && !movingAway &&
+                                (point.position != lastSample || (dwell?.isActive == true && slot == dwellSlot))
+                            ) select(slot)
+                            if (slot == null || !point.pressed || movingAway || slot == selection.lastOrNull()) {
+                                dwell?.cancel()
+                                dwell = null
+                            } else if (dwell?.isActive != true || slot != dwellSlot ||
+                                (point.position - dwellPoint).getDistance() > slop / 3
+                            ) {
+                                dwell?.cancel()
+                                dwellPoint = point.position
+                                dwellSlot = slot
+                                dwell = scope.launch {
+                                    delay(72)
+                                    if (finger?.let { hitAt(it, visibleSlots) } == slot) select(slot)
+                                }
+                            }
                             previousCenters = centers
                             previousOrigin = origin
                             finger = point.position
@@ -335,6 +358,7 @@ internal fun PlayArea(
                             select(first, tap = true)
                         }
                     } finally {
+                        dwell?.cancel()
                         if (finger != null && dragging) finish(false)
                         else finger = null
                     }
