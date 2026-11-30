@@ -1,10 +1,13 @@
 package com.miklushov.wordwisp.engine
 
-import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+// Whole-millisecond advances subtract exact ticks even when HP is saved as a Double.
+private const val PICOSECONDS_PER_MS = 1_000_000_000L
 
 // Bloom run rules (CONCEPT "Bloom (timed)" and "Bloom scoring"). Times are wall-clock epoch ms
 // supplied by the app; the engine never reads a clock. HP and flow constants are starting values
@@ -46,13 +49,16 @@ data class BloomRun(
 ) {
     /** State at [now]: drains HP and decays flow (time constant 10 s); ends the run when HP hits 0. */
     fun advance(now: Long): BloomRun {
-        if (ended != null || now <= at) return this
+        if (ended != null || now < at || (now == at && hp > 0.0)) return this
         val rate = BloomRules.drainPerSecond(stage.stage)
-        val untilEmpty = hp / rate * 1_000
-        val elapsed = now.toDouble() - at
-        val death = if (elapsed >= untilEmpty) at + ceil(untilEmpty).toLong() else null
-        return copy(hp = if (death != null) 0.0 else hp - rate * (elapsed / 1_000),
-            flow = flow * exp(-minOf(elapsed, untilEmpty) / 10_000), at = death ?: now, ended = death)
+        val ticksPerSecond = 1_000.0 * PICOSECONDS_PER_MS
+        val untilEmpty = (hp / rate * ticksPerSecond).roundToLong()
+        val deadline = (untilEmpty + PICOSECONDS_PER_MS - 1) / PICOSECONDS_PER_MS
+        val elapsed = now - at
+        val death = if (elapsed < 0 || elapsed >= deadline) at + deadline else null
+        val spent = if (death != null) untilEmpty else elapsed * PICOSECONDS_PER_MS
+        return copy(hp = (untilEmpty - spent) / ticksPerSecond * rate,
+            flow = flow * exp(-spent / (10 * ticksPerSecond)), at = death ?: now, ended = death)
     }
 
     /**

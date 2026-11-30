@@ -41,9 +41,17 @@ internal fun search(
 ): Pair<State, Metrics>? {
     val first = lex.id(frozen.first().word)
     val ids = lex.spell(wheel).filter { it != first && rules.allows(lex, it) && lex.words[it] !in ban }
+    val count = ids.size + frozen.size
     val words = (ids + frozen.map { lex.id(it.word) }).mapIndexed { i, id ->
-        val log = if (rules.russianPrimary) logRank(lex.answerRank(id, primary = true)) else lex.logs[id]
-        Candidate(id, lex.words[id], lex.keys[id], log, i, ids.size + frozen.size)
+        if (id < 0) {
+            // A saved placement can outlive its dictionary entry.
+            val index = i - ids.size
+            val word = frozen[index].word
+            Candidate(lex.words.size + index, word, letterKey(word), 0, i, count)
+        } else {
+            val log = if (rules.russianPrimary) logRank(lex.answerRank(id, primary = true)) else lex.logs[id]
+            Candidate(id, lex.words[id], lex.keys[id], log, i, count)
+        }
     }
     for (i in words.indices) for (j in 0 until i) {
         val duplicate = nearDuplicate(words[i].text, words[j].text)
@@ -53,7 +61,7 @@ internal fun search(
     val candidates = words.take(ids.size)
     val common = IntArray(words.size) { i ->
         val w = words[i]
-        if (coverCommon && rules.isObvious(lex, w.id)) {
+        if (coverCommon && w.id in lex.words.indices && rules.isObvious(lex, w.id)) {
             if (w.text.length >= 5) 2 else 1
         } else 0
     }

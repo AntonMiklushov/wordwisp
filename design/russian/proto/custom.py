@@ -63,7 +63,7 @@ def crc8(v, nbits):
 def encode(cells, seed, gv=gen.GEN_VERSION, dv=None, russian=False):
     """gen version 4 | dict version 4 | W-1 4 | H-1 3 | W*H cells | seed 24 | crc8."""
     if dv is None:
-        dv = 3 if russian else 1
+        dv = 4 if russian else 1
     r0, c0 = min(p[0] for p in cells), min(p[1] for p in cells)
     H, W = max(p[0] for p in cells) - r0 + 1, max(p[1] for p in cells) - c0 + 1
     v, n = 0, 0

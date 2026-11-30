@@ -10,7 +10,7 @@ object ShareCode {
     private const val GENERATOR_VERSION = GEN_VERSION and 15
     private const val DICTIONARY_VERSION = DICT_VERSION and 15
     // The Russian vocabulary review changed fills independently of the asset format.
-    private const val RUSSIAN_DICTIONARY_VERSION = 3
+    private const val RUSSIAN_DICTIONARY_VERSION = 4
 
     fun isCurrent(decoded: Decoded): Boolean =
         decoded.genVersion == GENERATOR_VERSION && decoded.dictVersion == dictionaryVersion(decoded.language)

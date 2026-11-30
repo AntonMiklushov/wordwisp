@@ -9,7 +9,7 @@
 | [Google Books Russian 1-grams, shard 1](https://storage.googleapis.com/books/ngrams/books/20200217/rus/1-00001-of-00002.gz) | 20200217, 1,441,632,930 bytes. `966d2f3379d1c72ba5355046b1462cba0a697d5de79721e7e83ce872a6591573`. | Google Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). |
 | [LDNOOBW Russian](https://raw.githubusercontent.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/9a0c3d25120275e97e6974a8abb86caf3fb5fbd1/ru) | 2020-01-01, commit `9a0c3d25120275e97e6974a8abb86caf3fb5fbd1`. `2598adabd2b761733d72a68d8ee4fcc1d2c38f2f85b6ff489985c6ce1d93bf75` | LDNOOBW list contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
 | [Wordwisp review](reviewed.tsv) | F25, 2026-11-30. `7886799969ae978ae50c11929391be22d6a3fd5d6adf1681d6d74435c0102924` | Wordwisp contributors, CC BY-SA 4.0. |
-| [Wordwisp answer review](answer-review.tsv) | F25, 2026-11-30. `2a192bd20a7ff7f2485f691c2fdebefeaa459837d086b3586af087919d499e05` | Wordwisp contributors, CC BY-SA 4.0. |
+| [Wordwisp answer review](answer-review.tsv) | F27, 2026-11-30. `22fca0b935229d246d30ceb2fe5b523db13dbbed03f649631dbe233c1b9496f8` | Wordwisp contributors, CC BY-SA 4.0. |
 | [DAWG-Python reader](https://files.pythonhosted.org/packages/6a/84/ff1ce2071d4c650ec85745766c0047ccc3b5036f1d03559fd46bb38b5eeb/DAWG_Python-0.7.2-py2.py3-none-any.whl) | 0.7.2. `4941d5df081b8d6fcb4597e073a9f60d5c1ccc9d17cd733e8744d7ecfec94ef3` | Mikhail Korobov and contributors, MIT. |
 | [Russian Wiktionary via Kaikki](https://kaikki.org/ruwiktionary/rawdata.html) | 2026-11-01 dump, extraction 2026-11-02, Wiktextract `19f9a30` and wikitextprocessor `6f96ddf`. [Raw gzip](https://kaikki.org/ruwiktionary/raw-wiktextract-data.jsonl.gz), 285,783,049 bytes, SHA-256 `98bebfb8013064d23bc6f0981b64cd097f64e098c9e434ebb97684c9606cc2da`. | Russian Wiktionary contributors, [CC BY-SA 4.0](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use#7._Licensing_of_Content). Entry histories are under [Russian Wiktionary](https://ru.wiktionary.org/wiki/). |
 | [FrequencyWords Russian surface counts](https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/ru/ru_full.txt) | OpenSubtitles 2018, pinned 2022-02-07 at revision `525f9b560de45753a5ea01069454e72e9aa541c6`, 28,999,417 bytes, SHA-256 `32dfd94138aea2667ec455dcc8512029e39bd4b8ea70b09410d569b69d511a30`. | Hermit Dave, [CC BY-SA 4.0 for the count data](https://github.com/hermitdave/FrequencyWords#license). Uses derived counts only. |
@@ -88,9 +88,9 @@ uses primary ranks. The hybrid TSV encodes the primary rank as a delta
 from the strict rank, or uses marker 127 with a primary-only rank.
 The [hybrid tier table](hybrid.md) gives the caps and measured pools.
 The hybrid TSV has SHA-256
-`19bc9d58a8eb1248acb3faa2f0ef49cf803e34af03c26ffcdeab7cae7c05f617`.
+`97a0d8169827712be2a468308f2688135f9d83e53e8539f795d9fb16faabaec2`.
 The answer snapshot has SHA-256
-`d47c3170f3813ae8a79c649c9ba4fafb93bcef12bd7ebbb676f1b167e153b6a6`.
+`8b643d864a91d22c738cde0bbcab01a7968596f88540aa9c08c3890424f11f75`.
 
 The Python and Kotlin ports use v5 effort ordering, full obvious-word
 coverage for onboarding, and Daily wheels spaced by at least 60 days
@@ -102,7 +102,7 @@ The three files under `app/src/main/assets/ru/` carry the noun table,
 certificates, and 3,650 self-contained Dailies. The lexicon also carries
 the sorted 3–8-letter bonus forms, front-coded in blocks of 32 with a
 restart offset per block and a hidden/listed bit per word. Russian
-Custom share codes use dictionary version 3.
+Custom share codes use dictionary version 4.
 
 ## Historical measurement
 
