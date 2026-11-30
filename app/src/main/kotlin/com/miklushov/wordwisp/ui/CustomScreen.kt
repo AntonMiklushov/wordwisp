@@ -29,7 +29,6 @@ import kotlinx.coroutines.*
 
 private const val EDITOR_COLS = 9
 private const val EDITOR_ROWS = 7
-private const val SHARE_SEED_LIMIT = 1 shl 24
 private val editorCellOutline = RoundedCornerShape(24)
 private val editorShapeSaver = listSaver<Set<Cell>, Int>(
     save = { shape -> shape.map { it.pack(EDITOR_COLS) } },
@@ -72,9 +71,8 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                         val top = cells.minOf { it.r }
                         val left = cells.minOf { it.c }
                         if (importedCode != null) shape = cells.mapTo(mutableSetOf()) { Cell(it.r - top, it.c - left) }
-                        constrained = result.region.mapTo(mutableSetOf()) {
-                            if (importedCode == null) Cell(it.r + top, it.c + left) else it
-                        }
+                        constrained = if (importedCode != null) result.region.toSet()
+                            else result.region.mapTo(mutableSetOf()) { Cell(it.r + top, it.c + left) }
                     }
                 }
             } finally { busy = false }
@@ -98,7 +96,6 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                         val first = cellAt(down.position) ?: return@awaitEachGesture
                         val paint = first !in shape
                         edit(first, paint)
-                        down.consume()
                         var from = down.position
                         fun trace(to: Offset) {
                             val delta = to - from
@@ -106,31 +103,26 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                             for (step in 1..steps) cellAt(from + delta * (step.toFloat() / steps))?.let { edit(it, paint) }
                             from = to
                         }
-                        do {
-                            val point = nextChange(down.id) ?: break
-                            point.segments { _, to -> trace(to) }
-                            point.consume()
-                        } while (point.pressed)
+                        trackPointer(down) { point -> point.segments { _, to -> trace(to) } }
                     }
                 }.semantics { contentDescription = "Shape editor" }) {
                     repeat(EDITOR_ROWS) { r -> Row {
                         repeat(EDITOR_COLS) { c ->
                             val cell = Cell(r, c)
                             val filled = cell in shape
-                            val status = when {
-                                cell in errorCells -> "error"
-                                constrained?.contains(cell) == true -> "constrained"
+                            val status = when (cell) {
+                                in errorCells -> "error"
+                                in constrained.orEmpty() -> "constrained"
                                 else -> null
                             }
-                            val fill = if (filled) palette.accent else palette.bg
-                            val line = if (filled) palette.accent else palette.hairline
                             Box(Modifier.size(side).testTag("ecell:$r:$c").semantics {
                                 role = Role.Button
                                 contentDescription = "Row ${r + 1}, column ${c + 1}"
                                 selected = filled
                                 if (status != null) stateDescription = status
                                 if (busy) disabled() else onClick { edit(cell, cell !in shape); true }
-                            }.padding(1.dp).background(fill, editorCellOutline).border(1.4.dp, line, editorCellOutline),
+                            }.padding(1.dp).background(if (filled) palette.accent else palette.bg, editorCellOutline)
+                                .border(1.4.dp, if (filled) palette.accent else palette.hairline, editorCellOutline),
                                 contentAlignment = Alignment.Center) {
                                 if (status != null) Label(if (status == "error") "!" else "×", 20,
                                     palette.onAccent, Modifier.clearAndSetSemantics {}, bold = true, fixed = true)
@@ -144,7 +136,7 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
         if (constrained != null) EditorMessage("no-fill", "No words fit this shape. Try changing the marked cells.", palette)
         Menu("generate", if (busy) "Generating…" else "Generate", palette, accent = true,
             enabled = !busy && shape.isNotEmpty() && errors.isEmpty(), alignment = Alignment.Center) {
-            fill(shape, Random.nextInt(SHARE_SEED_LIMIT))
+            fill(shape, Random.nextInt(1 shl 24))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(code, Modifier.weight(1f).testTag("code-input")
@@ -159,13 +151,8 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                 })
             Menu("import", "Import", palette, accent = true, enabled = !busy,
                 modifier = Modifier, alignment = Alignment.Center) {
-                val decoded = try {
-                    ShareCode.decode(input)
-                } catch (_: IllegalArgumentException) {
-                    codeError = "Invalid share code."
-                    return@Menu
-                }
-                fill(decoded.cells, decoded.seed, input)
+                val decoded = try { ShareCode.decode(input) } catch (_: IllegalArgumentException) { null }
+                if (decoded == null) codeError = "Invalid share code." else fill(decoded.cells, decoded.seed, input)
             }
         }
         codeError?.let { EditorMessage("code-error", it, palette) }

@@ -9,11 +9,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 import com.miklushov.wordwisp.engine.*
 import com.miklushov.wordwisp.ui.*
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -65,8 +67,26 @@ internal data class DailyStats(
 )
 
 internal data class GameResult(val seconds: Long, val streak: Int) {
-    fun encode() = JSONArray(listOf(seconds, streak)).toString()
+    fun encode() = json(seconds, streak).toString()
 }
+
+internal data class Stamp(val wall: Long, val mono: Long)
+
+internal data class BloomSave(val run: BloomRun, val stamp: Stamp, val retired: Set<String> = emptySet()) {
+    fun time(now: Stamp): Long {
+        val elapsed = if (now.mono >= stamp.mono) now.mono - stamp.mono
+            else (now.wall - stamp.wall).coerceAtLeast(0)
+        return if (run.at > Long.MAX_VALUE - elapsed) Long.MAX_VALUE else run.at + elapsed
+    }
+
+    fun update(next: BloomRun, now: Stamp): BloomSave {
+        if (next == run && (now.mono >= stamp.mono || run.ended != null)) return this
+        val previous = run.stage.used
+        return BloomSave(next, now, if (next.stage.used.size < previous.size) retired + previous else retired)
+    }
+}
+
+internal data class BloomScore(val score: Int, val date: String)
 
 internal class ProgressStore(private val prefs: SharedPreferences) {
     fun settings() = GameSettings(prefs.getBoolean("tapMode", false), prefs.getBoolean("sound", true),
@@ -78,26 +98,22 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
 
     fun endlessIndex(tier: Tier) = prefs.getInt("index:${tier.name}", 0)
 
-    fun advance(tier: Tier, index: Int, key: String) =
-        prefs.edit().putInt("index:${tier.name}", index + 1)
-            .remove("level:$key").remove("progress:$key").remove("elapsed:$key").remove("result:$key").apply()
+    fun advance(tier: Tier, index: Int, key: String) = prefs.edit().putInt("index:${tier.name}", index + 1)
+        .remove("level:$key").remove("progress:$key").remove("elapsed:$key").remove("result:$key").apply()
 
-    fun level(key: String) = prefs.read("level:$key") { JSONArray(it).level() }
+    fun level(key: String) = array("level:$key", JSONArray::level)
 
     fun rememberLevel(key: String, level: Level) {
         if (level(key) == null) prefs.edit().putString("level:$key", level.encode()).apply()
     }
 
-    fun markPlayed(day: Int) = prefs.edit().putDays("played", days("played") + day).apply()
-
-    private fun savedProgress(key: String) = prefs.read("progress:$key", GameProgress::decode)
-
+    private fun savedProgress(key: String) = read("progress:$key", GameProgress::decode)
     fun progress(key: String, level: Level) = savedProgress(key) ?: GameProgress(level.reveal.toSet())
-
     fun saveProgress(key: String, progress: GameProgress) =
         prefs.edit().putString("progress:$key", progress.encode()).apply()
 
-    fun result(key: String) = prefs.read("result:$key") { JSONArray(it).gameResult() }
+    fun markPlayed(day: Int) = prefs.edit().putDays("played", days("played") + day).apply()
+    fun result(key: String) = array("result:$key") { GameResult(getLong(0), getInt(1)) }
 
     fun restoreArchive(index: Int) {
         val key = "daily:$index"
@@ -138,6 +154,28 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
 
     fun solveTimes() = days("completed").mapNotNull { result("daily:$it")?.seconds }
 
+    fun bloom() = array("bloom-run", JSONArray::bloomSave)
+    fun clearBloom() = prefs.edit().remove("bloom-run").apply()
+    fun bloomScores() = array("bloom-top") {
+        items { with(getJSONArray(it)) { BloomScore(getInt(0), getString(1)) } }
+    }.orEmpty()
+
+    suspend fun saveBloom(state: BloomSave, record: Boolean) = withContext(Dispatchers.Default) {
+        val edit = prefs.edit().putString("bloom-run", state.pack().toString())
+        if (record) {
+            val date = Instant.ofEpochMilli(checkNotNull(state.run.ended)).atZone(ZoneId.systemDefault()).toLocalDate()
+            val top = (bloomScores() + BloomScore(state.run.score, date.toString())).sortedByDescending { it.score }.take(10)
+            edit.putString("bloom-top", JSONArray(top.map { json(it.score, it.date) }).toString())
+        }
+        ensureActive()
+        edit.apply()
+    }
+
+    private fun <T> read(key: String, decode: (String) -> T) =
+        runCatching { prefs.getString(key, null)?.let(decode) }.getOrNull()
+
+    private fun <T> array(key: String, decode: JSONArray.() -> T) = read(key) { JSONArray(it).decode() }
+
     private fun streakEnd(now: LocalDate, completed: Set<Int>): Int {
         val day = now.archiveSize()
         if (now.isAfter(dailyDate(DAILY_COUNT))) return DAILY_COUNT
@@ -169,23 +207,55 @@ private fun maxRun(days: Set<Int>): Int {
     return longest
 }
 
-internal fun <T> JSONArray.items(read: JSONArray.(Int) -> T) = List(length()) { read(it) }
-internal fun JSONArray.strings() = items { getString(it) }
-internal fun JSONArray.ints() = items { getInt(it) }
+private fun <T> JSONArray.items(read: JSONArray.(Int) -> T) = List(length()) { read(it) }
+private fun JSONArray.strings() = items { getString(it) }
+private fun JSONArray.ints() = items { getInt(it) }
 internal fun Int.unpackCell(columns: Int) = Cell(this / columns, this % columns)
 internal fun Cell.pack(columns: Int) = r * columns + c
 private fun JSONArray.cells() = items { getInt(it).unpackCell(16) }
 private fun Collection<Cell>.packCells() = JSONArray(map { it.pack(16) })
-internal fun <T> SharedPreferences.read(key: String, decode: (String) -> T): T? =
-    runCatching { getString(key, null)?.let(decode) }.getOrNull()
 
-internal fun JSONArray.placedWords() = items {
-    with(getJSONArray(it)) { Placed(getString(0), getInt(1), getInt(2), getInt(3)) }
-}
-
-internal fun List<Placed>.packWords() = JSONArray(map { JSONArray(listOf(it.word, it.r, it.c, it.dir)) })
+private fun JSONArray.placedWords() = items { getJSONArray(it).placed() }
+private fun JSONArray.placed() = Placed(getString(0), getInt(1), getInt(2), getInt(3))
+private fun List<Placed>.packWords() = JSONArray(map { json(it.word, it.r, it.c, it.dir) })
+private fun json(vararg values: Any?) = JSONArray(values.asList())
 private fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1), getString(2), getJSONArray(3).placedWords(),
     getJSONArray(4).cells(), getJSONArray(5).ints(), getDouble(6), getInt(7), getInt(8))
-private fun Level.encode() = JSONArray(listOf(tier.name, wheel, root, words.packWords(), reveal.packCells(),
-    JSONArray(autoFound), difficulty, step, ops)).toString()
-private fun JSONArray.gameResult() = GameResult(getLong(0), getInt(1))
+private fun Level.encode() = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),
+    JSONArray(autoFound), difficulty, step, ops).toString()
+
+private fun BloomSave.pack() = with(run) {
+    json(seed, stage.pack(), startedAt, hp, flow, at, score, JSONArray(found), JSONArray(solved),
+        words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired))
+}
+
+private fun JSONArray.bloomSave(): BloomSave {
+    val run = BloomRun(getLong(0), getJSONArray(1).bloomStage(), getLong(2), getDouble(3), getDouble(4),
+        getLong(5), getInt(6), getJSONArray(7).strings().toSet(), getJSONArray(8).ints().toSet(),
+        getInt(9), getString(10), getDouble(11), if (isNull(12)) null else getLong(12))
+    val stage = run.stage
+    require(stage.stage > 0 && BloomRules.drainPerSecond(stage.stage).isFinite() && stage.wheel.isWord(4))
+    require(stage.words.size in 1..80 && stage.words.all {
+        it.word.isWord(3) && it.dir in 0..1 && it.r in -100_000..100_000 && it.c in -100_000..100_000
+    })
+    val cells = stage.words.flatMap(Placed::cells)
+    fun span(axis: (Cell) -> Int) = cells.maxOf(axis) - cells.minOf(axis)
+    require(span(Cell::r) < 8 && span(Cell::c) < 10)
+    require(run.solved.all { it in stage.words.indices } && run.at >= run.startedAt &&
+        run.hp in 0.0..1.0 && run.flow in 0.0..1.0 && run.bestFlow in 0.0..1.0)
+    require(run.score >= 0 && run.words == run.found.size && run.found.all { it.isWord(3) })
+    require(run.longest in run.found || (run.longest.isEmpty() && run.found.isEmpty()))
+    require(run.ended?.let { it == run.at && run.hp == 0.0 } ?: (run.hp > 0.0))
+    val stamp = if (length() == 13) Stamp(run.at, Long.MAX_VALUE) else Stamp(getLong(13), getLong(14))
+    require(stamp.mono >= 0)
+    return BloomSave(run, stamp, if (length() > 15) getJSONArray(15).strings().toSet() else emptySet())
+}
+
+private fun String.isWord(min: Int) = length in min..8 && all { it in 'a'..'z' }
+
+private fun BloomStage.pack() = json(stage, kind.name, wheel, words.packWords(), JSONArray(added),
+    JSONArray(dissolved), JSONArray(tabu), JSONArray(used), ops, tried)
+
+private fun JSONArray.bloomStage() = BloomStage(getInt(0), BloomKind.valueOf(getString(1)), getString(2),
+    getJSONArray(3).placedWords(), getJSONArray(4).strings(), getJSONArray(5).strings(),
+    getJSONArray(6).strings(), getJSONArray(7).strings(), getInt(8), getInt(9))

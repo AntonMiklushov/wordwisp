@@ -44,11 +44,12 @@ internal fun PlayArea(
     val pitches = letters.length
     val step = 2 * PI / pitches.coerceAtLeast(1)
     val density = LocalDensity.current
-    val wheelSize = with(density) { side.toPx() }
+    fun Dp.px() = with(density) { toPx() }
+    val wheelSize = side.px()
     val unit = wheelSize / 300f
     val shuffleSize = if (side < 230.dp) 48.dp else 52.dp
-    val target = with(density) { 48.dp.toPx() }
-    val shuffleClearance = with(density) { ((48.dp + shuffleSize) * .707107f + 2.dp).toPx() }
+    val target = 48.dp.px()
+    val shuffleClearance = ((48.dp + shuffleSize) * .707107f + 2.dp).px()
     val ring = minOf(wheelSize / 2 - target / 2, maxOf(96 * unit, shuffleClearance)).coerceAtLeast(0f)
     val hit = minOf(maxOf(44 * unit, target / 2), (ring * sin(PI / pitches.coerceAtLeast(2))).toFloat())
     val center = Offset(wheelSize / 2, wheelSize / 2)
@@ -57,15 +58,12 @@ internal fun PlayArea(
     val currentCenters by rememberUpdatedState(centers)
     val currentHit by rememberUpdatedState(hit)
     var wheelOrigin by remember { mutableStateOf(Offset.Zero) }
-    fun hitAt(point: Offset) = currentCenters.indexOfFirst { (it - point).getDistance() <= currentHit }
-        .takeIf { it >= 0 }
+    fun hitAt(point: Offset) = currentCenters.indexOfFirst { (it - point).getDistance() <= currentHit }.takeIf { it >= 0 }
 
     var selection by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     var finger by remember { mutableStateOf<Offset?>(null) }
     var released by remember { mutableStateOf(emptyList<Int>()) }
     var miss by remember { mutableStateOf<String?>(null) }
-    val collapse = remember { Animatable(0f) }
-    val dismiss = remember { Animatable(1f) }
     val bonusBump = remember { Animatable(1f) }
     SideEffect {
         // Keep the displayed slots until the current drag or tap draft has been submitted.
@@ -108,16 +106,8 @@ internal fun PlayArea(
                 miss = traced.takeIf { verdict == Trace.None && selection.isEmpty() }
             }
     }
-    if (released.isNotEmpty()) LaunchedEffect(released) {
-        collapse.snapTo(1f)
-        collapse.animateTo(0f, tween(175))
-        released = emptyList()
-    }
-    if (miss != null) LaunchedEffect(miss) {
-        dismiss.snapTo(1f)
-        dismiss.animateTo(0f, tween(250))
-        miss = null
-    }
+    val collapse = eventMotion(released.takeIf(List<Int>::isNotEmpty), 1f, 0f, tween(175)) { released = emptyList() }
+    val dismiss = eventMotion(miss, 1f, 0f, tween(250), initial = 1f) { miss = null }
     var previousBonus by remember { mutableIntStateOf(bonus) }
     LaunchedEffect(bonus) {
         if (bonus <= previousBonus) return@LaunchedEffect
@@ -136,16 +126,13 @@ internal fun PlayArea(
                 var wordModifier = if (tapMode) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("submit") else Modifier
                 if (tapMode || canSubmit) wordModifier = wordModifier.clickable(
                     enabled = canSubmit, role = Role.Button, onClickLabel = "Submit word") { finish(true) }
-                Box(wordModifier.graphicsLayer {
-                    scaleX = shown
-                    scaleY = scaleX
+                Label(word.ifEmpty { "Submit" }, 24, p.onAccent, wordModifier.graphicsLayer {
+                    uniformScale(shown)
                     alpha = if (tracing || word.isEmpty()) 1f else dismiss.value
                     if (!tracing) translationX = (sin(dismiss.value * PI * 6) * dismiss.value * 8.dp.toPx()).toFloat()
                 }.background(p.accent, CircleShape)
                     .padding(horizontal = 18.dp, vertical = if (wordHeight < 44.dp) 2.dp else 5.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite }) {
-                    Label(word.ifEmpty { "Submit" }, 24, p.onAccent, spaced = true)
-                }
+                    .semantics { liveRegion = LiveRegionMode.Polite }.wrapContentSize(Alignment.TopStart), spaced = true)
             }
         }
 
@@ -190,40 +177,34 @@ internal fun PlayArea(
                     finger = down.position
                     var dragging = !currentTapMode
                     if (dragging) startTrace(first)
-                    down.consume()
                     var previousCenters = currentCenters
                     var previousOrigin = wheelOrigin
+                    val slop = viewConfiguration.touchSlop
+                    fun Offset.beyondSlop() = (this - down.position).getDistance() > slop
                     try {
-                        while (true) {
-                            val point = nextChange(down.id) ?: break
-                            val current = point.position
-                            val points = currentCenters
+                        val up = trackPointer(down) { point ->
+                            val centers = currentCenters
                             val origin = wheelOrigin
-                            val slop = viewConfiguration.touchSlop
-                            if (!dragging && ((current - down.position).getDistance() > slop ||
-                                    point.historical.any { (it.position - down.position).getDistance() > slop })) {
+                            if (!dragging && (point.position.beyondSlop() || point.historical.any { it.position.beyondSlop() })) {
                                 dragging = true
                                 startTrace(first)
                             }
-                            if (dragging && (points !== previousCenters || origin != previousOrigin)) {
+                            if (dragging && (centers !== previousCenters || origin != previousOrigin)) {
                                 // Avoid sweeping from a pre-resize finger position.
-                                if (current != point.previousPosition) hitAt(current)?.let { select(it) }
+                                if (point.position != point.previousPosition) hitAt(point.position)?.let { select(it) }
                             } else if (dragging) {
-                                point.segments { from, to -> sweep(from, to, points, currentHit) { select(it) } }
+                                point.segments { from, to -> sweep(from, to, centers, currentHit) { select(it) } }
                             }
-                            previousCenters = points
+                            previousCenters = centers
                             previousOrigin = origin
-                            finger = current
-                            point.consume()
-                            if (point.pressed) continue
-                            if (dragging) {
-                                val radius = size.width / 2f
-                                finish(selection.size >= 2 || (current - Offset(radius, radius)).getDistance() <= radius)
-                            } else {
-                                finger = null
-                                select(first, tap = true)
-                            }
-                            break
+                            finger = point.position
+                        } ?: return@awaitEachGesture
+                        if (dragging) {
+                            val radius = size.width / 2f
+                            finish(selection.size >= 2 || (up - Offset(radius, radius)).getDistance() <= radius)
+                        } else {
+                            finger = null
+                            select(first, tap = true)
                         }
                     } finally {
                         if (finger != null) {
@@ -234,10 +215,9 @@ internal fun PlayArea(
                 }
             }) {
                 val discs = centers.indices.map { slot ->
-                    animateFloatAsState(if (slot in selection) 1f else .72f, spring(.54f, 485f))
-                }
-                val spreads = centers.indices.map { slot ->
-                    animateFloatAsState(if (selection.indexOf(slot) > 0) .5f else .08f, spring(.48f, 410f))
+                    val index = selection.indexOf(slot)
+                    Disc(animateFloatAsState(if (index >= 0) 1f else .72f, spring(.54f, 485f)),
+                        animateFloatAsState(if (index > 0) .5f else .08f, spring(.48f, 410f)))
                 }
                 val blob = finger?.let { animateOffsetAsState(it, spring(.84f, 790f)) }
                 val path = remember { Path() }
@@ -251,10 +231,10 @@ internal fun PlayArea(
                     var previousRadius = 0f
                     slots.forEachIndexed { i, slot ->
                         val center = centers[slot]
-                        val radius = 31 * unit * if (active) discs[slot].value else fading
+                        val radius = 31 * unit * if (active) discs[slot].radius.value else fading
                         path.circlePath(center, radius)
                         if (i > 0) path.bridgePath(previous, previousRadius, center, radius,
-                            if (active) spreads[slot].value else .5f * fading)
+                            if (active) discs[slot].spread.value else .5f * fading)
                         previous = center
                         previousRadius = radius
                     }
@@ -292,10 +272,7 @@ internal fun PlayArea(
             Box(Modifier.align(Alignment.BottomStart)) {
                 Control("Bonus words", p, Modifier.size(52.dp), onBonus)
                 Box(Modifier.align(Alignment.TopStart).offset(y = (-4).dp)
-                    .graphicsLayer {
-                        scaleX = bonusBump.value
-                        scaleY = scaleX
-                    }
+                    .graphicsLayer { uniformScale(bonusBump.value) }
                     .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
                     .background(p.accent, CircleShape).padding(horizontal = 5.dp),
                     contentAlignment = Alignment.Center) { Label(bonus.toString(), 12, p.onAccent, bold = true) }
@@ -305,8 +282,19 @@ internal fun PlayArea(
     }
 }
 
-internal suspend fun AwaitPointerEventScope.nextChange(id: PointerId) =
-    awaitPointerEvent().changes.firstOrNull { it.id == id && !it.isConsumed }
+private data class Disc(val radius: State<Float>, val spread: State<Float>)
+
+internal suspend inline fun AwaitPointerEventScope.trackPointer(
+    down: PointerInputChange, visit: (PointerInputChange) -> Unit,
+): Offset? {
+    down.consume()
+    while (true) {
+        val point = awaitPointerEvent().changes.firstOrNull { it.id == down.id && !it.isConsumed } ?: return null
+        visit(point)
+        point.consume()
+        if (!point.pressed) return point.position
+    }
+}
 
 internal inline fun PointerInputChange.segments(visit: (Offset, Offset) -> Unit) {
     var from = previousPosition
