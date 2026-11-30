@@ -28,6 +28,7 @@ import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.encode
 import com.miklushov.wordwisp.level
 import com.miklushov.wordwisp.pack
+import com.miklushov.wordwisp.readEngine
 import com.miklushov.wordwisp.unpackCell
 import com.miklushov.wordwisp.engine.*
 import kotlin.math.ceil
@@ -88,6 +89,7 @@ internal fun CustomScreen(
     val scope = rememberCoroutineScope()
 
     val resources = LocalResources.current
+    val assets = LocalContext.current.assets
     val editorDescription = stringResource(R.string.shape_editor)
     val shareCode = stringResource(R.string.share_code)
 
@@ -100,7 +102,7 @@ internal fun CustomScreen(
         feedback(if (fill) Beat.Select else Beat.Back, 0)
     }
 
-    fun fill(cells: Set<Cell>, seed: Int, importedCode: String? = null) {
+    fun fill(cells: Set<Cell>, seed: Int, imported: Decoded? = null) {
         if (busy) return
         busy = true
         filled = null
@@ -109,15 +111,23 @@ internal fun CustomScreen(
         codeError = null
         scope.launch {
             try {
-                when (val result = withContext(Dispatchers.Default) { engine.custom(cells, seed) }) {
+                val language = imported?.language ?: engine.language
+                val source = if (language == engine.language) engine else withContext(Dispatchers.IO) {
+                    runCatching { assets.readEngine(language) }.getOrNull()
+                }
+                if (source == null) {
+                    codeError = resources.getString(R.string.custom_dictionary_unavailable)
+                    return@launch
+                }
+                when (val result = withContext(Dispatchers.Default) { source.custom(cells, seed) }) {
                     is CustomResult.Filled -> {
-                        val canonical = importedCode ?: ShareCode.encode(cells, seed)
-                        if (previewFill && importedCode == null) {
+                        val canonical = ShareCode.encode(cells, seed, language)
+                        if (previewFill && imported == null) {
                             val preview = result.level to canonical
                             filled = preview
                             store?.saveEditorFill(preview)
                         } else {
-                            if (importedCode != null) code.edit { replace(0, length, "") }
+                            if (imported != null) code.edit { replace(0, length, "") }
                             play(result.level, canonical)
                         }
                     }
@@ -125,11 +135,11 @@ internal fun CustomScreen(
                     is CustomResult.NoFill -> {
                         val top = cells.minOf { it.r }
                         val left = cells.minOf { it.c }
-                        if (importedCode != null) {
+                        if (imported != null) {
                             shape = cells.mapTo(mutableSetOf()) { Cell(it.r - top, it.c - left) }
                             store?.saveEditorShape(shape)
                         }
-                        constrained = if (importedCode != null) result.region.toSet()
+                        constrained = if (imported != null) result.region.toSet()
                             else result.region.mapTo(mutableSetOf()) { Cell(it.r + top, it.c + left) }
                     }
                 }
@@ -199,7 +209,7 @@ internal fun CustomScreen(
         }
         filled?.let { (level, canonical) ->
             Menu("play-custom", stringResource(R.string.play), palette, accent = true) { play(level, canonical) }
-            ShareMenu(palette, canonical)
+            ShareMenu(palette, level.shareCode(canonical))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(code, Modifier.weight(1f).testTag("code-input")
@@ -218,11 +228,20 @@ internal fun CustomScreen(
                 if (decoded == null || decoded.cells.isEmpty()) codeError = resources.getString(R.string.invalid_code)
                 else if (!ShareCode.isCurrent(decoded))
                     codeError = resources.getString(R.string.old_code)
-                else fill(decoded.cells, decoded.seed, ShareCode.encode(decoded.cells, decoded.seed))
+                else fill(decoded.cells, decoded.seed, decoded)
             }
         }
         codeError?.let { EditorMessage("code-error", it, palette) }
     }
+}
+
+internal val Level.language: String get() = if (wheel.any { it.lowercaseChar() in 'а'..'я' }) "ru" else "en"
+
+// Older Russian saves have an English-format code but still retain their board.
+internal fun Level.shareCode(code: String): String {
+    val decoded = runCatching { ShareCode.decode(code) }.getOrNull() ?: return code
+    return if (decoded.language != language && ShareCode.isCurrent(decoded))
+        ShareCode.encode(decoded.cells, decoded.seed, language) else code
 }
 
 private fun ShapeError.localized(resources: Resources): String = resources.getString(when {

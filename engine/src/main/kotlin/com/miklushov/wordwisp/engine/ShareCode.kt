@@ -5,6 +5,7 @@ import java.math.BigInteger.ZERO
 
 object ShareCode {
     private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+    private const val RUSSIAN_PREFIX = "U" // Outside the legacy alphabet.
     private const val SEED_BITS = 24
     private const val GENERATOR_VERSION = GEN_VERSION and 15
     private const val DICTIONARY_VERSION = DICT_VERSION and 15
@@ -14,7 +15,9 @@ object ShareCode {
 
     internal fun seedBits(seed: Int): Int = seed and ((1 shl SEED_BITS) - 1)
 
-    fun encode(shape: Set<Cell>, seed: Int): String {
+    fun encode(shape: Set<Cell>, seed: Int, language: String = "en"): String {
+        require(language == "en" || language == "ru")
+        val russian = language == "ru"
         require(shape.isNotEmpty()) { "empty shape" }
         val top = shape.minOf { it.r }
         val left = shape.minOf { it.c }
@@ -37,13 +40,18 @@ object ShareCode {
             append(if (Cell(top + r, left + c) in shape) 1 else 0, 1)
         }
         append(seedBits(seed), SEED_BITS)
-        append(crc8(value), 8)
+        append(checksum(value, russian), 8)
         append(0, Math.floorMod(-length, 5))
-        return buildString { for (offset in length - 5 downTo 0 step 5) append(ALPHABET[value.shiftRight(offset).toInt() and 31]) }
+        return buildString {
+            if (russian) append(RUSSIAN_PREFIX)
+            for (offset in length - 5 downTo 0 step 5) append(ALPHABET[value.shiftRight(offset).toInt() and 31])
+        }
     }
 
     fun decode(code: String): Decoded {
-        val text = code.uppercase().replace('I', '1').replace('L', '1').replace('O', '0').replace("-", "")
+        val normalized = code.uppercase().replace('I', '1').replace('L', '1').replace('O', '0').replace("-", "")
+        val russian = normalized.startsWith(RUSSIAN_PREFIX)
+        val text = normalized.removePrefix(RUSSIAN_PREFIX)
         require(text.length in 3..35) { "length does not match the encoded size" }
         var value = ZERO
         for (ch in text) {
@@ -57,12 +65,15 @@ object ShareCode {
         val rows = bits(12, 3) + 1
         val used = 15 + cols * rows + SEED_BITS
         require(text.length == (used + 8 + 4) / 5) { "length does not match the encoded size" }
-        require(crc8(value.shiftRight(length - used)) == bits(used, 8)) { "bad checksum" }
+        require(checksum(value.shiftRight(length - used), russian) == bits(used, 8)) { "bad checksum" }
         val box = Tier.HARD.rules
         require(rows <= box.height && cols <= box.width) { "shape exceeds the encoded size" }
         val cells = buildSet { for (i in 0 until rows * cols) if (bits(15 + i, 1) == 1) add(Cell(i / cols, i % cols)) }
-        return Decoded(cells, bits(15 + cols * rows, SEED_BITS), bits(0, 4), bits(4, 4))
+        return Decoded(cells, bits(15 + cols * rows, SEED_BITS), bits(0, 4), bits(4, 4), if (russian) "ru" else "en")
     }
+
+    // Losing or adding the language marker must invalidate the code.
+    private fun checksum(value: BigInteger, russian: Boolean) = crc8(value) xor (if (russian) 1 else 0)
 
     private fun crc8(value: BigInteger): Int {
         var crc = 0

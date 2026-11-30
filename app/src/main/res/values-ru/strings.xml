@@ -90,6 +90,7 @@
     <string name="import_code">Открыть</string>
     <string name="invalid_code">Неверный код сетки.</string>
     <string name="old_code">Код создан другой версией генератора или словаря.</string>
+    <string name="custom_dictionary_unavailable">Словарь для этой сетки недоступен.</string>
     <string name="bloom_best">Рекорд %1$d</string>
     <string name="bloom_personal_best">✦ Новый рекорд</string>
     <string name="bloom_stage">Этап %1$d</string>

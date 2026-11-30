@@ -183,7 +183,7 @@ internal fun App(
                 }
                 "custom" -> if (engine == null) Loading(if (engineResult == null) R.string.loading else R.string.puzzle_unavailable)
                 else CustomScreen(engine, onPlay = { level, code ->
-                    val route = "custom:$code"
+                    val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
                     store.rememberLevel(route, level)
                     open(route)
                 }, Modifier.testTag("custom-screen"), previewFill = true, store = store)
@@ -263,7 +263,7 @@ private fun PuzzleScreen(
     palette: Palette, home: () -> Unit, navigate: (String) -> Unit,
 ) {
     val kind = route.substringBefore(':')
-    val code = route.substringAfter(':').takeIf { kind == "custom" }
+    val code = route.substringAfterLast(':').takeIf { kind == "custom" }
     val index = if (code == null) route.substringAfterLast(':').toInt() else 0
     val tier = if (kind == "endless") Tier.valueOf(route.split(':')[1]) else null
     val day = index.takeIf { kind == "daily" || kind == "archive" }
@@ -278,11 +278,16 @@ private fun PuzzleScreen(
         else store.level(progressKey) ?: engine.endless(checkNotNull(tier), index)
     }
     val level = loaded?.getOrNull() ?: return Loading(if (loaded == null) R.string.loading else R.string.puzzle_unavailable)
+    val boardEngine = if (code != null && level.language != engine.language) {
+        val assets = LocalContext.current.assets
+        val matching by load(level.language, Dispatchers.IO) { assets.readEngine(level.language) }
+        matching?.getOrNull() ?: return Loading(if (matching == null) R.string.loading else R.string.custom_dictionary_unavailable)
+    } else engine
 
     val progressState = remember { mutableStateOf(store.progress(progressKey, level)) }
     val progress by progressState
     var result by remember { mutableStateOf(store.result(progressKey)) }
-    val showRule = remember(store) { store.showRuleOnBoard() }
+    val showRule = remember(store) { (code == null || level.language == "ru") && store.showRuleOnBoard() }
     val subtitle = when {
         code != null -> stringResource(R.string.custom_grid)
         tier != null -> tier.levelTitle(index)
@@ -330,7 +335,7 @@ private fun PuzzleScreen(
                 result = store.finish(progressKey, day.takeIf { progress.dailyEligible }, progress.inputDate ?: today(), progress, elapsed)
             }, onCelebrated = { showResult = true }) { word, found, respond ->
             val bonuses = (progress.bonus + progress.hidden).map(String::lowercase)
-            respond(engine.classify(level, word, found + bonuses))
+            respond(boardEngine.classify(level, word, found + bonuses))
         }
     }
     if (showResult) {
@@ -352,7 +357,7 @@ private fun PuzzleScreen(
                     Label(pluralStringResource(R.plurals.hints, hints, hints), 17, palette.ink)
                 }
                 Label(solved.seconds.minutesSeconds(), 17, palette.ink)
-                if (code != null) ShareMenu(palette, code, code = true) else if (calendar) {
+                if (code != null) ShareMenu(palette, level.shareCode(code), code = true) else if (calendar) {
                     val squares = level.words.joinToString("") { word ->
                         if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
                     }

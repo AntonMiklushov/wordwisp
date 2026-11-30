@@ -95,6 +95,7 @@
     <string name="import_code">Import</string>
     <string name="invalid_code">Invalid share code.</string>
     <string name="old_code">This code uses a different generator or dictionary version.</string>
+    <string name="custom_dictionary_unavailable">The dictionary for this grid is unavailable.</string>
     <string name="bloom_best">Best %1$d</string>
     <string name="bloom_personal_best">✦ New personal best</string>
     <string name="bloom_stage">Stage %1$d</string>

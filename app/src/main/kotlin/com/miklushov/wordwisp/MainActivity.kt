@@ -2,6 +2,7 @@ package com.miklushov.wordwisp
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.AssetManager
 import android.media.AudioManager
 import android.os.Bundle
 import android.provider.Settings
@@ -33,9 +34,7 @@ class MainActivity : ComponentActivity() {
                 key(language) {
                     val loaded by load(language, Dispatchers.IO, initial = engines[language],
                         onLoaded = { engines[language] = it }) {
-                        val directory = assets.engineDirectory(language)
-                        fun read(name: String) = assets.open("$directory$name.bin").use { it.readBytes() }
-                        Engine(read("lexicon"), read("certified"), read("dailies"))
+                        assets.readEngine(language, allowEnglishFallback = true)
                     }
                     loaded
                 }
@@ -44,11 +43,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun android.content.res.AssetManager.engineDirectory(language: String): String {
+internal fun AssetManager.readEngine(language: String, allowEnglishFallback: Boolean = false): Engine {
     // A packaged directory with any assets must load as a unit, even if a puzzle file is missing.
-    if (!list(language).isNullOrEmpty()) return "$language/"
-    if (language == "ru") return engineDirectory("en") // Temporary English fallback until Russian assets land.
-    return ""
+    val directory = when {
+        !list(language).isNullOrEmpty() -> "$language/"
+        language == "en" -> ""
+        allowEnglishFallback -> return readEngine("en")
+        else -> error("Missing assets for $language")
+    }
+    fun read(name: String) = open("$directory$name.bin").use { it.readBytes() }
+    return Engine(read("lexicon"), read("certified"), read("dailies")).also { check(it.language == language) }
 }
 
 internal const val LANGUAGE_KEY = "game-language"
@@ -151,7 +155,10 @@ internal class ProgressStore(private val prefs: SharedPreferences, language: Str
     fun showRuleOnBoard(): Boolean {
         if (!isRussian) return false
         val advanced = Tier.entries.sumOf(::endlessIndex)
-        return advanced < 3 && advanced + prefs.all.keys.count { it.startsWith(prefKey("result:")) } < 3
+        val results = prefKey("result:")
+        return advanced < 3 && advanced + prefs.all.keys.count {
+            it.startsWith(results) && !it.startsWith("${results}custom:en:")
+        } < 3
     }
 
     fun advance(tier: Tier, index: Int, key: String) = prefs.edit().putInt(prefKey("index:${tier.name}"), index + 1)

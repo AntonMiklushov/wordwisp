@@ -39,7 +39,7 @@ sealed interface CustomResult {
     data class NoFill(val region: List<Cell>) : CustomResult
 }
 
-data class Decoded(val cells: Set<Cell>, val seed: Int, val genVersion: Int, val dictVersion: Int)
+data class Decoded(val cells: Set<Cell>, val seed: Int, val genVersion: Int, val dictVersion: Int, val language: String = "en")
 
 enum class BloomKind { START, GROW, BRIDGE, SWAP, DISSOLVE, SWAP8, RESET }
 
@@ -52,6 +52,7 @@ data class BloomStage(
 
 class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     private val lex = Lexicon(lexicon)
+    val language: String get() = if (lex.alphabet == Alphabet.RUSSIAN) "ru" else "en"
     private val roots = readCertified(certified, lex)
     private val calendar = DailyArchive(dailies, lex.alphabet)
     private val bloom by lazy { Bloom(lex) }
