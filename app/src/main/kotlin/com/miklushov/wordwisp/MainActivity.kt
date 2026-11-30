@@ -152,13 +152,18 @@ internal class ProgressStore(private val prefs: SharedPreferences, language: Str
 
     fun endlessIndex(tier: Tier) = prefs.getInt(prefKey("index:${tier.name}"), 0)
 
-    fun showRuleOnBoard(): Boolean {
-        if (!isRussian) return false
-        val advanced = Tier.entries.sumOf(::endlessIndex)
-        val results = prefKey("result:")
-        return advanced < 3 && advanced + prefs.all.keys.count {
-            it.startsWith(results) && !it.startsWith("${results}custom:en:")
-        } < 3
+    fun showRuleOnBoard(puzzleLanguage: String): Boolean {
+        if (puzzleLanguage != "ru") return false
+        val advanced = Tier.entries.sumOf(ProgressStore(prefs, "ru")::endlessIndex)
+        if (advanced >= 3) return false
+        val completed = prefs.all.keys.asSequence().mapNotNull {
+            when {
+                it.startsWith("result:custom:ru:") -> "custom:" + it.removePrefix("result:custom:ru:")
+                it.startsWith("ru:result:") && !it.startsWith("ru:result:custom:en:") -> it.removePrefix("ru:result:")
+                else -> null
+            }
+        }
+        return completed.distinct().take(3 - advanced).count() < 3 - advanced
     }
 
     fun advance(tier: Tier, index: Int, key: String) = prefs.edit().putInt(prefKey("index:${tier.name}"), index + 1)

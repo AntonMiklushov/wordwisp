@@ -287,7 +287,7 @@ private fun PuzzleScreen(
     val progressState = remember { mutableStateOf(store.progress(progressKey, level)) }
     val progress by progressState
     var result by remember { mutableStateOf(store.result(progressKey)) }
-    val showRule = remember(store) { (code == null || level.language == "ru") && store.showRuleOnBoard() }
+    val showRule = remember(store, level.language) { store.showRuleOnBoard(level.language) }
     val subtitle = when {
         code != null -> stringResource(R.string.custom_grid)
         tier != null -> tier.levelTitle(index)

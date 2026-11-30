@@ -121,7 +121,7 @@ internal fun CustomScreen(
                 }
                 when (val result = withContext(Dispatchers.Default) { source.custom(cells, seed) }) {
                     is CustomResult.Filled -> {
-                        val canonical = ShareCode.encode(cells, seed, language)
+                        val canonical = imported?.let { ShareCode.encode(it) } ?: ShareCode.encode(cells, seed, language)
                         if (previewFill && imported == null) {
                             val preview = result.level to canonical
                             filled = preview
@@ -240,8 +240,8 @@ internal val Level.language: String get() = if (wheel.any { it.lowercaseChar() i
 // Older Russian saves have an English-format code but still retain their board.
 internal fun Level.shareCode(code: String): String {
     val decoded = runCatching { ShareCode.decode(code) }.getOrNull() ?: return code
-    return if (decoded.language != language && ShareCode.isCurrent(decoded))
-        ShareCode.encode(decoded.cells, decoded.seed, language) else code
+    return if (decoded.language == "en" && language == "ru")
+        ShareCode.encode(decoded.copy(language = "ru")) else code
 }
 
 private fun ShapeError.localized(resources: Resources): String = resources.getString(when {

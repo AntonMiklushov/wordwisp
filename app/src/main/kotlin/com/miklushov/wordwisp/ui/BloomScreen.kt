@@ -129,7 +129,7 @@ private fun BloomContent(
     val run = save.run
     val p = rememberPalette(Tier.EXPERT.ordinal)
     val end = run.ended
-    val showRule = remember(store) { store.showRuleOnBoard() }
+    val showRule = remember(store, engine) { store.showRuleOnBoard(engine.language) }
     if (end == null) {
         val stage = run.stage
         val level = remember(stage) {

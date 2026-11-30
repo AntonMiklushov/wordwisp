@@ -9,14 +9,24 @@ object ShareCode {
     private const val SEED_BITS = 24
     private const val GENERATOR_VERSION = GEN_VERSION and 15
     private const val DICTIONARY_VERSION = DICT_VERSION and 15
+    // The Russian vocabulary review changed fills independently of the asset format.
+    private const val RUSSIAN_DICTIONARY_VERSION = 2
 
     fun isCurrent(decoded: Decoded): Boolean =
-        decoded.genVersion == GENERATOR_VERSION && decoded.dictVersion == DICTIONARY_VERSION
+        decoded.genVersion == GENERATOR_VERSION && decoded.dictVersion == dictionaryVersion(decoded.language)
+
+    private fun dictionaryVersion(language: String) =
+        if (language == "ru") RUSSIAN_DICTIONARY_VERSION else DICTIONARY_VERSION
 
     internal fun seedBits(seed: Int): Int = seed and ((1 shl SEED_BITS) - 1)
 
-    fun encode(shape: Set<Cell>, seed: Int, language: String = "en"): String {
+    fun encode(shape: Set<Cell>, seed: Int, language: String = "en"): String =
+        encode(Decoded(shape, seed, GENERATOR_VERSION, dictionaryVersion(language), language))
+
+    fun encode(decoded: Decoded): String {
+        val (shape, seed, genVersion, dictVersion, language) = decoded
         require(language == "en" || language == "ru")
+        require(genVersion in 0..15 && dictVersion in 0..15)
         val russian = language == "ru"
         require(shape.isNotEmpty()) { "empty shape" }
         val top = shape.minOf { it.r }
@@ -32,8 +42,8 @@ object ShareCode {
             length += width
         }
 
-        append(GENERATOR_VERSION, 4)
-        append(DICTIONARY_VERSION, 4)
+        append(genVersion, 4)
+        append(dictVersion, 4)
         append(cols.toInt() - 1, 4)
         append(rows.toInt() - 1, 3)
         for (r in 0 until rows.toInt()) for (c in 0 until cols.toInt()) {
