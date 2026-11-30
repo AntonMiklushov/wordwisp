@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ComposeUiTest
@@ -24,7 +25,6 @@ import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.Stamp
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.BloomStage
-import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.launchDate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -78,34 +78,43 @@ class BloomV2PlayerTest {
 
     @Test
     @Config(shadows = [BloomV2NextStageShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
-    fun framesAdvanceWhileNextStageGenerationIsHeld() = withBloom { run, prefs, probe, frames ->
-        val (first, last) = run.stage.words.map { it.word }
-        val snapshot = prefs.getString("bloom-run", null)
-        motionTrace(first)
-        waitUntil("The first word was saved", 5_000) { prefs.getString("bloom-run", null) != snapshot }
-        motionTrace(last, release = false)
-        mainClock.autoAdvance = false
+    fun framesAdvanceWhileNextStageGenerationIsHeld() {
         val gate = BloomV2NextStageShadow.Gate()
         BloomV2NextStageShadow.gate = gate
         try {
-            motionTag("wheel").performTouchInput { up() }
-            waitUntil("Clearing the stage entered next-stage generation", 5_000) {
-                runOnUiThread { mainClock.scheduler.runCurrent() }
-                gate.entered.count == 0L
+            withBloom { run, prefs, probe, frames ->
+                val (first, last) = run.stage.words.map { it.word }
+                waitUntil("Opening Bloom entered next-stage generation", 5_000) { gate.entered.count == 0L }
+                assertEquals("Next-stage generation was invoked on the UI thread", false, gate.onMain)
+
+                mainClock.autoAdvance = false
+                runOnUiThread {
+                    probe.value = true
+                    Snapshot.sendApplyNotifications()
+                }
+                repeat(6) { mainClock.advanceTimeByFrame() }
+                assertTrue("Three UI frames must run during held generation (observed ${runOnUiThread { frames.toList() }})",
+                    runOnUiThread { frames.size == 3 && frames.zipWithNext().all { (a, b) -> a < b } })
+                assertTrue("The generator must still be waiting when the frames run", !gate.finished)
+
+                mainClock.autoAdvance = true
+                val snapshot = prefs.getString("bloom-run", null)
+                motionTrace(first)
+                waitUntil("The first word was saved during held generation", 5_000) {
+                    prefs.getString("bloom-run", null) != snapshot
+                }
+                assertTrue("The generator must still be waiting after the first word is saved", !gate.finished)
+
+                BloomV2NextStageShadow.gate = null
+                gate.release.countDown()
+                motionTrace(last)
+                waitUntil("The next stage became playable after generation", 5_000) {
+                    onNodeWithText("Stage 2", useUnmergedTree = true).isDisplayed() && motionTagExists("wheel")
+                }
             }
-            assertEquals("Next-stage generation was invoked on the UI thread", false, gate.onMain)
-            runOnUiThread { probe.value = true }
-            repeat(6) { mainClock.advanceTimeByFrame() }
-            assertTrue("Three UI frames must run during held generation",
-                runOnUiThread { frames.size == 3 && frames.zipWithNext().all { (a, b) -> a < b } })
-            assertTrue("The generator must still be waiting when the frames run", !gate.finished)
         } finally {
-            gate.release.countDown()
             BloomV2NextStageShadow.gate = null
-        }
-        mainClock.autoAdvance = true
-        waitUntil("The next stage became playable after generation", 5_000) {
-            onNodeWithText("Stage 2", useUnmergedTree = true).isDisplayed() && motionTagExists("wheel")
+            gate.release.countDown()
         }
     }
 
@@ -147,12 +156,12 @@ class BloomV2PlayerTest {
     }
 }
 
-@Implements(Engine::class, isInAndroidSdk = false)
+@Implements(className = "com.miklushov.wordwisp.engine.Bloom", isInAndroidSdk = false)
 class BloomV2NextStageShadow {
-    @RealObject private lateinit var engine: Engine
+    @RealObject private lateinit var bloom: Any
 
     @Implementation
-    protected fun bloomNext(seed: Long, previous: BloomStage): BloomStage {
+    protected fun next(seed: Long, previous: BloomStage): BloomStage {
         val held = gate
         try {
             if (held != null) {
@@ -161,7 +170,7 @@ class BloomV2NextStageShadow {
                 // If generation regresses onto main, report it without deadlocking the UI driver.
                 if (!held.onMain) check(held.release.await(15, TimeUnit.SECONDS)) { "Test did not release generation" }
             }
-            return Shadow.directlyOn(engine, Engine::class.java, "bloomNext",
+            return Shadow.directlyOn(bloom, bloom.javaClass, "next",
                 ClassParameter.from(Long::class.javaPrimitiveType!!, seed),
                 ClassParameter.from(BloomStage::class.java, previous))
         } finally {

@@ -29,6 +29,8 @@ import com.miklushov.wordwisp.engine.Trace
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlin.math.*
 
@@ -71,6 +73,7 @@ internal fun PlayArea(
 
     var selection by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     var finger by remember { mutableStateOf<Offset?>(null) }
+    val touching by remember { derivedStateOf { finger != null } }
     val trails = remember { mutableStateMapOf<Trail, TrailLink>() }
     var releasedTail by remember { mutableStateOf<Pair<Trail, Offset>?>(null) }
     var glyphs by remember { mutableStateOf(letters.mapIndexed { id, letter ->
@@ -176,7 +179,7 @@ internal fun PlayArea(
             val word = if (tracing) selectedWord() else miss.orEmpty()
             val shown by animateFloatAsState(if (word.isEmpty()) .8f else 1f, spring(.6f, 520f))
             if (word.isNotEmpty() || tapMode) {
-                val canSubmit = inputEnabled && tracing && finger == null
+                val canSubmit = inputEnabled && tracing && !touching
                 var wordModifier = if (tapMode) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("submit") else Modifier
                 if (tapMode || canSubmit) wordModifier = wordModifier.clickable(
                     enabled = canSubmit, role = Role.Button, onClickLabel = stringResource(R.string.submit_word)) { finish(true) }
@@ -205,11 +208,15 @@ internal fun PlayArea(
                     if (!active) trails.remove(trail)
                 }
             }
-            val liveTail = finger?.takeIf { selection.isNotEmpty() }
-            val tail = liveTail ?: releasedTail?.second
-            val tailTrail = if (liveTail != null) activeTrail else releasedTail?.first
-            val blob = tail?.let { animateOffsetAsState(it, spring(.84f, 790f)) }
-            val tailReach = animateFloatAsState(if (liveTail != null) 1f else 0f, retractSpring,
+            val liveTail = touching && selection.isNotEmpty()
+            val blob = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+            LaunchedEffect(touching) {
+                finger?.let { blob.snapTo(it) }
+                snapshotFlow { finger ?: releasedTail?.second }.filterNotNull().collectLatest {
+                    blob.animateTo(it, spring(.84f, 790f))
+                }
+            }
+            val tailReach = animateFloatAsState(if (liveTail) 1f else 0f, retractSpring,
                 finishedListener = { if (it == 0f && finger == null) releasedTail = null })
             val path = remember { Path() }
             Canvas(Modifier.matchParentSize()) {
@@ -231,9 +238,9 @@ internal fun PlayArea(
                     if (previous != null) path.bridgePath(previous.first, previous.second, at, radius, .5f * reach)
                     discs[trail] = at to radius
                 }
-                val tip = discs[tailTrail]
+                val tip = discs[if (finger != null && activeTrail.slots.isNotEmpty()) activeTrail else releasedTail?.first]
                 val reach = tailReach.value.coerceIn(0f, 1f)
-                if (tip != null && blob != null && reach > 0f && unit > 0f) {
+                if (tip != null && reach > 0f && unit > 0f) {
                     val end = tip.first + (blob.value - tip.first) * reach
                     path.tailShape(tip.first, tip.second, end, unit * reach)
                 }

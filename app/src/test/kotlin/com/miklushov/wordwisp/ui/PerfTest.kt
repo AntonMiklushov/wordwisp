@@ -214,15 +214,17 @@ class PerfTest {
     }
 
     @Test
-    @Config(shadows = [PerfGenerationShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
+    @Config(shadows = [PerfBloomGenerationShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
     fun bloomGeneratesTheNextStageBeforeTheClearingWord() = withApp { engine, _, _ ->
-        PerfGenerationShadow.completed.clear()
+        PerfBloomGenerationShadow.completed.clear()
+        val stage = engine.bloomStart(start)
+        val key = start to stage
         open("mode:bloom", "wheel")
-        val prefetched = waitFor { "bloom:1" in PerfGenerationShadow.completed }
+        val prefetched = waitFor { PerfBloomGenerationShadow.completed.any { it.key == key && it.offMain } }
         val before = stageLabel()
-        for (word in engine.bloomStart(start).words) motionTrace(word.word)
+        for (word in stage.words) motionTrace(word.word)
         waitUntil("clearing the grid advances the stage", 5_000) { stageLabel() != before }
-        val generations = PerfGenerationShadow.completed.count { it == "bloom:1" }
+        val generations = PerfBloomGenerationShadow.completed.count { it.key == key }
         assertTrue("Bloom stage 2 must finish generating in the background before any word is traced",
             prefetched)
         assertEquals("Bloom must reuse the generated stage", 1, generations)
@@ -349,13 +351,24 @@ class PerfGenerationShadow {
             ClassParameter.from(Tier::class.java, tier), ClassParameter.from(Int::class.javaPrimitiveType!!, index))
             .also { if (Looper.myLooper() != Looper.getMainLooper()) completed.add("${tier.name}:$index") }
 
-    @Implementation
-    protected fun bloomNext(seed: Long, previous: BloomStage): BloomStage =
-        Shadow.directlyOn<BloomStage, Engine>(engine, Engine::class.java, "bloomNext",
-            ClassParameter.from(Long::class.javaPrimitiveType!!, seed), ClassParameter.from(BloomStage::class.java, previous))
-            .also { if (Looper.myLooper() != Looper.getMainLooper()) completed.add("bloom:${previous.stage}") }
-
     companion object {
         val completed = ConcurrentLinkedQueue<String>()
+    }
+}
+
+@Implements(className = "com.miklushov.wordwisp.engine.Bloom", isInAndroidSdk = false)
+class PerfBloomGenerationShadow {
+    @RealObject private lateinit var bloom: Any
+
+    @Implementation
+    protected fun next(seed: Long, previous: BloomStage): BloomStage =
+        Shadow.directlyOn<BloomStage, Any>(bloom, bloom.javaClass, "next",
+            ClassParameter.from(Long::class.javaPrimitiveType!!, seed), ClassParameter.from(BloomStage::class.java, previous))
+            .also { completed.add(Generation(seed to previous, Looper.myLooper() != Looper.getMainLooper())) }
+
+    data class Generation(val key: Pair<Long, BloomStage>, val offMain: Boolean)
+
+    companion object {
+        val completed = ConcurrentLinkedQueue<Generation>()
     }
 }

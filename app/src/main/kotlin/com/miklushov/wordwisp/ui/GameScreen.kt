@@ -76,8 +76,10 @@ internal fun App(
     bootCount: () -> Int? = LocalContext.current.let { context -> { context.bootCount() } },
     engineFor: @Composable (String) -> Result<Engine>?,
 ) {
-    var language by remember(prefs) { mutableStateOf(prefs.gameLanguage()) }
-    val store = remember(prefs, language) { ProgressStore(prefs, language ?: "en") }
+    val context = LocalContext.current
+    val bloomPrefs = remember(context, prefs) { context.bloomPreferences(prefs) }
+    var language by remember(prefs, bloomPrefs) { mutableStateOf(prefs.gameLanguage(bloomPrefs)) }
+    val store = remember(prefs, bloomPrefs, language) { ProgressStore(prefs, language ?: "en", bloomPrefs) }
     var settings by remember(prefs) { mutableStateOf(store.settings()) }
     var screen by rememberSaveable { mutableStateOf(store.activeRoute() ?: "home") }
     var navigated by remember { mutableStateOf(false) }
@@ -85,7 +87,6 @@ internal fun App(
     val observedToday = today()
     LaunchedEffect(observedToday) { date = observedToday }
     val currentToday by rememberUpdatedState(today)
-    val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val resources = remember(context, configuration, language) {
         context.createConfigurationContext(Configuration(configuration).apply {
@@ -163,10 +164,7 @@ internal fun App(
                 translationY = 12.dp.toPx() * (1f - alpha)
             }, contentAlignment = Alignment.TopCenter) {
             val page = if (language == null) "language" else screen
-            val engineResult = when (page) {
-                "language", "archive", "stats", "settings", "about", "notices" -> null
-                else -> engineFor(checkNotNull(language))
-            }
+            val engineResult = language?.let { engineFor(it) }
             val engine = engineResult?.getOrNull()
             when (page) {
                 "language" -> LanguagePicker(palette, ::chooseLanguage)
@@ -274,13 +272,22 @@ private fun PuzzleScreen(
         store.rememberLevel(progressKey, level, route)
         if (day != null) store.markPlayed(day)
     }) {
-        if (calendar) engine.daily(index)
-        else store.level(progressKey) ?: engine.endless(checkNotNull(tier), index)
+        when {
+            calendar -> engine.daily(index)
+            tier != null -> store.endless(engine, tier, index)
+            else -> checkNotNull(store.level(progressKey))
+        }
     }
     val level = loaded?.getOrNull() ?: return Loading(if (loaded == null) R.string.loading else R.string.puzzle_unavailable)
+    if (tier != null) LaunchedEffect(engine, tier, index) {
+        try { store.endless(engine, tier, index + 1) }
+        catch (failure: Exception) { if (failure is CancellationException) throw failure }
+    }
     val boardEngine = if (code != null && level.language != engine.language) {
-        val assets = LocalContext.current.assets
-        val matching by load(level.language, Dispatchers.IO) { assets.readEngine(level.language) }
+        val context = LocalContext.current
+        val matching by load(level.language, Dispatchers.IO) {
+            EngineAssets.load(context, level.language).await().getOrThrow()
+        }
         matching?.getOrNull() ?: return Loading(if (matching == null) R.string.loading else R.string.custom_dictionary_unavailable)
     } else engine
 
@@ -376,9 +383,9 @@ private fun PuzzleScreen(
 }
 
 @Composable
-internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = null, onLoaded: (T) -> Unit = {}, read: () -> T) =
+internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = null, onLoaded: (T) -> Unit = {}, read: suspend () -> T) =
     produceState<Result<T>?>(initial?.let { Result.success(it) }, key) {
-        val result = if (initial != null) Result.success(initial) else withContext(dispatcher) { runCatching(read) }
+        val result = if (initial != null) Result.success(initial) else withContext(dispatcher) { runCatching { read() } }
         result.onSuccess(onLoaded)
         value = result
     }

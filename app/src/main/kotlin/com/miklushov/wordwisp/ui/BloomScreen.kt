@@ -11,11 +11,13 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -28,10 +30,12 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.drop
 
-private data class Input(val stamp: Stamp, val word: String? = null, val reply: ((Int, Trace) -> Unit)? = null)
+private data class Input(val stamp: Stamp, val word: String? = null, val reply: ((Int, Trace) -> Unit)? = null, val pause: Boolean = false)
 private data class Points(val id: Int = 0, val value: Int = 0, val rare: Boolean = false)
-private class HpGain(val fraction: Double)
+private class HpGain(val from: Double, val fraction: Double)
+private const val TICK_MS = 250L
 
 @Composable
 internal fun BloomScreen(
@@ -40,13 +44,13 @@ internal fun BloomScreen(
     var attempt by remember { mutableIntStateOf(0) }
     var boot by remember { mutableStateOf<Int?>(null) }
     val clock by rememberUpdatedState { Stamp(now(), monotonic(), boot) }
-    val sampled = clock()
     val queue = remember(attempt) { Channel<Input>(Channel.UNLIMITED) }
     val state = remember(attempt) { mutableStateOf<BloomSave?>(null) }
     val points = remember(attempt) { mutableStateOf(Points()) }
     val hpGain = remember(attempt) { mutableStateOf<HpGain?>(null) }
     var failed by remember(attempt) { mutableStateOf(false) }
     val ready by remember(state) { derivedStateOf { state.value != null } }
+    val live by remember(state) { derivedStateOf { state.value?.run?.ended == null } }
 
     LaunchedEffect(queue, engine) {
         boot = withContext(Dispatchers.IO) { bootCount() }
@@ -58,28 +62,32 @@ internal fun BloomScreen(
             }
         }
         val (initial, fresh) = loaded.getOrElse { failed = true; return@LaunchedEffect }
-        suspend fun publish(save: BloomSave, previous: BloomSave?, acknowledge: (() -> Unit)? = null): Boolean {
-            val stored = if (save == previous) save else coroutineScope {
+        var persisted = initial.takeUnless { fresh }
+        suspend fun publish(save: BloomSave, acknowledge: (() -> Unit)? = null): Boolean {
+            val stored = if (save == persisted) save else coroutineScope {
                 val confirmed = acknowledge?.let { CompletableDeferred<BloomSave?>() }
                 // Publish the durable confirmation while IO finishes the save under its lock.
                 val write = async(Dispatchers.IO) {
-                    store.saveBloom(save, previous?.run?.ended == null && save.run.ended != null,
+                    store.saveBloom(save, persisted?.run?.ended == null && save.run.ended != null,
                         confirmed = confirmed?.let { signal -> { signal.complete(it) } })
                         .also { confirmed?.complete(it) }
                 }
                 confirmed?.await()?.let {
-                    acknowledge?.invoke()
+                    acknowledge()
                     state.value = it
                 }
                 write.await()
             }
+            persisted = stored
             state.value = stored
             if (stored == null) failed = true
             return stored != null
         }
         val time = clock()
-        if (!publish(initial.update(initial.run.advance(initial.time(time)), time), initial.takeUnless { fresh }))
-            return@LaunchedEffect
+        val restored = initial.update(initial.run.advance(initial.time(time)), time)
+        if (fresh || (initial.run.ended == null && restored.run.ended != null)) {
+            if (!publish(restored)) return@LaunchedEffect
+        } else state.value = restored
 
         for (input in queue) {
             val current = checkNotNull(state.value)
@@ -88,7 +96,10 @@ internal fun BloomScreen(
             val at = current.time(input.stamp)
             val word = input.word
             if (word == null) {
-                publish(current.update(run.advance(at), input.stamp), current)
+                val save = current.update(run.advance(at), input.stamp)
+                if (input.pause || save.run.ended != null) {
+                    if (!publish(save)) break
+                } else state.value = save
                 continue
             }
             val (next, event, rare) = withContext(Dispatchers.Default) {
@@ -100,27 +111,41 @@ internal fun BloomScreen(
             fun respond() {
                 input.reply?.invoke(run.stage.stage, event.trace)
                 if (event.points > 0) points.value = Points(points.value.id + 1, event.points, rare)
-                val restored = next.hp - run.advance(at).hp
-                if (restored > 0) hpGain.value = HpGain(restored)
+                val before = run.advance(at).hp
+                if (next.hp > before) hpGain.value = HpGain(before, next.hp - before)
             }
             val accepted = next.found != run.found || event.trace is Trace.Grid
-            if (!publish(save, current, if (accepted) ::respond else null)) break
+            if (accepted || next.ended != null) {
+                if (!publish(save, if (accepted) ::respond else null)) break
+            } else state.value = save
             if (!accepted) respond()
         }
     }
-    if (!ready) return Loading(if (failed) R.string.bloom_unavailable else R.string.loading)
-
     val lifecycle = activityLifecycle()
-    fun tick() { queue.trySend(Input(clock())) }
-    LaunchedEffect(sampled, queue) { tick() }
     DisposableEffect(lifecycle, queue) {
-        observe(lifecycle) { if (it == Lifecycle.Event.ON_RESUME || it == Lifecycle.Event.ON_PAUSE) tick() }
+        observe(lifecycle, dispose = {
+            state.value?.takeIf { it.run.ended == null }?.let(store::leaveBloom)
+        }) { if (it == Lifecycle.Event.ON_PAUSE && live) queue.trySend(Input(clock(), pause = true)) }
     }
-    LaunchedEffect(lifecycle, queue) {
-        while (state.value?.run?.ended == null) {
-            delay(125)
-            if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false) tick()
+    if (!ready) return Loading(if (failed) R.string.bloom_unavailable else R.string.loading)
+    if (live) LaunchedEffect(lifecycle, queue) {
+        suspend fun ticks() = coroutineScope {
+            var last = clock()
+            queue.trySend(Input(last))
+            fun tick(stamp: Stamp) {
+                if (stamp.mono - last.mono >= TICK_MS) {
+                    last = stamp
+                    queue.trySend(Input(stamp))
+                }
+            }
+            val samples = launch { snapshotFlow { clock() }.drop(1).collect(::tick) }
+            while (state.value?.run?.ended == null && lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false) {
+                delay(TICK_MS)
+                tick(clock())
+            }
+            samples.cancel()
         }
+        if (lifecycle == null) ticks() else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { ticks() }
     }
     BloomContent(engine, state, points, hpGain, store, home, again = { store.clearBloom(); attempt++ }) { word, reply ->
         queue.trySend(Input(clock(), word, reply))
@@ -139,6 +164,9 @@ private fun BloomContent(
     val showRule = remember(store, engine) { store.showRuleOnBoard(engine.language) }
     if (end == null) {
         val stage = run.stage
+        LaunchedEffect(engine, run.seed, stage) {
+            withContext(Dispatchers.Default) { engine.bloomNext(run.seed, stage) }
+        }
         val level = remember(stage) {
             with(stage) { Level(Tier.EXPERT, wheel, wheel, words, emptyList(), emptyList(), 0.0, this.stage, ops) }
         }
@@ -196,10 +224,10 @@ private fun BloomContent(
 @Composable
 private fun BloomHud(run: BloomRun, points: Points, gain: HpGain?, p: Palette) {
     val hp = run.hp.toFloat()
-    val gauge = tween<Float>(125, easing = LinearEasing)
-    val fill = remember { Animatable(hp) }
-    LaunchedEffect(hp) {
-        if (hp != fill.value) fill.animateTo(hp, if (hp > fill.value) spring(.84f, 700f) else gauge)
+    val fill = remember { Animatable(0f) }
+    if (gain != null) LaunchedEffect(gain) {
+        fill.snapTo(fill.value + gain.fraction.toFloat())
+        fill.animateTo(0f, spring(.84f, 700f))
     }
     val recovery = remember(gain) { Animatable(if (gain == null) 1f else 0f) }
     if (gain != null) LaunchedEffect(recovery) {
@@ -207,16 +235,25 @@ private fun BloomHud(run: BloomRun, points: Points, gain: HpGain?, p: Palette) {
         recovery.animateTo(1f, tween(500, easing = LinearEasing))
     }
     val showGain by remember(recovery) { derivedStateOf { recovery.value < 1f } }
-    val flow by animateFloatAsState(run.flow.toFloat(), gauge)
     val score by animateIntAsState(run.score, tween(300))
     val pulse = remember { Animatable(0f) }
-    val beat = if (hp > 0f && hp <= .25f) (run.at - run.startedAt) / 850 else -1
+    val band = when {
+        hp <= .05f -> 3
+        hp <= .1f -> 2
+        hp <= .2f -> 1
+        else -> 0
+    }
     val view = LocalView.current
     val haptics = LocalGameSettings.current.haptics
-    if (beat >= 0) LaunchedEffect(beat, haptics) {
-        if (haptics) view.performHapticFeedback(softTick)
-        pulse.snapTo(1f)
-        pulse.animateTo(0f, tween(475))
+    var previousBand by remember { mutableIntStateOf(band) }
+    LaunchedEffect(band) {
+        val crossed = band - previousBand
+        previousBand = band
+        if (crossed > 0) {
+            if (haptics) repeat(crossed) { view.performHapticFeedback(softTick) }
+            pulse.snapTo(1f)
+            pulse.animateTo(0f, tween(475))
+        }
     }
     val float = eventMotion(points.id.takeIf { points.value > 0 }, 0f, 1f, tween(600))
 
@@ -239,14 +276,16 @@ private fun BloomHud(run: BloomRun, points: Points, gain: HpGain?, p: Palette) {
                 stateDescription = hpDescription
             }) {
                 val radius = CornerRadius(size.height / 2)
-                val filled = Size(size.width * fill.value.coerceIn(0f, 1f), size.height)
+                val filled = Size(size.width * (hp - fill.value).coerceIn(0f, 1f), size.height)
                 drawRoundRect(p.surface, cornerRadius = radius)
                 drawRoundRect(p.accent, size = filled, cornerRadius = radius)
                 if (pulse.value > 0f) drawRoundRect(p.strong, size = filled, cornerRadius = radius, alpha = pulse.value * .65f)
                 val brighten = (1f - recovery.value * 2f).coerceAtLeast(0f)
-                if (brighten > 0f) drawRoundRect(Color.White, size = filled, cornerRadius = radius, alpha = brighten * .35f)
+                if (gain != null && brighten > 0f) clipRect(left = size.width * gain.from.toFloat()) {
+                    drawRoundRect(Color.White, size = filled, cornerRadius = radius, alpha = brighten * .35f)
+                }
                 val baseline = size.height - 1.dp.toPx()
-                drawLine(p.strong, Offset(0f, baseline), Offset(size.width * flow, baseline), strokeWidth = 2.dp.toPx())
+                drawLine(p.strong, Offset(0f, baseline), Offset(size.width * run.flow.toFloat(), baseline), strokeWidth = 2.dp.toPx())
             }
         }
         if (showGain && gain != null) {

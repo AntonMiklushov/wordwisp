@@ -56,6 +56,7 @@ class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     private val roots = readCertified(certified, lex)
     private val calendar = DailyArchive(dailies, lex.alphabet)
     private val bloom by lazy { Bloom(lex) }
+    private var nextBloom: Pair<Pair<Long, BloomStage>, Lazy<BloomStage>>? = null
 
     fun endless(tier: Tier, index: Int): Level = generate(lex, tier, roots[tier.ordinal], index)
 
@@ -74,5 +75,12 @@ class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     fun shapeErrors(shape: Set<Cell>): List<ShapeError> = findShapeErrors(shape)
     fun custom(shape: Set<Cell>, seed: Int): CustomResult = customFill(lex, shape, seed)
     fun bloomStart(seed: Long): BloomStage = bloom.start(seed)
-    fun bloomNext(seed: Long, prev: BloomStage): BloomStage = bloom.next(seed, prev)
+    fun bloomNext(seed: Long, prev: BloomStage): BloomStage {
+        val key = seed to prev
+        val next = synchronized(this) {
+            nextBloom?.takeIf { it.first == key }?.second
+                ?: lazy { bloom.next(seed, prev) }.also { nextBloom = key to it }
+        }
+        return next.value
+    }
 }

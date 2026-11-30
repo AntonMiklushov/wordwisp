@@ -23,12 +23,12 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.res.stringResource
+import com.miklushov.wordwisp.EngineAssets
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.encode
 import com.miklushov.wordwisp.level
 import com.miklushov.wordwisp.pack
-import com.miklushov.wordwisp.readEngine
 import com.miklushov.wordwisp.unpackCell
 import com.miklushov.wordwisp.engine.*
 import kotlin.math.ceil
@@ -89,7 +89,7 @@ internal fun CustomScreen(
     val scope = rememberCoroutineScope()
 
     val resources = LocalResources.current
-    val assets = LocalContext.current.assets
+    val context = LocalContext.current
     val editorDescription = stringResource(R.string.shape_editor)
     val shareCode = stringResource(R.string.share_code)
 
@@ -112,9 +112,7 @@ internal fun CustomScreen(
         scope.launch {
             try {
                 val language = imported?.language ?: engine.language
-                val source = if (language == engine.language) engine else withContext(Dispatchers.IO) {
-                    runCatching { assets.readEngine(language) }.getOrNull()
-                }
+                val source = if (language == engine.language) engine else EngineAssets.load(context, language).await().getOrNull()
                 if (source == null) {
                     codeError = resources.getString(R.string.custom_dictionary_unavailable)
                     return@launch

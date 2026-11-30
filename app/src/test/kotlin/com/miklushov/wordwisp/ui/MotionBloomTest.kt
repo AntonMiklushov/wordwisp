@@ -58,10 +58,9 @@ class MotionBloomTest {
         val savedAfterWord = run.snapshot()
         run.now += 250
         mainClock.advanceTimeBy(256)
-        awaitSave(run, savedAfterWord, "O3a Bloom saves HP drain during growth")
         val drained = expected.advance(run.now)
         assertTrue("Fixture HP must have room to drain", drained.hp < expected.hp)
-        assertEquals("O3a HP kept draining through growth", drained, run.saved())
+        assertEquals("O3a the last accepted word stays saved while HP drains", savedAfterWord, run.snapshot())
         repeat(3) { mainClock.advanceTimeByFrame() }
         assertEquals("The HUD shows the sustained drain", drained.hp, hp(), .0001)
     }

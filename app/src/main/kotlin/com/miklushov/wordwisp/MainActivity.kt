@@ -16,6 +16,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.WeakHashMap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,14 +28,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         volumeControlStream = AudioManager.STREAM_MUSIC
-        val prefs = getSharedPreferences("wordwisp", MODE_PRIVATE)
+        val prefs = getSharedPreferences(PROGRESS_PREFS, MODE_PRIVATE)
+        val app = applicationContext
+        prefs.gameLanguage(bloomPreferences(prefs))?.let { EngineAssets.load(app, it, allowEnglishFallback = true) }
         setContent {
-            val engines = remember { mutableMapOf<String, Engine>() }
             App(prefs, LocalDate::now) { language ->
                 key(language) {
-                    val loaded by load(language, Dispatchers.IO, initial = engines[language],
-                        onLoaded = { engines[language] = it }) {
-                        assets.readEngine(language, allowEnglishFallback = true)
+                    val loaded by produceState<Result<Engine>?>(null, language) {
+                        value = EngineAssets.load(app, language, allowEnglishFallback = true).await()
                     }
                     loaded
                 }
@@ -43,12 +44,31 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal fun AssetManager.readEngine(language: String, allowEnglishFallback: Boolean = false): Engine {
+internal object EngineAssets {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val applications = WeakHashMap<Context, MutableMap<String, Deferred<Result<Engine>>>>()
+
+    @Synchronized
+    fun load(context: Context, language: String, allowEnglishFallback: Boolean = false): Deferred<Result<Engine>> {
+        val app = context.applicationContext
+        val assets = app.assets
+        val engines = applications.getOrPut(app) { mutableMapOf() }
+        val requested = engines.getOrPut(language) { scope.async { runCatching { assets.readEngine(language) } } }
+        if (!allowEnglishFallback || language == "en") return requested
+        return engines.getOrPut("fallback:$language") {
+            scope.async {
+                val result = requested.await()
+                if (result.isFailure && assets.list(language).isNullOrEmpty()) load(app, "en").await() else result
+            }
+        }
+    }
+}
+
+internal fun AssetManager.readEngine(language: String): Engine {
     // A packaged directory with any assets must load as a unit, even if a puzzle file is missing.
     val directory = when {
         !list(language).isNullOrEmpty() -> "$language/"
         language == "en" -> ""
-        allowEnglishFallback -> return readEngine("en")
         else -> error("Missing assets for $language")
     }
     fun read(name: String) = open("$directory$name.bin").use { it.readBytes() }
@@ -56,10 +76,17 @@ internal fun AssetManager.readEngine(language: String, allowEnglishFallback: Boo
 }
 
 internal const val LANGUAGE_KEY = "game-language"
+internal const val PROGRESS_PREFS = "wordwisp"
 
-internal fun SharedPreferences.gameLanguage(): String? =
+internal fun Context.bloomPreferences(prefs: SharedPreferences): SharedPreferences =
+    if (prefs === getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)) {
+        getSharedPreferences("wordwisp-bloom", Context.MODE_PRIVATE)
+    } else prefs
+
+internal fun SharedPreferences.gameLanguage(bloomPrefs: SharedPreferences = this): String? =
     getString(LANGUAGE_KEY, null)?.takeIf { it == "en" || it == "ru" }
-        ?: "en".takeIf { all.keys.any { key -> legacyProgress.containsMatchIn(key) } }
+        ?: "en".takeIf { all.keys.any(legacyProgress::containsMatchIn) ||
+            (bloomPrefs !== this && bloomPrefs.all.keys.any(legacyProgress::containsMatchIn)) }
 
 private val legacyProgress = Regex("^(active-board$|index:|daily:|level:|progress:|elapsed:|result:|bloom-|custom-editor:)")
 
@@ -124,11 +151,32 @@ internal data class BloomSave(
 
 internal data class BloomScore(val score: Int, val date: String)
 private val bloomWrites = Mutex()
+private val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-internal class ProgressStore(private val prefs: SharedPreferences, language: String = "en") {
+internal class ProgressStore(
+    private val prefs: SharedPreferences, language: String = "en", private val bloomPrefs: SharedPreferences = prefs,
+) {
     val isRussian = language == "ru"
     private val prefix = if (language == "en") "" else "$language:"
     private fun prefKey(name: String) = prefix + name
+    private val endlessLoad = Mutex()
+
+    private val bloomFile by lazy {
+        if (bloomPrefs !== prefs) {
+            val legacy = listOf("", "ru:").flatMap { prefix ->
+                listOf("bloom-run", "bloom-confirmed", "bloom-top").map { prefix + it }
+            }.filter(prefs::contains)
+            if (legacy.isNotEmpty()) {
+                if (!bloomPrefs.getBoolean("migrated", false)) {
+                    val copy = bloomPrefs.edit().putBoolean("migrated", true)
+                    for (key in legacy) if (!bloomPrefs.contains(key)) copy.putString(key, prefs.getString(key, null))
+                    if (!copy.commit()) return@lazy prefs
+                }
+                prefs.edit().apply { legacy.forEach(::remove) }.apply()
+            }
+        }
+        bloomPrefs
+    }
 
     fun settings() = GameSettings(prefs.getBoolean("tapMode", false), prefs.getBoolean("sound", true),
         prefs.getBoolean("haptics", true), prefs.getString("theme", "system") ?: "system")
@@ -170,13 +218,20 @@ internal class ProgressStore(private val prefs: SharedPreferences, language: Str
         .remove(prefKey("level:$key")).remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key")).apply()
 
     fun level(key: String) = array("level:$key", JSONArray::level)
+    suspend fun endless(engine: Engine, tier: Tier, index: Int): Level = endlessLoad.withLock {
+        val key = "endless:${tier.name}:$index"
+        level(key) ?: withContext(Dispatchers.Default + NonCancellable) {
+            engine.endless(tier, index).also { rememberLevel(key, it) }
+        }
+    }
     fun activeRoute() = read("active-board") { it }
     fun openBoard(route: String) = prefs.edit().putString(prefKey("active-board"), route).apply()
     fun closeBoard() = prefs.edit().remove(prefKey("active-board")).apply()
 
     fun rememberLevel(key: String, level: Level, route: String? = null) {
         prefs.edit().apply {
-            if (level(key) == null) putString(prefKey("level:$key"), level.encode())
+            if (key.startsWith("daily:") && result(key) != null) remove(prefKey("level:$key"))
+            else if (level(key) == null) putString(prefKey("level:$key"), level.encode())
             if (route != null) putString(prefKey("active-board"), route)
         }.apply()
     }
@@ -203,6 +258,7 @@ internal class ProgressStore(private val prefs: SharedPreferences, language: Str
             if (progress.hinted.isEmpty()) edit.putDays("clean", days("clean") + day)
         }
         val result = GameResult(millis / 1000, currentRun(completed, streakEnd(now, completed)))
+        if (key.startsWith("daily:")) edit.remove(prefKey("level:$key"))
         edit.putString(prefKey("result:$key"), result.encode()).remove(prefKey("elapsed:$key")).apply()
         return result
     }
@@ -224,50 +280,64 @@ internal class ProgressStore(private val prefs: SharedPreferences, language: Str
             maxRun(completed), currentRun(clean, end), maxRun(clean)) to results.values.toList()
     }
 
-    suspend fun bloom() = bloomWrites.withLock {
-        array("bloom-confirmed", JSONArray::bloomSave) ?: array("bloom-run", JSONArray::bloomSave)
+    private fun savedBloom() =
+        array("bloom-confirmed", bloomFile, JSONArray::bloomSave) ?: array("bloom-run", bloomFile, JSONArray::bloomSave)
+
+    suspend fun bloom() = bloomWrites.withLock { savedBloom() }
+
+    fun leaveBloom(visible: BloomSave) {
+        bloomCheckpoints.launch(start = CoroutineStart.UNDISPATCHED) {
+            bloomWrites.withLock {
+                withContext(Dispatchers.IO) {
+                    val saved = savedBloom() ?: return@withContext
+                    if (saved.run.seed != visible.run.seed || saved.run.ended != null ||
+                        saved.run.at > visible.run.at) return@withContext
+                    // A word can reach disk just before this board is disposed.
+                    val next = if (visible.run.at > saved.run.at) visible else saved.update(saved.run, visible.stamp)
+                    if (next != saved) writeBloom(next, false, null)
+                }
+            }
+        }
     }
     fun clearBloom(closeBoard: Boolean = false) {
-        prefs.edit().remove(prefKey("bloom-run")).remove(prefKey("bloom-confirmed")).apply {
-            if (closeBoard) remove(prefKey("active-board"))
-        }.apply()
+        if (closeBoard) closeBoard()
+        bloomFile.edit().remove(prefKey("bloom-run")).remove(prefKey("bloom-confirmed")).apply()
     }
-    fun bloomScores() = array("bloom-top") {
+    fun bloomScores() = array("bloom-top", bloomFile) {
         items { with(getJSONArray(it)) { BloomScore(getInt(0), getString(1)) } }
     }.orEmpty()
 
     suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
-        bloomWrites.withLock {
-            withContext(NonCancellable) {
-                val (save, payload, top) = withContext(Dispatchers.IO) {
-                    val top = if (record) bloomScores() else emptyList()
-                    val save = state.copy(personalBest = state.personalBest ||
-                        (record && state.run.score > (top.firstOrNull()?.score ?: 0)))
-                    Triple(save, save.pack().toString(), top)
-                }
-                // Keep the confirmed word recoverable until the run snapshot replaces it.
-                if (confirmed != null) {
-                    if (!withContext(Dispatchers.IO) { prefs.edit().putString(prefKey("bloom-confirmed"), payload).commit() })
-                        return@withContext null
-                    confirmed(save)
-                }
-                withContext(Dispatchers.IO) {
-                    val edit = prefs.edit().putString(prefKey("bloom-run"), payload).remove(prefKey("bloom-confirmed"))
-                    if (record) {
-                        val date = Instant.ofEpochMilli(checkNotNull(save.run.ended)).atZone(ZoneId.systemDefault()).toLocalDate()
-                        val scores = (top + BloomScore(save.run.score, date.toString())).sortedByDescending { it.score }.take(10)
-                        edit.putString(prefKey("bloom-top"), JSONArray(scores.map { json(it.score, it.date) }).toString())
-                    }
-                    edit.apply()
-                }
-                save
+        bloomWrites.withLock { writeBloom(state, record, confirmed) }
+
+    private suspend fun writeBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
+        withContext(Dispatchers.IO + NonCancellable) {
+            val top = if (record) bloomScores() else emptyList()
+            val save = state.copy(personalBest = state.personalBest ||
+                (record && state.run.score > (top.firstOrNull()?.score ?: 0)))
+            val payload = save.pack().toString()
+            // Keep the confirmed word recoverable until the run snapshot replaces it.
+            if (confirmed != null) {
+                if (!bloomFile.edit().putString(prefKey("bloom-confirmed"), payload).commit()) return@withContext null
+                confirmed(save)
             }
+            val edit = bloomFile.edit().putString(prefKey("bloom-run"), payload).remove(prefKey("bloom-confirmed"))
+            if (record) {
+                val date = Instant.ofEpochMilli(checkNotNull(save.run.ended)).atZone(ZoneId.systemDefault()).toLocalDate()
+                val scores = (top + BloomScore(save.run.score, date.toString())).sortedByDescending { it.score }.take(10)
+                edit.putString(prefKey("bloom-top"), JSONArray(scores.map { json(it.score, it.date) }).toString())
+            }
+            edit.apply()
+            save
         }
 
     private fun <T> read(key: String, decode: (String) -> T) =
         runCatching { prefs.getString(prefKey(key), null)?.let(decode) }.getOrNull()
 
-    private fun <T> array(key: String, decode: JSONArray.() -> T) = read(key) { JSONArray(it).decode() }
+    private fun <T> array(key: String, decode: JSONArray.() -> T) = array(key, prefs, decode)
+
+    private fun <T> array(key: String, file: SharedPreferences, decode: JSONArray.() -> T) =
+        runCatching { file.getString(prefKey(key), null)?.let { JSONArray(it).decode() } }.getOrNull()
 
     private fun streakEnd(now: LocalDate, completed: Set<Int>): Int {
         val day = now.archiveSize()
@@ -338,7 +408,7 @@ private fun JSONArray.bloomSave(): BloomSave {
     require(span(Cell::r) < 8 && span(Cell::c) < 10)
     require(run.solved.all { it in stage.words.indices } && run.at >= run.startedAt &&
         run.hp in 0.0..1.0 && run.flow in 0.0..1.0 && run.bestFlow in 0.0..1.0)
-    require(run.score >= 0 && run.words == run.found.size && run.found.all { it.isWord(3) })
+    require(run.score >= 0 && run.words in 0..run.found.size && run.found.all { it.isWord(3) })
     require(run.longest in run.found || (run.longest.isEmpty() && run.found.isEmpty()))
     require(run.ended?.let { it == run.at && run.hp == 0.0 } ?: (run.hp > 0.0))
     val stamp = Stamp(getLong(13), getLong(14), if (isNull(16)) null else getInt(16).takeIf { it >= 0 })
