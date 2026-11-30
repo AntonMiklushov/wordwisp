@@ -10,7 +10,7 @@ import kotlin.math.*
 import kotlin.random.Random
 
 private const val RATE = 48000
-private const val FRAMES = RATE * 3 / 2
+private const val TICK_FRAMES = RATE * 15 / 1000
 
 internal enum class Beat { Select, Back, Grid, Bonus, Hidden, Found, Miss, Shuffle, Hint, Win }
 
@@ -48,10 +48,6 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
                 repeat(if (beat == Beat.Win) 5 else 1) {
                     delay(if (beat == Beat.Bonus) 60 else 70)
                     view.performHapticFeedback(tick)
-                }
-                if (beat == Beat.Win) {
-                    delay(100)
-                    view.performHapticFeedback(click)
                 }
             }
         }
@@ -130,62 +126,44 @@ private class Biquad(frequency: Double, twiceQ: Double, private val bandPass: Bo
     }
 }
 
-private fun interface Sample { fun at(seconds: Double): Double }
-
 private fun synthesize(beat: Beat, index: Int): ShortArray {
-    val mix = DoubleArray(FRAMES)
-    var end = 0
-    fun add(delay: Double, duration: Double, sample: Sample) {
-        val start = (delay * RATE).toInt()
-        val count = (duration * RATE).toInt()
-        end = maxOf(end, start + count)
-        repeat(count) { i -> mix[start + i] += sample.at(i.toDouble() / RATE) }
-    }
-    fun click(f0: Double, gain: Double = .30, decay: Double = .05, snap: Double = .05,
-              delay: Double = 0.0, snapFreq: Double = 1900.0) {
+    var pcm = ShortArray(0)
+    fun tick(pitch: Double, gain: Double, delayMs: Int = 0, snap: Double = .30) {
+        val start = delayMs * RATE / 1000
+        pcm = pcm.copyOf(start + TICK_FRAMES)
         val noise = Random(29)
-        val band = Biquad(snapFreq, 2.2, bandPass = true)
-        var phase = 0.0
-        add(delay, decay + .02) { t ->
-            val envelope = when {
-                t < .0015 -> gain * t / .0015
-                t < decay -> gain * (.0001 / gain).pow((t - .0015) / (decay - .0015))
-                else -> .0001 * (1 - (t - decay) / .02)
-            }
-            phase += 2 * PI * f0 / RATE * 2.2.pow(1 - minOf(1.0, t / .012))
-            val x = if (t < .03) (noise.nextDouble() * 2 - 1) * (1 - t / .03).pow(3) else 0.0
-            sin(phase) * envelope + snap * band.next(x)
+        val band = Biquad(3000 * pitch, 3.0, bandPass = true)
+        val lowPass = Biquad(10_000.0, sqrt(2.0), bandPass = false)
+        val highPass = 1 - exp(-2 * PI * 350 / RATE)
+        var low = 0.0
+        repeat(TICK_FRAMES) { i ->
+            val t = i.toDouble() / RATE
+            val attackAndFade = minOf(1.0, t / .0003, (.015 - t) / .002)
+            val transient = snap * band.next(noise.nextDouble() * 2 - 1) * exp(-t / .0018)
+            val body = .11 * sin(2 * PI * 1450 * pitch * t) * exp(-t / .003)
+            val sample = (transient + body) * attackAndFade * gain
+            low += highPass * (sample - low)
+            pcm[start + i] = (lowPass.next(sample - low) * Short.MAX_VALUE).roundToInt().toShort()
         }
     }
-    fun tail(f: Double, duration: Double, gain: Double, delay: Double) = add(delay, duration) { t ->
-        val envelope = if (t < .006) gain * t / .006 else gain * (.0001 / gain).pow(t / duration)
-        sin(2 * PI * f * t) * envelope
-    }
-    val step = 1.045.pow(index)
+    val step = 1.04.pow(index)
     when (beat) {
-        Beat.Select -> click(150 * step)
-        Beat.Back -> click(130 * step, .18, snap = .025)
+        Beat.Select -> tick(step, 1.0)
+        Beat.Back -> tick(.92 * step, .70)
         Beat.Grid -> {
-            click(105.0, .36, .09)
-            click(158.0, .26, .08, delay = .07)
-            tail(210.0, .35, .025, .07)
+            tick(.94, 1.0)
+            tick(1.12, .95, 70)
         }
         Beat.Bonus -> {
-            click(190.0, .22)
-            click(240.0, .20, delay = .06)
+            tick(1.0, .71)
+            tick(1.08, .64, 60)
         }
-        Beat.Found -> click(140.0, .16, snap = .02)
-        Beat.Hidden -> click(105.0, .13, snap = .014)
-        Beat.Miss -> click(80.0, .30, .08, .012, snapFreq = 600.0)
-        Beat.Shuffle -> click(210.0, .10, .03, .03)
-        Beat.Hint -> click(175.0, .22, .06)
-        Beat.Win -> {
-            repeat(6) { click(120 * 1.12.pow(it), .24, delay = it * .07) }
-            listOf(110.0, 165.0, 220.0).forEachIndexed { i, f -> tail(f, .9, .035, .45 + i * .02) }
-        }
+        Beat.Found -> tick(.96, .72)
+        Beat.Hidden -> tick(.93, .64)
+        Beat.Miss -> tick(.85, .78, snap = .19)
+        Beat.Shuffle -> tick(1.05, .63)
+        Beat.Hint -> tick(1.08, .92)
+        Beat.Win -> repeat(6) { tick(.91 * 1.08.pow(it), .91, it * 70) }
     }
-    val lowPass = Biquad(3200.0, 1.4142, bandPass = false)
-    return ShortArray(minOf(FRAMES, end + RATE / 100)) { i ->
-        (lowPass.next(mix[i]).coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
-    }
+    return pcm
 }
