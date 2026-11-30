@@ -15,14 +15,17 @@ private const val DAYS = 3_650
 
 fun main(args: Array<String>) {
     val regenerate = args.toList() == listOf("--regenerate-dailies")
-    require(args.isEmpty() || regenerate) { "Usage: :tools:run [--args=--regenerate-dailies]" }
+    val regenerateRussian = args.toList() == listOf("--regenerate-ru-dailies")
+    require(args.isEmpty() || regenerate || regenerateRussian) {
+        "Usage: :tools:run [--args=--regenerate-dailies | --args=--regenerate-ru-dailies]"
+    }
     val project = generateSequence(File(".").canonicalFile) { it.parentFile }
         .first { it.resolve("tools/data").isDirectory }
     val assets = project.resolve("app/src/main/assets")
     val rows = buildWords(project.resolve("tools/data"), project.resolve("tools/build/generator"))
     val russian = buildRussianLexicon(project.resolve("design/russian/data"))
     buildAssets(assets, AssetBuilder.lexicon(rows), regenerate)
-    buildAssets(assets.resolve("ru"), russian, regenerate, russian = true)
+    buildAssets(assets.resolve("ru"), russian, regenerate || regenerateRussian, russian = true)
 }
 
 private fun buildAssets(assets: File, lexicon: ByteArray, regenerate: Boolean, russian: Boolean = false) {

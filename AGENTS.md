@@ -30,3 +30,5 @@ Read `docs/CONCEPT.md` before changing behavior.
 - Toolchain: `JAVA_HOME=/home/admin/toolchain/jdk-17`,
   `ANDROID_HOME=/home/admin/toolchain/android-sdk`.
 - Check: `sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run`.
+  On a fresh clone, run `python3 -B design/russian/fetch.py` once first
+  (it downloads the Russian sources that `:tools:run` needs).

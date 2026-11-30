@@ -20,7 +20,9 @@ export ANDROID_HOME=/home/admin/toolchain/android-sdk
 sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run :tools:test :app:testDebugUnitTest
 ```
 
-The debug APK is generated in `app/build/outputs/apk/debug/`.
+The debug APK is generated in `app/build/outputs/apk/debug/`. On a fresh clone,
+run `python3 -B design/russian/fetch.py` once before `:tools:run`; it downloads
+the Russian sources (see `design/russian/README.md`).
 
 ## Credits
 

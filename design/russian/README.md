@@ -9,6 +9,7 @@
 | [Google Books Russian 1-grams, shard 1](https://storage.googleapis.com/books/ngrams/books/20200217/rus/1-00001-of-00002.gz) | 20200217, 1,441,632,930 bytes. `966d2f3379d1c72ba5355046b1462cba0a697d5de79721e7e83ce872a6591573`. | Google Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). |
 | [LDNOOBW Russian](https://raw.githubusercontent.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/9a0c3d25120275e97e6974a8abb86caf3fb5fbd1/ru) | 2020-01-01, commit `9a0c3d25120275e97e6974a8abb86caf3fb5fbd1`. `2598adabd2b761733d72a68d8ee4fcc1d2c38f2f85b6ff489985c6ce1d93bf75` | LDNOOBW list contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
 | [Wordwisp review](reviewed.tsv) | 2026-11-30. `d26c546b5f314f83c10ed63cd2ba278068726116e6aac240cfd678f9c4c9662c` | Wordwisp contributors, CC BY-SA 4.0. |
+| [Wordwisp answer review](answer-review.tsv) | F24. `5a2ea1e6d76bce8ea4136c73887cb93f84abbccac6938cf21bdef5268d4bf032` | Wordwisp contributors, CC BY-SA 4.0. |
 | [DAWG-Python reader](https://files.pythonhosted.org/packages/6a/84/ff1ce2071d4c650ec85745766c0047ccc3b5036f1d03559fd46bb38b5eeb/DAWG_Python-0.7.2-py2.py3-none-any.whl) | 0.7.2. `4941d5df081b8d6fcb4597e073a9f60d5c1ccc9d17cd733e8744d7ecfec94ef3` | Mikhail Korobov and contributors, MIT. |
 
 The direct [OpenCorpora XML export](https://opencorpora.org/files/export/dict/dict.opcorpora.xml.bz2) returned HTTP 404 on 2026-11-30. The mirror's embedded metadata identifies its source revision and its notice identifies the licence. Google lists both shards in the [official 1-gram index](https://storage.googleapis.com/books/ngrams/books/20200217/rus/rus-1-ngrams_exports.html), which also gives the CC BY 3.0 notice. Combined transfer is 2,281,949,731 bytes (2.13 GiB). The script validates the published shard size and MD5 as well as the pinned SHA-256 of each compressed stream.
@@ -27,10 +28,38 @@ sh ./gradlew :tools:run
 The fetch validates the small source files and, if the validated cache is
 missing, streams the two pinned Google Books shards. The build writes `data/surface-counts.tsv.gz` as a smaller cache of dictionary-matched counts. With that cache present, remove the two shard aggregates to reclaim disk space. To rebuild with an expanded dictionary or changed rejection policy, stream both shards again. Data files and benchmark caches are ignored by Git.
 
-- Normalize case and fold Ё to Е, before lookup and deduplication. Single-word Cyrillic spellings are the lexicon unit. Proper-name, abbreviation, typo and distortion analyses are excluded. A spelling with an independent common-word analysis stays eligible.
-- A ranked grid candidate has an OpenCorpora nominative singular noun lemma. Archaic, literary, colloquial, slang and plural-only readings remain bonus material. The tier's rank cap sets the commonness cutoff. Ranked nouns beyond the tier cap and otherwise valid inflections can count as bonuses.
-- Every single Cyrillic entry in LDNOOBW is hidden unless reviewed otherwise. The [reviewed additions](reviewed.tsv) cover conspicuous missing mat, slurs, Cyrillic equivalents of listed transliterations and independently reviewed false positives. Match both surface and lemma spelling and take the stricter class across homographs. Hide ordinary profanity as accepted and unlisted. Reject reviewed slurs with primarily derogatory use. Ambiguous words such as «чурка» are hidden. There is no blanket substring rule.
-- Sum untagged Google Books match counts for 1950–2019 inclusive. Untagged rows include multiple parts of speech, so split ambiguous spellings equally among their distinct (folded lemma, POS) analyses, in integer millionths. Rank all attested lemma/POS pairs together by total, then by spelling and POS. Grid nouns use their noun rank. Other forms use the best available lemma rank. Corpus ranks reflect book language and ambiguous words can inherit some frequency from unrelated senses or names.
+Both Daily archives are append-only by default. For an authorized pre-release
+rebuild of the Russian archive, run
+`sh ./gradlew :tools:run --args=--regenerate-ru-dailies`. This preserves the
+English archive.
+
+- Normalize case and fold Ё to Е before lookup and deduplication. Proper
+  names and abbreviations do not supply accepted forms, but matching
+  spellings count as competing readings for frequency attribution. Typos
+  and distortions do not supply evidence.
+- Grid answers require a nominative singular noun analysis. The
+  [answer review](answer-review.tsv) keeps marked slang, criminal argot,
+  regional or archaic readings, rare units and name-like readings as
+  bonus words. The review follows the [English audit](../gameplay/F20-word-review.md).
+  The sources include [Gramota on archaic readings](https://gramota.ru/biblioteka/spravochniki/russkij-yazyk-kratkij-teoreticheskij-kurs-dlya-shkolnikov/staroslavyanizmy)
+  and the [BIPM table of CGS units](https://www.bipm.org/documents/20126/41483022/si_brochure_8.pdf/632d85cd-cd9f-cfae-21d2-9ffcfc2bb198).
+- Sum untagged Google Books match counts for 1950–2019. Ambiguous spellings
+  normally split their counts among their distinct folded lemma/POS
+  analyses. A noun with an ambiguous headword gets no credit for that
+  spelling. Its frequency uses obliques with one common-word analysis,
+  excluding those shared with a proper-name paradigm of the same lemma.
+  The review's `keep` rows identify established everyday noun readings
+  whose shared obliques may contribute their split counts. They still
+  receive no headword credit. Keep a homograph only if the resulting
+  evidence puts it in the top 40,000 across parts of speech. Sort frequency
+  ties by lemma and then POS.
+- Combine single-word LDNOOBW entries, [exact reviews](reviewed.tsv) and
+  the [surface and lemma root filter](build.py#L24). Profane forms are
+  accepted as hidden bonuses and excluded from grids. The explicit
+  overlap allow list protects innocent words such as ебонит, ссуда,
+  опоссум, педикюр and страховать forms. Exact slur spellings and their
+  inflections are accepted as hidden forms, with unranked counts where
+  the pinned cache lacked them.
 - `data/answers.tsv` is lemma and rank; a committed copy at `answers.tsv` lets the engine tests run on a fresh clone. `data/bonus.tsv` is form, rank and listed/hidden flag, including answer forms when they are outside a particular grid. Rank zero denotes unattested lemmas. `data/lexicon.tsv` projects lengths 3–8 into the prototype format with a zero SCOWL column. `stats.json` records noncumulative answer-length bands, letter counts, vowel share for ranks ≤20k, and distinct candidate multisets by length before tier-specific caps.
 
 ## Game assets
@@ -53,26 +82,31 @@ The copy of `design/generator/final-proto/` is pinned to `f04634d72754457282d69e
 
 R1 uses the English cutoffs in the Russian cross-POS rank universe, ≤5k for lengths 3–4 and ≤12k for 5+. All eligible obvious 5+ answers and at least two thirds of all eligible obvious answers must be placed. P@n, b50 and miss5k use the PROPOSAL model with all listed forms. E skips auto-found words and scores the rank depth of the rarest required word at each chosen length. The diagnostic surface-frequency order uses the same grids, word sets and formulas with directly observed form counts. The benchmark orders certified roots by lemma-order probe E and uses the copied generator's Endless fallback. These measurements predate the v5 port and its Russian golden fixtures.
 
-## Dictionary results
+## Dictionary results after F24
 
-56,608 ranked answer nouns, with 4,460 additional noun candidates missing a
-corpus rank. 2,607,887 listed spellings and 564 hidden spellings. The
-complete noncumulative counts and folded alphabet totals are in
-[stats.json](stats.json). Ranks ≤20k have 41.01% vowels.
+54,402 ranked answer nouns and 2,608,577 spellings,
+including 1,055 hidden forms (638 at lengths 3–8).
+The automated evidence check withdrew 2,126 of
+2,835 ambiguous noun readings. The manual review
+records 120 exclusions and
+64 everyday readings eligible for split oblique counts.
+The [root overlap allow list](build.py#L25) records the innocent stems
+checked against the corpus. Ranks up to 20,000 have
+40.97% vowels.
 
 | Length | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ranked nouns | 534 | 1,863 | 3,925 | 5,599 | 7,090 | 7,548 |
-| Wheel-eligible multisets before tier caps | 456 | 1,571 | 3,391 | 5,217 | 6,733 | 7,328 |
+| Ranked nouns | 444 | 1,613 | 3,542 | 5,241 | 6,714 | 7,255 |
+| Wheel-eligible multisets before tier caps | 386 | 1,403 | 3,120 | 4,909 | 6,397 | 7,050 |
 
 | Generated file | SHA-256 |
 | --- | --- |
-| `data/answers.tsv` | `d38fd36fc83aca5da82400854925d691992444f0d8c126030d60b50c1399061b` |
-| `data/bonus.tsv` | `8548005fded54b8dd9d2ae1e5fa74e4c5028a8540218b6327f2974d4edb5d5f9` |
-| `data/lexicon.tsv` | `5b38275c4cb5411b7dcd6f125e3c225c246c1a75113e2adcbb65213c3c67788e` |
+| `data/answers.tsv` | `fe0f882d9cd56be41571424013423102a9fcd919b76ce4a9a6eafd32fad9f26c` |
+| `data/bonus.tsv` | `4cca740a1b60fba88b0d40fb83981b9579dc4891c176a4dc4526aaf7d033a706` |
+| `data/lexicon.tsv` | `976125c1aab32ef7568ab423181aef44288ed8b67b42fc26ae71986a9f695da8` |
 | `data/surface-counts.tsv.gz` | `8b8dca740edab62e537e8b727ded9547d5f3ed868cc0e7ea3ae75f4c9097458e` |
 
-## Tier results
+## Historical tier results before F24
 
 The initial screen used every 16th rank-sorted candidate from the first
 shard to compare the unmodified English caps with Russian wheel lengths.
@@ -161,7 +195,7 @@ baseline. The frequent surface-first misses give a reason to teach the
 noun rule before the first trace. The measurement keeps existing root
 order and generation gates.
 
-### Bonus asset
+### Historical bonus asset sizing
 
 Sizes in bytes use raw DEFLATE at level 9 with zlib 1.3.1. The text
 baseline stores spelling and a listed/hidden flag in UTF-8. The front-coded
