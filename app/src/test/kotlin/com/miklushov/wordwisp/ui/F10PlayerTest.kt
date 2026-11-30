@@ -27,18 +27,18 @@ class F10PlayerTest {
     @Test fun missingBootCountAfterReportedZeroUsesWallTime() = withBloom(bootCount = 0) { resolver, restart ->
         assertTrue(Settings.Global.putString(resolver, Settings.Global.BOOT_COUNT, null))
         assertNull(Settings.Global.getString(resolver, Settings.Global.BOOT_COUNT))
-        restart(120_000, 1_000)
+        restart(3_600_000, 1_000)
 
         assertTrue("Bloom survived 120 seconds of wall time with no boot count (HP ${hp()})", exists("bloom-result"))
     }
 
     @Test fun unknownBootCountResumesWallDrainAfterRollback() = withBloom(bootCount = -1) { _, restart ->
         restart(-3_600_000, 0)
-        assertEquals("The rollback itself consumes zero HP", 1.0, hp()!!.toDouble(), .001)
+        assertEquals("The rollback itself consumes zero HP", .5, hp()!!.toDouble(), .001)
         restart(10_000, 10_000)
 
         assertEquals("Bloom must drain for the 10 seconds after rollback",
-            1.0 - 10 * BloomRules.drainPerSecond(1), hp()!!.toDouble(), .001)
+            .5 - 10 * BloomRules.drainPerSecond(1), hp()!!.toDouble(), .001)
     }
 
     private fun withBloom(
@@ -60,7 +60,7 @@ class F10PlayerTest {
             key(session.intValue) { App(engine, prefs, { launchDate }, { wall }, { monotonic }) }
         }
         awaitBloom()
-        assertEquals(1f, hp())
+        assertEquals(.5f, hp()) // v2 start HP
         test(resolver) { wallDelta, monotonicDelta ->
             runOnIdle {
                 wall += wallDelta

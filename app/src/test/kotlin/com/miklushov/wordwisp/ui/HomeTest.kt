@@ -273,8 +273,10 @@ class HomeTest {
             runBlocking {
                 for ((day, score) in listOf(925, 470).withIndex()) {
                     val timestamp = monday.plusDays(day.toLong()).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
-                    val run = BloomRun.start(engine, timestamp, timestamp).advance(timestamp + 45_000).copy(score = score)
-                    store.saveBloom(BloomSave(run, Stamp(timestamp + 45_000, 45_000, 1)), record = true, confirmed = null)
+                    val start = BloomRun.start(engine, timestamp, timestamp)
+                    val elapsed = start.msUntilEmpty() + 1_000
+                    val run = start.advance(timestamp + elapsed).copy(score = score)
+                    store.saveBloom(BloomSave(run, Stamp(timestamp + elapsed, elapsed, 1)), record = true, confirmed = null)
                 }
             }
             store.clearBloom()

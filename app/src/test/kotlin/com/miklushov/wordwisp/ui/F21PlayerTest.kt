@@ -110,17 +110,19 @@ class F21PlayerTest {
         click("mode:bloom")
         await("hp")
         backToHome()
-        runOnIdle { now.longValue = clock + 50_000 }
+        runOnIdle { now.longValue = clock + lifetime + 5_000 }
         changeLanguage()
         click("mode:bloom")
         await("bloom-result")
-        onNodeWithText("Время 0:45", useUnmergedTree = true).assertExists()
+        onNodeWithText("Время ${lifetime / 60_000}:${(lifetime / 1_000 % 60).toString().padStart(2, '0')}", useUnmergedTree = true).assertExists()
         backToHome()
         changeLanguage()
         click("mode:bloom")
         await("hp")
         val hp = motionTag("hp").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
-        assertEquals("Only 30 seconds have elapsed in the English run", 1f - 30f / 45f, hp, 0.01f)
+        val elapsed = (lifetime + 5_000 - 20_000) / 1_000.0 // the English run started 20 s after the Russian one
+        assertEquals("Only $elapsed seconds have elapsed in the English run",
+            (.5 - elapsed * com.miklushov.wordwisp.engine.BloomRules.drainPerSecond(1)).toFloat(), hp, 0.01f)
     }
 
     @Test fun legacyDailyResumesInEnglishAndKeepsItsHintAcrossSwitches() = withApp(
@@ -170,7 +172,7 @@ class F21PlayerTest {
             val start = BloomRun.start(engine, clock, clock)
             val word = start.stage.words.maxBy { it.word.length }.word
             val run = start.submit(engine, word, clock).first
-            val prior = run.advance(clock + 60_000).copy(score = run.score / 2)
+            val prior = run.advance(clock + 3_600_000) /* v2: ended */.copy(score = run.score / 2)
             runBlocking {
                 store.saveBloom(BloomSave(prior, Stamp(clock + 60_000, 60_000, 1)), true, null)
                 store.saveBloom(BloomSave(run, Stamp(clock, 0, 1)), false, null)
@@ -212,7 +214,7 @@ class F21PlayerTest {
         click("mode:bloom")
         await("hp")
         inspect("game")
-        runOnIdle { now.longValue += 60_000 }
+        runOnIdle { now.longValue += 3_600_000 }
         await("bloom-result")
         inspect("bloom-result")
         val ended = requireNotNull(runBlocking { store.bloom() }?.run?.ended)
@@ -251,6 +253,9 @@ class F21PlayerTest {
             RuntimeEnvironment.setFontScale(original)
         }
     }
+
+    /** A fresh run's lifetime at stage 1 under the current Bloom rules (v2: 150 s). */
+    private val lifetime = (.5 / com.miklushov.wordwisp.engine.BloomRules.drainPerSecond(1) * 1_000).toLong()
 
     private fun ComposeUiTest.await(tag: String) =
         waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis = 5_000, useUnmergedTree = true)

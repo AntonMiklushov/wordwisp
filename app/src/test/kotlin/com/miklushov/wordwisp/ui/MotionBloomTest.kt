@@ -146,8 +146,8 @@ class MotionBloomTest {
         assertEquals("The run starts with the chosen seed's board", run.before, run.saved())
 
         run.now = run.seed + 12_000
-        waitUntil("Bloom drained before the first solve", 3_000) { hp() < 1 }
         var expected = run.before.advance(run.now)
+        waitUntil("Bloom drained before the first solve", 3_000) { abs(hp() - expected.hp) < .0001 }
         for (word in run.before.stage.words.dropLast(1)) {
             val before = run.snapshot()
             motionTrace(word.word)

@@ -59,7 +59,7 @@ class F8PlayerTest {
 
     @Test fun leavingBloomResultCannotLeaveAnOrphanedResumeRoute() = withApp { session ->
         open("mode:bloom", "hp")
-        runOnIdle { session.now.longValue += 120_000 }
+        runOnIdle { session.now.longValue += 3_600_000 }
         await("bloom-result")
         val saved = session.prefs.value
         assertTrue(saved.contains("bloom-run"))

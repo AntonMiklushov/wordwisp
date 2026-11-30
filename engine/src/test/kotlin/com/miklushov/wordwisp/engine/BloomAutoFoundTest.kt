@@ -33,7 +33,7 @@ class BloomAutoFoundTest {
         assertEquals(solved + lord + led, afterCrossing.solved)
         assertEquals(run.found + setOf("lord", "led"), afterCrossing.found)
         assertEquals(lordPoints, afterCrossing.score)
-        assertEquals(0.62, afterCrossing.hp, 1e-12)
+        assertEquals(0.8, afterCrossing.hp, 1e-12)
         assertEquals(0.205, afterCrossing.flow, 1e-12)
         assertEquals(afterCrossing to BloomEvent(Trace.Found, 0, false), afterCrossing.submit(engine, "led", 0))
 

@@ -174,7 +174,7 @@ class F6PlayerTest {
         open("mode:bloom", "hp")
         runOnIdle {
             Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, 15)
-            session.wall += 120_000
+            session.wall += 3_600_000
             session.uptime += 1_000
         }
         session.remount()

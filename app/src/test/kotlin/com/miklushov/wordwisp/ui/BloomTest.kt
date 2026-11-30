@@ -21,6 +21,7 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.core.view.WindowCompat
 import com.miklushov.wordwisp.LANGUAGE_KEY
+import com.miklushov.wordwisp.engine.BloomRules
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Cell
 import com.miklushov.wordwisp.engine.CustomResult
@@ -34,6 +35,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToLong
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,6 +43,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+internal fun BloomRun.msUntilEmpty() = ceil(hp / BloomRules.drainPerSecond(stage.stage) * 1_000).toLong()
 
 private val bloomLaunchDate = LocalDate.of(2026, 11, 30)
 private fun LocalDate.noonMillis() = atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -86,7 +90,7 @@ class BloomTest {
         resumeBloom()
         assertRun(expected, allowLowerHp = true)
 
-        session.restart(expected.at + 60_000)
+        session.restart(expected.at + expected.msUntilEmpty() + 1_000)
         resumeBloom()
         await("bloom-result")
         assertTrue(number(expected.score).containsMatchIn(text("score")))
@@ -106,21 +110,20 @@ class BloomTest {
             await("wheel")
             await("score")
             assertEquals("New run score", "0", text("score"))
-            var scored: BloomRun? = null
-            if (i == 1 || i == 4) {
-                var run = BloomRun.start(session.engine, date.noonMillis(), date.noonMillis())
+            var run = BloomRun.start(session.engine, date.noonMillis(), date.noonMillis())
+            val scored = i == 1 || i == 4
+            if (scored) {
                 val words = run.stage.words.map { it.word }.let { if (i == 1) it else it.take(1) }
                 for (word in words) {
                     drag(word, run.stage.wheel.length)
                     run = run.submit(session.engine, word, session.clock.now).first
                     assertRun(run)
                 }
-                scored = run
             }
-            scores[date] = scored?.score ?: 0
-            moveClock(session.clock, date.noonMillis() + 60_000)
+            scores[date] = run.score
+            moveClock(session.clock, run.at + run.msUntilEmpty() + 1_000)
             await("bloom-result")
-            if (scored != null) assertResult(scored.advance(session.clock.now), best = scores.values.max())
+            if (scored) assertResult(run.advance(session.clock.now), best = scores.values.max())
             if (i >= 10) {
                 assertEquals("The fixtures give two distinct positive scores and zero", 3, scores.values.toSet().size)
                 assertTopTen(scores)

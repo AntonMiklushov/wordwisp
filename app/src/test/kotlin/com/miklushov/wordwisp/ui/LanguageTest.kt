@@ -423,7 +423,7 @@ class LanguageTest {
             waitUntil(timeoutMillis = 5_000) { expectedScore in texts("score") }
         }
         assertEquals("Bloom fixture word count", words, run.words)
-        runOnIdle { app.clock.value += 60_000 }
+        runOnIdle { app.clock.value += run.msUntilEmpty() + 1_000 }
         mainClock.advanceTimeBy(1_000)
         await("bloom-result")
         return run

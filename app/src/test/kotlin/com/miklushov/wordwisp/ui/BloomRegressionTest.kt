@@ -65,9 +65,10 @@ class BloomRegressionTest {
         val saved = run.advance(session.clock.wall)
         assertHp(saved.hp)
 
-        session.restart(wall = session.clock.wall - 3_600_000, monotonic = session.clock.monotonic + 60_000)
+        session.restart(wall = session.clock.wall - 3_600_000,
+            monotonic = session.clock.monotonic + saved.msUntilEmpty() + 1_000)
         openBloomEntry()
-        waitUntil("Bloom expires after 60 s of monotonic elapsed time despite a wall-clock rollback", 4_000) {
+        waitUntil("Bloom expires after its remaining lifetime elapses despite a wall-clock rollback", 4_000) {
             exists("bloom-result")
         }
         tag("bloom-result").assertIsDisplayed()
@@ -153,7 +154,7 @@ class BloomRegressionTest {
         }
     }
 
-    @Test fun leaderboardUsesTheDateOfDeathWhileTheAppWasClosed() = withBloom(runDay.millis(23, 58, 15)) { session ->
+    @Test fun leaderboardUsesTheDateOfDeathWhileTheAppWasClosed() = withBloom(runDay.millis(23, 55)) { session ->
         val start = session.clock.wall
         val run = BloomRun.start(session.engine, start, start)
         openBloom()

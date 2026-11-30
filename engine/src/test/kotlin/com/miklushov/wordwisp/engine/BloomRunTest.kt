@@ -1,6 +1,8 @@
 package com.miklushov.wordwisp.engine
 
+import kotlin.math.ceil
 import kotlin.math.exp
+import kotlin.math.ln
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,18 +15,18 @@ class BloomRunTest {
     private val tolerance = 1e-12
 
     @Test
-    fun drainIncreasesByEightPercentPerStage() {
-        assertEquals(1.0 / 45, BloomRules.drainPerSecond(1), tolerance)
-        assertEquals(0.024, BloomRules.drainPerSecond(2), tolerance)
-        assertEquals(0.0279936, BloomRules.drainPerSecond(4), tolerance)
+    fun drainIncreasesLogarithmicallyWithStage() {
+        assertEquals(1.0 / 300, BloomRules.drainPerSecond(1), tolerance)
+        assertEquals((1 + 2.5 * ln(2.0)) / 300, BloomRules.drainPerSecond(2), tolerance)
+        assertEquals((1 + 2.5 * ln(4.0)) / 300, BloomRules.drainPerSecond(4), tolerance)
     }
 
     @Test
     fun restorationIsPerLetterAndHalvedForBonus() {
-        assertEquals(0.09, BloomRules.restore(3, bonus = false), tolerance)
-        assertEquals(0.24, BloomRules.restore(8, bonus = false), tolerance)
-        assertEquals(0.045, BloomRules.restore(3, bonus = true), tolerance)
-        assertEquals(0.12, BloomRules.restore(8, bonus = true), tolerance)
+        assertEquals(0.2, BloomRules.restore(3, bonus = false), tolerance)
+        assertEquals(0.7, BloomRules.restore(8, bonus = false), tolerance)
+        assertEquals(0.1, BloomRules.restore(3, bonus = true), tolerance)
+        assertEquals(0.35, BloomRules.restore(8, bonus = true), tolerance)
     }
 
     @Test
@@ -71,35 +73,38 @@ class BloomRunTest {
     fun advanceDrainsAtTheCurrentStageAndDecaysFlowExponentially() {
         val initial = freshRun()
         val run = initial.copy(stage = engine.bloomNext(initial.seed, initial.stage), flow = 0.8)
+        val rate = BloomRules.drainPerSecond(run.stage.stage)
         val afterTen = run.advance(start + 10_000)
         assertEquals(start + 10_000, afterTen.at)
-        assertEquals(0.76, afterTen.hp, tolerance)
+        assertEquals(run.hp - 10 * rate, afterTen.hp, tolerance)
         assertEquals(0.8 * exp(-1.0), afterTen.flow, tolerance)
         assertNull(afterTen.ended)
         val afterTwenty = afterTen.advance(start + 20_000)
-        assertEquals(0.52, afterTwenty.hp, tolerance)
+        assertEquals(run.hp - 20 * rate, afterTwenty.hp, tolerance)
         assertEquals(0.8 * exp(-2.0), afterTwenty.flow, tolerance)
     }
 
     @Test
     fun advanceStopsAtZeroEvenAfterAnHourAway() {
         val run = freshRun().copy(flow = 0.8, bestFlow = 0.8)
-        val death = start + 45_000
+        val rate = BloomRules.drainPerSecond(run.stage.stage)
+        val lifetime = run.hp / rate * 1_000
+        val death = start + ceil(lifetime).toLong()
         val before = run.advance(death - 1)
         assertNull(before.ended)
-        assertEquals(1.0 / 45_000, before.hp, tolerance)
+        assertEquals(run.hp - rate * ((death - 1 - start) / 1_000.0), before.hp, tolerance)
         val ended = run.advance(start + 3_600_000)
         assertEquals(death, ended.ended)
         assertEquals(death, ended.at)
         assertEquals(0.0, ended.hp, 0.0)
-        assertEquals(0.8 * exp(-4.5), ended.flow, tolerance)
+        assertEquals(0.8 * exp(-lifetime / 10_000), ended.flow, tolerance)
         assertEquals(ended, run.advance(death))
     }
 
     @Test
     fun aSubmissionAtOrAfterDeathCannotChangeTheEndedRun() {
         val run = freshRun()
-        val death = start + 45_000
+        val death = start + ceil(run.hp / BloomRules.drainPerSecond(run.stage.stage) * 1_000).toLong()
         val expired = run.copy(hp = 0.0, at = death, ended = death)
         for ((before, time) in listOf(run to death, expired to (death + 1_000))) {
             val (after, event) = before.submit(engine, "live", time)
@@ -111,14 +116,14 @@ class BloomRunTest {
 
     @Test
     fun gridWordScoresWithDecayedFlowBeforeAddingItsOwnFlow() {
-        val run = freshRun().copy(hp = 0.9, flow = 0.6, bestFlow = 0.6)
+        val run = freshRun().copy(hp = 0.65, flow = 0.6, bestFlow = 0.6)
         val (after, event) = run.submit(engine, "LIVE", start + 10_000)
         // Seed 0's common four-letter grid word rounds to 30 before the increment and 35 after it.
         assertEquals(BloomEvent(Trace.Grid(0), 30, false), event)
         assertEquals(30, after.score)
         assertEquals(setOf("live"), after.found)
         assertEquals(setOf(0), after.solved)
-        assertEquals(0.9 - 10.0 / 45 + 0.12, after.hp, tolerance)
+        assertEquals(run.hp - 10 * BloomRules.drainPerSecond(run.stage.stage) + 0.3, after.hp, tolerance)
         assertEquals(0.6 * exp(-1.0) + 0.105, after.flow, tolerance)
     }
 
@@ -146,7 +151,7 @@ class BloomRunTest {
         assertEquals(25, after.score)
         assertEquals(setOf("arse"), after.found)
         assertEquals(run.solved, after.solved)
-        assertEquals(0.86, after.hp, tolerance)
+        assertEquals(0.95, after.hp, tolerance)
         assertEquals(0.4525, after.flow, tolerance)
     }
 
@@ -164,11 +169,11 @@ class BloomRunTest {
         val (first, firstEvent) = run.submit(engine, "live", start)
         assertEquals(BloomEvent(Trace.Grid(0), 25, false), firstEvent)
         assertEquals(run.stage, first.stage)
-        val (next, lastEvent) = first.submit(engine, "lie", start + 30_000)
-        // The final word scores 10. HP rises from 1/3 to 1/3 + 0.09, giving 10 clear points.
-        assertEquals(BloomEvent(Trace.Grid(1), 20, true), lastEvent)
-        assertEquals(45, next.score)
-        assertEquals(1.0 / 3 + 0.09, next.hp, tolerance)
+        val (next, lastEvent) = first.submit(engine, "lie", start + 60_000)
+        // The final word scores 10 and restores HP from 0.6 to 0.8, giving 15 clear points.
+        assertEquals(BloomEvent(Trace.Grid(1), 25, true), lastEvent)
+        assertEquals(50, next.score)
+        assertEquals(0.8, next.hp, tolerance)
         assertEquals(engine.bloomNext(run.seed, run.stage), next.stage)
         assertEquals(setOf("live", "lie"), next.found)
     }
@@ -177,7 +182,7 @@ class BloomRunTest {
     fun bonusWordScoresOnlyOnceAcrossStages() {
         val (withBonus, first) = freshRun().copy(hp = 0.8).submit(engine, "evil", start)
         assertEquals(BloomEvent(Trace.Bonus, 15, false), first)
-        assertEquals(0.86, withBonus.hp, tolerance)
+        assertEquals(0.95, withBonus.hp, tolerance)
         assertEquals(0.0525, withBonus.flow, tolerance)
         val (firstGrid, _) = withBonus.submit(engine, "live", start + 1_000)
         val (nextStage, clear) = firstGrid.submit(engine, "lie", start + 2_000)
@@ -203,7 +208,7 @@ class BloomRunTest {
     }
 
     private fun freshRun(seed: Long = 0) = BloomRun(
-        seed = seed, stage = engine.bloomStart(seed), startedAt = start, hp = 1.0, flow = 0.0,
+        seed = seed, stage = engine.bloomStart(seed), startedAt = start, hp = 0.5, flow = 0.0,
         at = start, score = 0, found = emptySet(), solved = emptySet(), words = 0, longest = "",
         bestFlow = 0.0, ended = null,
     )
