@@ -29,8 +29,6 @@ import com.miklushov.wordwisp.engine.Trace
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlin.math.*
 
@@ -75,7 +73,7 @@ internal fun PlayArea(
     var finger by remember { mutableStateOf<Offset?>(null) }
     val touching by remember { derivedStateOf { finger != null } }
     val trails = remember { mutableStateMapOf<Trail, TrailLink>() }
-    var releasedTail by remember { mutableStateOf<Pair<Trail, Offset>?>(null) }
+    var releasedTail by remember { mutableStateOf<ReleasedTail?>(null) }
     var glyphs by remember { mutableStateOf(letters.mapIndexed { id, letter ->
         WheelGlyph(letter, order.indexOf(id).toFloat() / pitches, 1f)
     }) }
@@ -158,7 +156,7 @@ internal fun PlayArea(
     fun finish(submitWord: Boolean) {
         val traced = if (currentAcceptsInput()) selectedWord() else ""
         val slots = selection
-        if (slots.isNotEmpty()) finger?.let { releasedTail = Trail(letters, slots) to it }
+        if (slots.isNotEmpty()) finger?.let { releasedTail = ReleasedTail(Trail(letters, slots), it) }
         selection = emptyList()
         finger = null
         if (traced.isNotEmpty()) {
@@ -208,16 +206,11 @@ internal fun PlayArea(
                     if (!active) trails.remove(trail)
                 }
             }
-            val liveTail = touching && selection.isNotEmpty()
-            val blob = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-            LaunchedEffect(touching) {
-                finger?.let { blob.snapTo(it) }
-                snapshotFlow { finger ?: releasedTail?.second }.filterNotNull().collectLatest {
-                    blob.animateTo(it, spring(.84f, 790f))
-                }
+            val release = releasedTail
+            if (release != null) LaunchedEffect(release) {
+                release.reach.animateTo(0f, retractSpring)
+                if (releasedTail == release) releasedTail = null
             }
-            val tailReach = animateFloatAsState(if (liveTail) 1f else 0f, retractSpring,
-                finishedListener = { if (it == 0f && finger == null) releasedTail = null })
             val path = remember { Path() }
             Canvas(Modifier.matchParentSize()) {
                 val offset = wheelOrigin - controlsOrigin
@@ -238,11 +231,19 @@ internal fun PlayArea(
                     if (previous != null) path.bridgePath(previous.first, previous.second, at, radius, .5f * reach)
                     discs[trail] = at to radius
                 }
-                val tip = discs[if (finger != null && activeTrail.slots.isNotEmpty()) activeTrail else releasedTail?.first]
-                val reach = tailReach.value.coerceIn(0f, 1f)
-                if (tip != null && reach > 0f && unit > 0f) {
-                    val end = tip.first + (blob.value - tip.first) * reach
-                    path.tailShape(tip.first, tip.second, end, unit * reach)
+                val touch = finger?.takeIf { activeTrail.slots.isNotEmpty() }
+                val retracting = releasedTail
+                val tailTrail = if (touch != null) activeTrail else retracting?.trail
+                val blob = touch ?: retracting?.point
+                val reach = if (touch != null) 1f else retracting?.reach?.value?.coerceIn(0f, 1f) ?: 0f
+                if (tailTrail != null && blob != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
+                    val used = generateSequence(tailTrail.parent) { it.parent }.mapNotNull(discs::get).toList()
+                    val tailUnit = unit * reach
+                    val (end, radius) = tailEnd(tip.first, blob, reach, used, tailUnit)
+                    val toFinger = blob - tip.first
+                    val toEnd = end - tip.first
+                    if (toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f)
+                        path.tailShape(tip.first, tip.second, end, radius, tailUnit)
                 }
                 translate(offset.x, offset.y) { drawPath(path, p.accent) }
             }
@@ -459,6 +460,10 @@ private class TrailLink(val centers: List<Offset>) {
     val reach = Animatable(0f)
 }
 
+private class ReleasedTail(val trail: Trail, val point: Offset) {
+    val reach = Animatable(1f)
+}
+
 private class WheelGlyph(val letter: Char, turn: Float, scale: Float) {
     val turn = Animatable(turn)
     val scale = Animatable(scale)
@@ -523,9 +528,29 @@ private fun Path.circlePath(c: Offset, r: Float) {
     if (r > 0f) asAndroidPath().addCircle(c.x, c.y, r, android.graphics.Path.Direction.CCW)
 }
 
-private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, unit: Float) {
+internal fun tailEnd(
+    tip: Offset, blob: Offset, reach: Float, used: List<Pair<Offset, Float>>, tailUnit: Float,
+): Pair<Offset, Float> {
+    var end = if (reach == 1f) blob else tip + (blob - tip) * reach
+    val distance = (tip - end).getDistance()
+    val radius = maxOf(14f * tailUnit, 17f * tailUnit - distance / 28)
+    val back = if (distance > 0f) (tip - end) / distance else Offset(1f, 0f)
+    // Each step exits an overlapping disc along the same ray, so it cannot reenter that disc.
+    repeat(used.size) {
+        val (center, discRadius) = used.firstOrNull { (center, discRadius) ->
+            val clearance = discRadius + radius
+            discRadius > 0f && (end - center).getDistanceSquared() < clearance * clearance
+        } ?: return end to radius
+        val delta = end - center
+        val along = delta.x * back.x + delta.y * back.y
+        val clearance = discRadius + radius + 1f
+        end += back * (sqrt(clearance * clearance - delta.getDistanceSquared() + along * along) - along)
+    }
+    return end to radius
+}
+
+private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float, unit: Float) {
     val d = (blob - last).getDistance()
-    val r = maxOf(14f, 17f - d / unit / 28) * unit
     if (d < radius - r * .5f) return
     val spread = (.6f - (d - radius) / unit / 220).coerceIn(.1f, .55f)
     bridgePath(last, radius, blob, r, spread, neck = minOf(.40f * radius, .75f * r))
