@@ -14,22 +14,26 @@ private const val FRAMES = RATE * 3 / 2
 
 internal enum class Beat { Select, Back, Grid, Bonus, Hidden, Found, Miss, Shuffle, Hint, Win }
 
+internal val LocalFeedback = staticCompositionLocalOf<((Beat, Int) -> Unit)?> { null }
+
 internal val softTick
     get() = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_FREQUENT_TICK else Haptic.CLOCK_TICK
 
 @Composable
-internal fun rememberFeedback(): (Beat, Int) -> Unit {
+internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current): (Beat, Int) -> Unit {
+    LocalFeedback.current?.let { return it }
     val view = LocalView.current
-    val settings = LocalGameSettings.current
     val scope = rememberCoroutineScope()
-    val sound = remember(settings.sound) { if (settings.sound) ClickPlayer() else null }
-    if (sound != null) {
-        LaunchedEffect(sound) { withContext(Dispatchers.Default) { sound.prepare() } }
-        DisposableEffect(sound) { onDispose(sound::close) }
+    val sound = remember { ClickPlayer() }
+    var prepared by remember { mutableStateOf(false) }
+    if (settings.sound && !prepared) {
+        SideEffect { prepared = true }
     }
-    return remember(view, sound, scope, settings.haptics) {
+    if (prepared) LaunchedEffect(sound) { withContext(Dispatchers.Default) { sound.prepare() } }
+    DisposableEffect(sound) { onDispose(sound::close) }
+    return remember(view, sound, scope, settings.sound, settings.haptics) {
         feedback@{ beat, index ->
-            sound?.play(beat, index)
+            if (settings.sound) sound.play(beat, index)
             if (!settings.haptics) return@feedback
             val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
             val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY

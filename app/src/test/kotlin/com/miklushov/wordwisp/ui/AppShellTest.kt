@@ -181,8 +181,8 @@ class AppShellTest {
         shell.restart(launch.plusDays(2))
         openPuzzle("daily")
         val touched = hint(third)
-        assertEquals(Trace.Bonus, shell.engine.classify(third, "clot", emptySet()))
-        drag("clot", third)
+        val bonus = bonusWord(shell.engine, third)
+        drag(bonus, third)
         solve(third)
         assertShare(third, 3, "Wed", setOf(touched), 1, 3)
         backToHome()
@@ -238,17 +238,26 @@ class AppShellTest {
         backToHome()
         openPuzzle("daily")
         val level = shell.engine.daily(0)
-        val camel = level.words.single { it.word == "camel" }
-        val came = level.words.single { it.word == "came" }
-        val slots = slots(camel.word, level)
-        for (slot in slots + slots.last()) tag("letter:$slot").performTouchInput { click() }
+        // Tap mode: tap a word, undo its last letter by tapping it again, re-add it, submit; then drag another.
+        val (tapped, dragged) = level.words.filter { !level.reveal.containsAll(it.cells()) }.take(2)
+        val slots = slots(tapped.word, level)
+        for (slot in slots + slots.last() + slots.last()) tag("letter:$slot").performTouchInput { click() }
         assertBoard(level)
         click("submit")
-        val afterTap = level.reveal.toSet() + came.cells()
+        val afterTap = level.reveal.toSet() + tapped.cells()
         assertBoard(level, afterTap)
-        drag(camel.word, level)
-        assertBoard(level, afterTap + camel.cells())
+        drag(dragged.word, level)
+        assertBoard(level, afterTap + dragged.cells())
         backToHome()
+    }
+
+    /** The first bonus word spelled by distinct wheel slots, found by brute force (data-independent). */
+    private fun bonusWord(engine: Engine, level: Level): String {
+        fun spell(prefix: String, left: String): Sequence<String> = sequence {
+            if (prefix.length >= 3) yield(prefix)
+            if (prefix.length < 5) for (i in left.indices) yieldAll(spell(prefix + left[i], left.removeRange(i, i + 1)))
+        }
+        return spell("", level.wheel.lowercase()).first { engine.classify(level, it, emptySet()) == Trace.Bonus }
     }
 
     private data class Shell(val engine: Engine, val restart: (LocalDate) -> Unit, val date: () -> LocalDate) {

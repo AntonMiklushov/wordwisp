@@ -47,9 +47,21 @@ internal fun BloomScreen(
             }
         }
         val (initial, fresh) = loaded.getOrElse { failed = true; return@LaunchedEffect }
-        suspend fun publish(save: BloomSave, previous: BloomSave?, confirm: ((BloomSave) -> Unit)? = null): Boolean {
-            val stored = if (save == previous) save
-                else store.saveBloom(save, previous?.run?.ended == null && save.run.ended != null, confirm)
+        suspend fun publish(save: BloomSave, previous: BloomSave?, acknowledge: (() -> Unit)? = null): Boolean {
+            val stored = if (save == previous) save else coroutineScope {
+                val confirmed = acknowledge?.let { CompletableDeferred<BloomSave?>() }
+                // Publish the durable confirmation while IO finishes the save under its lock.
+                val write = async(Dispatchers.IO) {
+                    store.saveBloom(save, previous?.run?.ended == null && save.run.ended != null,
+                        confirmed = confirmed?.let { signal -> { signal.complete(it) } })
+                        .also { confirmed?.complete(it) }
+                }
+                confirmed?.await()?.let {
+                    acknowledge?.invoke()
+                    state.value = it
+                }
+                write.await()
+            }
             state.value = stored
             if (stored == null) failed = true
             return stored != null
@@ -79,8 +91,7 @@ internal fun BloomScreen(
                 if (event.points > 0) points.value = Points(points.value.id + 1, event.points, rare)
             }
             val accepted = next.found != run.found || event.trace is Trace.Grid
-            val confirm: ((BloomSave) -> Unit)? = if (accepted) { saved -> respond(); state.value = saved } else null
-            if (!publish(save, current, confirm)) break
+            if (!publish(save, current, if (accepted) ::respond else null)) break
             if (!accepted) respond()
         }
     }
@@ -126,7 +137,8 @@ private fun BloomContent(
             mutableStateOf(GameProgress(run.solved.flatMapTo(mutableSetOf()) { stage.words[it].cells() },
                 bonus = listed.map { it.uppercase() }, hidden = hidden.map { it.uppercase() }))
         }
-        PlayGame(level, Modifier.testTag("game"), progress, hud = { BloomHud(run, points.value, p) }) { word, _, respond ->
+        PlayGame(level, Modifier.testTag("game"), progress, hud = { BloomHud(run, points.value, p) },
+            bloomReset = stage.kind == BloomKind.RESET) { word, _, respond ->
             submit(word) { evaluatedStage, trace ->
                 respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
             }

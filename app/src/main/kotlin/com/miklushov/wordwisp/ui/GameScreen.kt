@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
@@ -18,6 +20,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
@@ -43,8 +46,10 @@ import com.miklushov.wordwisp.*
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.*
 import java.time.LocalDate
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 // A single injected clock supplies both readings for existing callers.
 @Composable
@@ -60,6 +65,7 @@ fun App(
     val store = remember(prefs) { ProgressStore(prefs) }
     var settings by remember(store) { mutableStateOf(store.settings()) }
     var screen by rememberSaveable { mutableStateOf(store.activeRoute() ?: "home") }
+    var navigated by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(today()) }
     val observedToday = today()
     LaunchedEffect(observedToday) { date = observedToday }
@@ -88,6 +94,7 @@ fun App(
         if (dismissBloom) store.clearBloom(closeBoard = true)
         else if (page == "home") store.closeBoard()
         if (page == "bloom") store.openBoard(page)
+        if (screen != page) navigated = true
         screen = page
     }
     val home = { open("home") }
@@ -96,8 +103,12 @@ fun App(
         settings = next
     }
 
-    BackHandler(enabled = screen != "home", onBack = home)
-    CompositionLocalProvider(LocalGameSettings provides settings) {
+    val feedback = rememberFeedback(settings)
+    BackHandler(enabled = screen != "home") {
+        feedback(Beat.Back, 0)
+        home()
+    }
+    CompositionLocalProvider(LocalGameSettings provides settings, LocalFeedback provides feedback) {
         val palette = rememberPalette(Tier.MEDIUM.ordinal)
         val activity = LocalActivity.current
         val dark = settings.dark()
@@ -109,29 +120,18 @@ fun App(
                 }
             }
         }
-        Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        val entrance = remember(screen) { Animatable(if (navigated) 0f else 1f) }
+        LaunchedEffect(entrance) { entrance.animateTo(1f, tween(235, easing = LinearOutSlowInEasing)) }
+        Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding().graphicsLayer {
+            alpha = entrance.value
+            translationY = 12.dp.toPx() * (1f - alpha)
+        }, contentAlignment = Alignment.TopCenter) {
             when (screen) {
-                "home" -> Page("home-screen", palette) {
-                    val day = date.dailyIndex()
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Label("Wordwisp", 30, palette.ink, bold = true)
-                        Label("Streak ${store.streak(date)}", 16, palette.ink, Modifier.testTag("streak"))
-                    }
-                    Menu("daily", "Daily ${dailyTitle(day)}", palette, accent = true) {
+                "home" -> HomeScreen(engine, store, date, palette, solved = { prefs.contains("result:daily:$it") }) { destination ->
+                    if (destination == "daily") {
                         val launch = today()
                         open(if (launch < launchDate) "preview:0" else "daily:${launch.dailyIndex()}")
-                    }
-                    Label("Endless", 22, palette.ink, bold = true)
-                    for (tier in Tier.entries) {
-                        Menu("tier:${tier.name}", tier.levelTitle(store.endlessIndex(tier)), palette) {
-                            open("endless:${tier.name}:${store.endlessIndex(tier)}")
-                        }
-                    }
-                    Menu("mode:bloom", "Bloom", palette) { open("bloom") }
-                    Menu("mode:custom", "Custom grid", palette) { open("custom") }
-                    Menu("archive", "Archive", palette) { open("archive") }
-                    Menu("stats", "Stats", palette) { open("stats") }
-                    Menu("settings", "Settings", palette) { open("settings") }
+                    } else open(destination)
                 }
                 "bloom" -> {
                     BloomScreen(engine, store, now, monotonic, bootCount) { open("home", dismissBloom = true) }
@@ -228,8 +228,17 @@ private fun PuzzleScreen(
         tier != null -> tier.levelTitle(index)
         else -> "Daily ${dailyTitle(index)}"
     }
-    val solved = result
-    if (solved == null) {
+    val reducedMotion = reducedBoardMotion()
+    var showResult by remember { mutableStateOf(result != null) }
+    val resultMotion = remember { Animatable(if (showResult) 1f else 0f) }
+    LaunchedEffect(showResult) {
+        if (showResult && resultMotion.value < 1f) {
+            if (reducedMotion) withContext(FadeDuration) { resultMotion.animateTo(1f, tween(150)) }
+            else resultMotion.animateTo(1f, spring(1f, 440f, visibilityThreshold = .001f))
+        }
+    }
+    val boardVisible by remember { derivedStateOf { resultMotion.value < 1f } }
+    if (boardVisible) {
         val lifecycle = activityLifecycle()
         var elapsed by remember { mutableLongStateOf(store.elapsed(progressKey)) }
         var started by remember { mutableStateOf<Long?>(null) }
@@ -243,13 +252,14 @@ private fun PuzzleScreen(
         DisposableEffect(lifecycle) {
             observe(lifecycle, dispose = ::pause) { event ->
                 when (event) {
-                    Lifecycle.Event.ON_RESUME -> started = SystemClock.uptimeMillis()
+                    Lifecycle.Event.ON_RESUME -> { if (result == null) started = SystemClock.uptimeMillis() }
                     Lifecycle.Event.ON_PAUSE -> pause()
                     else -> Unit
                 }
             }
         }
-        PlayGame(level, Modifier.testTag("game"), progressState, subtitle,
+        PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = 1f - resultMotion.value.coerceIn(0f, 1f) },
+            progressState, subtitle,
             onProgress = {
                 val stamped = it.copy(inputDate = today(), dailyEligible = kind == "daily")
                 progressState.value = stamped
@@ -258,25 +268,37 @@ private fun PuzzleScreen(
             onSolved = {
                 pause()
                 result = store.finish(progressKey, day.takeIf { progress.dailyEligible }, progress.inputDate ?: today(), progress, elapsed)
-            }) { word, found, respond -> respond(engine.classify(level, word.lowercase(), found)) }
-    } else Page("result", palette, home = home) {
-        Label("Solved", 30, palette.ink, bold = true)
-        Label(subtitle, 17, palette.muted)
-        val total = level.words.size
-        Label("$total/$total words · +${progress.bonusCount} bonus", 17, palette.ink)
-        Label(solved.seconds.minutesSeconds(), 17, palette.ink)
-        if (code != null) ShareMenu(palette, code, code = true) else if (calendar) {
-            val squares = level.words.joinToString("") { word ->
-                if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
+            }, onCelebrated = { showResult = true }) { word, found, respond ->
+            val bonuses = (progress.bonus + progress.hidden).map(String::lowercase)
+            respond(engine.classify(level, word, found + bonuses))
+        }
+    }
+    if (showResult) {
+        val solved = checkNotNull(result)
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            alpha = resultMotion.value
+            if (!reducedMotion) translationY = 36.dp.toPx() * (1f - resultMotion.value)
+        }, contentAlignment = Alignment.TopCenter) {
+            Page("result", palette, home = home) {
+                Label("Solved", 30, palette.ink, bold = true)
+                Label(subtitle, 17, palette.muted)
+                val total = level.words.size
+                Label("$total/$total words · +${progress.bonusCount} bonus", 17, palette.ink)
+                Label(solved.seconds.minutesSeconds(), 17, palette.ink)
+                if (code != null) ShareMenu(palette, code, code = true) else if (calendar) {
+                    val squares = level.words.joinToString("") { word ->
+                        if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
+                    }
+                    val hints = progress.hinted.size
+                    val share = "Wordwisp ${dailyTitle(index)}\n$squares  $total/$total\n" +
+                        "+${progress.bonusCount} bonus · $hints ${if (hints == 1) "hint" else "hints"} · streak ${solved.streak}"
+                    ShareMenu(palette, share)
+                } else if (tier != null) Menu("next", "Next", palette, accent = true) {
+                    store.advance(tier, index, route)
+                    store.closeBoard()
+                    navigate("endless:${tier.name}:${index + 1}")
+                }
             }
-            val hints = progress.hinted.size
-            val share = "Wordwisp ${dailyTitle(index)}\n$squares  $total/$total\n" +
-                "+${progress.bonusCount} bonus · $hints ${if (hints == 1) "hint" else "hints"} · streak ${solved.streak}"
-            ShareMenu(palette, share)
-        } else if (tier != null) Menu("next", "Next", palette, accent = true) {
-            store.advance(tier, index, route)
-            store.closeBoard()
-            navigate("endless:${tier.name}:${index + 1}")
         }
     }
 }
@@ -339,26 +361,46 @@ internal fun Menu(tag: String, text: String, p: Palette, accent: Boolean = false
                  onClick: () -> Unit) {
     val highlighted = accent && enabled
     val semantics = if (description == null) Modifier else Modifier.semantics { contentDescription = description }
-    val surface = modifier.menuSurface(if (highlighted) p.accent else p.surface, tag)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    val surface = modifier.menuClick(tag, enabled, onClick)
+        .background(if (highlighted) p.accent else p.surface, RoundedCornerShape(14.dp))
         .then(semantics).padding(horizontal = 16.dp).wrapContentSize(alignment)
     Label(text, 17, if (highlighted) p.onAccent else if (enabled) p.ink else p.muted, surface, multiline = multiline)
 }
 
 @Composable
-private fun Toggle(name: String, text: String, on: Boolean, p: Palette, change: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth().menuSurface(p.surface, "setting:$name")
-        .toggleable(value = on, role = Role.Switch, onValueChange = change).padding(horizontal = 16.dp),
+private fun Toggle(name: String, text: String, on: Boolean, p: Palette, change: (Boolean) -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val feedback = rememberFeedback()
+    Row(Modifier.fillMaxWidth().pressScale(interaction).testTag("setting:$name")
+        .toggleable(value = on, interactionSource = interaction, indication = null, role = Role.Switch) {
+            feedback(Beat.Back, if (it) 3 else 0)
+            change(it)
+        }.background(p.surface, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp),
         Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Label(text, 17, p.ink)
         Label(if (on) "On" else "Off", 16, p.muted)
     }
+}
 
-private fun Modifier.menuSurface(color: Color, tag: String) =
-    sizeIn(minWidth = 48.dp, minHeight = 48.dp).background(color, RoundedCornerShape(14.dp)).testTag(tag)
+@Composable
+internal fun Modifier.menuClick(tag: String, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val feedback = rememberFeedback()
+    return pressScale(interaction).testTag(tag).clickable(interaction, indication = null, enabled = enabled, role = Role.Button) {
+        feedback(Beat.Back, 0)
+        onClick()
+    }
+}
+
+@Composable
+private fun Modifier.pressScale(interaction: MutableInteractionSource): Modifier {
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .96f else 1f, spring(.78f, 850f))
+    return sizeIn(minWidth = 48.dp, minHeight = 48.dp).graphicsLayer { uniformScale(scale) }
+}
 
 private fun dailyTitle(index: Int) = "#${index + 1} · ${weekday(index)}"
-private fun Tier.title() = name.lowercase().replaceFirstChar { it.titlecase() }
+internal fun Tier.title() = name.lowercase().replaceFirstChar { it.titlecase() }
 private fun Tier.levelTitle(index: Int) = "${title()} #${index + 1}"
 
 internal data class GameSettings(
@@ -391,12 +433,14 @@ private val progressSaver = Saver<GameProgress, String>(
 internal fun PlayGame(
     level: Level, modifier: Modifier, progressState: MutableState<GameProgress>, subtitle: String? = null,
     hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress) -> Unit = {}, onSolved: (() -> Unit)? = null,
+    onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false,
     submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
     val tapMode = LocalGameSettings.current.tapMode
     val p = rememberPalette(level.tier.ordinal)
     val feedback = rememberFeedback()
+    val reducedMotion = reducedBoardMotion()
     val gameKey = if (timed) "bloom" else listOf(level.tier.name, level.wheel, level.root, level.words, level.reveal,
         level.difficulty, level.step, level.ops)
     key(gameKey) {
@@ -405,12 +449,46 @@ internal fun PlayGame(
             level.words.flatMapIndexed { i, word -> wordCells[i].zip(word.word.map(Char::uppercase)) }.toMap()
         }
         val (cols, rows, midpoint) = remember(cells, level.tier) { gridExtent(cells.keys, level.tier, timed) }
-        val center = if (timed) animateOffsetAsState(midpoint, tween(230)).value else midpoint
         var progress by progressState
         var showBonus by rememberSaveable { mutableStateOf(false) }
         var completed by rememberSaveable { mutableStateOf(false) }
         var pulse by remember(level.words) { mutableStateOf(0 to emptyList<Cell>()) }
-        var flights by remember(level.words) { mutableStateOf(emptyList<Flight>()) }
+        var flights by remember { mutableStateOf(emptyList<Flight>()) }
+        var previous by remember { mutableStateOf<ClearedBoard?>(null) }
+        val boardEntry = if (timed && !reducedMotion)
+            eventMotion(Unit, 0f, 1f, tween(190), initial = 0f) else null
+        val growth = remember(previous, level.step, reducedMotion) {
+            previous?.takeIf { it.step < level.step }?.let {
+                val kept = level.words.filter { word -> word in it.words }.flatMapTo(mutableSetOf(), Placed::cells)
+                if (bloomReset || kept.isEmpty() || reducedMotion)
+                    Growth(it, emptySet(), emptyMap(), fadeAt = if (reducedMotion) 0 else 220)
+                else Growth(it, kept, growthDelays(wordCells, kept))
+            }
+        }
+        val bloomTime = remember(growth) { Animatable(0f) }
+        val refit by remember(bloomTime) { derivedStateOf { motionFraction(bloomTime.value, 220, 450) } }
+        if (growth != null) LaunchedEffect(growth) {
+            snapshotFlow { flights.none { it.step == growth.old.step } }.first { it }
+            feedback(Beat.Win, 0)
+            val duration = growth.fadeAt?.plus(180) ?:
+                maxOf(670, (growth.delays.values.maxOrNull() ?: 0) + 240)
+            withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) {
+                bloomTime.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
+            }
+            if (previous == growth.old) previous = null
+        }
+        val winTime = remember { Animatable(0f) }
+        var celebrating by remember { mutableStateOf(false) }
+        if (completed && onCelebrated != null) LaunchedEffect(Unit) {
+            if (!reducedMotion) snapshotFlow { flights.isEmpty() }.first { it }
+            feedback(Beat.Win, 0)
+            if (!reducedMotion) {
+                celebrating = true
+                winTime.animateTo(900f, tween(900, easing = LinearEasing))
+                celebrating = false
+            }
+            onCelebrated()
+        }
         val found by remember(wordCells, level.words, progressState) {
             derivedStateOf {
                 val indices = wordCells.indices.filter { progress.revealed.containsAll(wordCells[it]) }
@@ -423,7 +501,7 @@ internal fun PlayGame(
         fun finishIfSolved() {
             if (onSolved == null || completed || found.names.size != total) return
             completed = true
-            feedback(Beat.Win, 0)
+            if (onCelebrated == null) feedback(Beat.Win, 0)
             onSolved()
         }
         fun update(next: GameProgress) {
@@ -481,9 +559,7 @@ internal fun PlayGame(
                 minOf(sidePlay.wheel, stackPlay.wheel) < touchWheel -> sidePlay.wheel > stackPlay.wheel
                 else -> sideGrid.cell > stackGrid.cell
             }
-            val fit = if (sideBySide) sideGrid else stackGrid
-            val grid = if (timed) fit.copy(animateDpAsState(fit.cell, tween(230)).value,
-                animateDpAsState(fit.gap, tween(230)).value) else fit
+            val grid = if (sideBySide) sideGrid else stackGrid
             val header = if (sideBySide) fullHeader else stackHeader
             val gridWidth = if (sideBySide) leftWidth else width
             val gridHeight = if (sideBySide) sideRoom else (stackBottom - header).coerceAtLeast(0.dp)
@@ -494,6 +570,13 @@ internal fun PlayGame(
                 sideBySide -> header + (sideRoom - play.height) / 2
                 else -> stackBottom
             }
+            val gridTopLeft = Offset((gridWidth - grid.width).value / 2,
+                header.value + (gridHeight - grid.height).value / 2)
+            val stride = (grid.cell + grid.gap).value
+            val fit = BoardCamera(grid.cell.value, stride,
+                gridTopLeft + Offset(grid.width.value, grid.height.value) / 2f - midpoint * stride)
+            val camera = if (growth == null || growth.fadeAt != null) fit else growth.old.camera.toward(fit, refit)
+            val currentCamera by rememberUpdatedState(camera)
 
             val headerSize = Modifier.size(if (vertical != null) gridWidth else width, header)
             if (hud != null) Box(headerSize, contentAlignment = Alignment.Center) { hud() }
@@ -508,41 +591,53 @@ internal fun PlayGame(
                     Label("$count/$total", 14, p.ink)
                 }
             }
-            Crossword(cells, grid, center, found.filled, progress.revealed, pulse, flights, p, timed,
-                Modifier.offset(y = header).size(gridWidth, gridHeight))
+            Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
+                flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry)
+            if (celebrating) WinDots(fit.at(midpoint), grid, p, winTime.asState(), Modifier.matchParentSize())
+            fun finishing() = completed && onCelebrated != null
             fun hint() {
+                if (finishing()) return
                 val cell = cells.keys.filterNot(progress.revealed::contains).randomOrNull() ?: return
                 update(progress.copy(revealed = progress.revealed + cell, hinted = progress.hinted + cell))
                 feedback(Beat.Hint, 0)
             }
             PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
                 progress.bonusCount, p, feedback, Modifier.offset(playX, playY),
-                onHint = if (timed) null else ::hint, onBonus = { showBonus = true }) { word, starts, respond ->
+                onHint = if (timed) null else ::hint, onBonus = { if (!finishing()) showBonus = true }) { word, starts, respond ->
+                if (finishing()) return@PlayArea
                 submit(word, found.names) { verdict ->
-                    val result = if (!timed && verdict is Trace.Grid && level.words[verdict.index].word in found.names)
-                        Trace.Found else verdict
+                    val result = when {
+                        !timed && verdict is Trace.Grid && level.words[verdict.index].word in found.names -> Trace.Found
+                        verdict == Trace.Bonus && word in progress.bonus -> Trace.Found
+                        verdict == Trace.Hidden && word in progress.hidden -> Trace.Found
+                        else -> verdict
+                    }
                     val beat = when (result) {
                         is Trace.Grid -> {
                             val hit = wordCells[result.index]
-                            flights += with(density) {
-                                hit.zip(starts).mapIndexedNotNull { i, (cell, start) ->
+                            if (!reducedMotion) {
+                                val duration = if (timed) 190 else 240
+                                val stagger = if (timed) 16 else 24
+                                flights += hit.zip(starts).mapIndexedNotNull { i, (cell, start) ->
                                     if (cell in progress.revealed) return@mapIndexedNotNull null
-                                    val target = grid.centerOf(cell, center)
-                                    val x = (gridWidth - grid.width) / 2 + target.x
-                                    val y = header + (gridHeight - grid.height) / 2 + target.y
-                                    Flight(cell, cells.getValue(cell), start - origin, Offset(x.toPx(), y.toPx()), i * 24)
+                                    Flight(level.step, cell, cells.getValue(cell), start - origin, play.wheel,
+                                        duration, i * stagger)
                                 }
                             }
                             update(progress.copy(revealed = progress.revealed + hit))
+                            if (timed && found.names.size == total) {
+                                flights = flights.filter { it.step == level.step }
+                                previous = ClearedBoard(level.step, level.words, cells, currentCamera)
+                            }
                             Beat.Grid.takeIf { timed || found.names.size < total }
                         }
-                        Trace.Bonus, Trace.Hidden -> {
-                            val listed = result == Trace.Bonus
-                            val known = if (listed) progress.bonus else progress.hidden
-                            if (word in known) Beat.Found else {
-                                update(if (listed) progress.copy(bonus = known + word) else progress.copy(hidden = known + word))
-                                if (listed) Beat.Bonus else Beat.Hidden
-                            }
+                        Trace.Bonus -> {
+                            update(progress.copy(bonus = progress.bonus + word))
+                            Beat.Bonus
+                        }
+                        Trace.Hidden -> {
+                            update(progress.copy(hidden = progress.hidden + word))
+                            Beat.Hidden
                         }
                         Trace.Found -> {
                             val index = level.words.indexOfFirst { it.word.equals(word, ignoreCase = true) }
@@ -555,8 +650,9 @@ internal fun PlayGame(
                     respond(result)
                 }
             }
-            for (flight in flights) key(flight.cell) {
-                FlyLetter(flight, play.wheel, grid.cell, p) { flights = flights - flight }
+            for (flight in flights) key(flight.step, flight.cell) {
+                val target = if (growth != null && flight.step == growth.old.step) growth.old.camera else camera
+                FlyLetter(flight, target, p) { flights = flights - flight }
             }
             if (showBonus) Popup(Alignment.Center, onDismissRequest = { showBonus = false },
                 properties = PopupProperties(focusable = true)) {
@@ -570,28 +666,31 @@ internal fun PlayGame(
     }
 }
 
-private data class Flight(val cell: Cell, val letter: String, val from: Offset, val to: Offset, val delay: Int)
-private const val FLIGHT_MS = 240
+private data class Flight(
+    val step: Int, val cell: Cell, val letter: String, val from: Offset, val wheel: Dp, val duration: Int, val delay: Int,
+) {
+    val landing get() = duration + delay
+}
 
 @Composable
-private fun FlyLetter(flight: Flight, wheel: Dp, cell: Dp, p: Palette, onLanded: () -> Unit) {
+private fun FlyLetter(flight: Flight, camera: BoardCamera, p: Palette, onLanded: () -> Unit) {
     val elapsed = remember { Animatable(0f) }
-    val duration = FLIGHT_MS + flight.delay
     LaunchedEffect(Unit) {
-        elapsed.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
+        elapsed.animateTo(flight.landing.toFloat(), tween(flight.landing, easing = LinearEasing))
         onLanded()
     }
-    val side = maxOf(1.dp, wheel * (62f / 300))
+    val side = maxOf(1.dp, flight.wheel * (62f / 300))
     Box(Modifier.size(side).graphicsLayer {
         val time = elapsed.value - flight.delay
-        val t = FastOutSlowInEasing.transform((time / FLIGHT_MS).coerceIn(0f, 1f))
-        val center = flight.from + (flight.to - flight.from) * t
+        val t = motionFraction(elapsed.value, flight.delay, flight.duration)
+        val to = camera.at(flight.cell).let { Offset(it.x.dp.toPx(), it.y.dp.toPx()) }
+        val center = flight.from + (to - flight.from) * t
         translationX = center.x - size.width / 2
         translationY = center.y - size.height / 2
-        uniformScale(1 + (cell / side - 1) * t)
-        alpha = if (time in 0f..<FLIGHT_MS.toFloat()) 1f else 0f
+        uniformScale(1 + (camera.side.dp / side - 1) * t)
+        alpha = if (time in 0f..<flight.duration.toFloat()) 1f else 0f
     }.background(p.accent, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-        Label(flight.letter, wheelGlyphSize(wheel), p.onAccent, fixed = true)
+        Label(flight.letter, wheelGlyphSize(flight.wheel), p.onAccent, fixed = true)
     }
 }
 
@@ -612,8 +711,58 @@ private data class GridFit(val cell: Dp, val gap: Dp, val cols: Int, val rows: I
     private val stride = cell + gap
     val width = stride * cols - gap
     val height = stride * rows - gap
-    fun centerOf(cell: Cell, midpoint: Offset) =
-        DpOffset(width / 2 + stride * (cell.c - midpoint.x), height / 2 + stride * (cell.r - midpoint.y))
+}
+
+// Scale and translation share a single curve in absolute grid coordinates.
+private data class BoardCamera(val side: Float, val stride: Float, val origin: Offset) {
+    fun at(cell: Cell) = at(Offset(cell.c.toFloat(), cell.r.toFloat()))
+    fun at(point: Offset) = origin + point * stride
+    fun toward(next: BoardCamera, t: Float) = BoardCamera(
+        side + (next.side - side) * t, stride + (next.stride - stride) * t, origin + (next.origin - origin) * t)
+}
+
+private data class ClearedBoard(val step: Int, val words: List<Placed>, val cells: Map<Cell, String>, val camera: BoardCamera)
+private data class Growth(val old: ClearedBoard, val kept: Set<Cell>, val delays: Map<Cell, Int>, val fadeAt: Int? = null)
+
+private fun growthDelays(words: List<List<Cell>>, kept: Set<Cell>): Map<Cell, Int> {
+    val arrival = kept.associateWith { 0 }.toMutableMap()
+    for (word in words) {
+        val crossings = word.mapIndexedNotNull { i, cell -> arrival[cell]?.let { i to it } }
+        for ((i, cell) in word.withIndex()) {
+            val time = crossings.minOfOrNull { (at, delay) -> delay + abs(at - i) * 40 } ?: i * 40
+            arrival[cell] = minOf(arrival[cell] ?: time, time)
+        }
+    }
+    return (arrival - kept).mapValues { (_, time) -> (time - 40).coerceAtLeast(0) }
+}
+
+@Composable
+private fun reducedBoardMotion() = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+
+// Keep a brief cross-fade when the system disables movement.
+private object FadeDuration : MotionDurationScale { override val scaleFactor = 1f }
+
+private fun motionFraction(time: Float, start: Int, duration: Int) =
+    FastOutSlowInEasing.transform(((time - start) / duration).coerceIn(0f, 1f))
+
+@Composable
+private fun WinDots(center: Offset, grid: GridFit, p: Palette, time: State<Float>, modifier: Modifier) {
+    Canvas(modifier) {
+        val t = time.value / 900f
+        val opacity = (t * 12f).coerceAtMost(1f) * (1f - t) * .9f
+        for (i in 0 until 28) {
+            val angle = i * 2.39996
+            val speed = (68 + 13 * (i % 9)).dp.toPx()
+            val x = cos(angle).toFloat()
+            val y = sin(angle).toFloat()
+            val at = Offset(
+                center.x.dp.toPx() + x * (grid.width.toPx() * .16f + speed * t),
+                center.y.dp.toPx() + y * (grid.height.toPx() * .10f + speed * t) + 200.dp.toPx() * t * (t - .65f),
+            )
+            val tint = if (i % 3 == 0) p.strong else p.bg
+            drawCircle(lerp(p.accent, tint, .23f), (2f + i % 5 * .48f).dp.toPx(), at, alpha = opacity)
+        }
+    }
 }
 
 private fun measureGrid(width: Dp, height: Dp, cols: Int, rows: Int): GridFit {
@@ -642,52 +791,63 @@ private fun measurePlay(width: Dp, height: Dp, cap: Dp, minWord: Dp): PlayFit {
 
 @Composable
 private fun Crossword(
-    cells: Map<Cell, String>, grid: GridFit, midpoint: Offset,
-    filled: Set<Cell>, revealed: Set<Cell>, pulse: Pair<Int, List<Cell>>, flights: List<Flight>, p: Palette,
-    timed: Boolean, modifier: Modifier,
+    cells: Map<Cell, String>, grid: GridFit, topLeft: Offset, camera: BoardCamera,
+    filled: Set<Cell>, revealed: Set<Cell>, pulse: Pair<Int, List<Cell>>, flights: List<Flight>, step: Int, p: Palette,
+    growth: Growth?, bloomTime: State<Float>, winTime: State<Float>?, boardEntry: State<Float>?,
 ) {
-    val side = grid.cell
     val firstRow = remember(cells) { cells.keys.minOfOrNull(Cell::r) ?: 0 }
     val firstColumn = remember(cells) { cells.keys.minOfOrNull(Cell::c) ?: 0 }
-    val visible = if (timed) {
-        var drawn by remember { mutableStateOf(cells) }
-        LaunchedEffect(cells) {
-            drawn += cells
-            delay(230)
-            drawn = cells
-        }
-        drawn + cells
-    } else cells
-    Box(modifier.wrapContentSize().size(grid.width, grid.height).testTag("grid")
+    val visible = remember(cells, growth) {
+        val outgoing = growth?.old?.cells.orEmpty().filterKeys { it !in growth?.kept.orEmpty() }
+        outgoing.map { (cell, letter) -> Triple(cell, letter, false) } +
+            cells.map { (cell, letter) -> Triple(cell, letter, true) }
+    }
+    Box(Modifier.offset(topLeft.x.dp, topLeft.y.dp).size(grid.width, grid.height).testTag("grid")
         .semantics { contentDescription = "Crossword grid" }) {
-        visible.entries.forEachIndexed { i, (cell, letter) -> key(cell) {
-            val live = cell in cells
-            val appearance = if (timed) {
-                val growth = remember { Animatable(if (live) 0f else 1f) }
-                LaunchedEffect(live) {
-                    growth.animateTo(if (live) 1f else 0f,
-                        tween(if (live) 200 else 210, if (live) minOf(i, 6) * 20 else 0, FastOutSlowInEasing))
+        for ((cell, letter, live) in visible) key(cell, !live && cell in cells) {
+            val retained = cell in growth?.kept.orEmpty()
+            val fadeAt = growth?.fadeAt
+            val cellCamera = if (!live && growth != null && fadeAt != null) growth.old.camera else camera
+            val side = cellCamera.side.dp
+            val diagonal = (cell.r - firstRow + cell.c - firstColumn).coerceIn(0, 16)
+            val growing = live && growth != null && fadeAt == null && !retained
+            val entering = growth?.delays?.get(cell) ?: 0
+            fun appearance(): Float = when {
+                fadeAt != null -> motionFraction(bloomTime.value, fadeAt, 180).let { if (live) it else 1f - it }
+                growing -> motionFraction(bloomTime.value, entering, 240)
+                !live -> 1f - motionFraction(bloomTime.value, 210, 250)
+                else -> boardEntry?.value ?: 1f
+            }
+            fun pop(): Float {
+                val t = when {
+                    winTime != null -> motionFraction(winTime.value, diagonal * 17, 245)
+                    fadeAt == 0 -> 0f
+                    retained || !live -> motionFraction(bloomTime.value, (diagonal * 7).coerceAtMost(45), 175)
+                    growing -> appearance()
+                    else -> 0f
                 }
-                growth
-            } else null
+                return if (t > 0f && t < 1f) sin(PI * t).toFloat() else 0f
+            }
             val solved = !live || cell in filled
             val hinted = cell in revealed && !solved
             val shown = solved || hinted
-            val flight = flights.firstOrNull { it.cell == cell }
-            val fillAmount by animateFloatAsState(if (solved) 1f else 0f, tween(150, flight?.let { FLIGHT_MS + it.delay } ?: 0))
+            val inFlight = flights.any {
+                it.cell == cell && ((live && it.step == step) || ((!live || retained) && it.step == growth?.old?.step))
+            }
+            val fillAmount by animateFloatAsState(if (solved && !inFlight) 1f else 0f, tween(150))
             val glyphScale by animateFloatAsState(if (shown) 1f else .65f, spring(.56f, 430f))
             val bump = eventMotion(pulse.takeIf { cell in it.second }, .89f, 1f, spring(.46f, 490f))
-            val center = grid.centerOf(cell, midpoint)
-            Box(Modifier.offset(center.x - side / 2, center.y - side / 2).size(side)
-                .then(if (appearance == null) Modifier else Modifier.graphicsLayer {
-                    val t = appearance.value
-                    alpha = t
-                    uniformScale(.55f + .45f * t)
-                })) {
+            val center = cellCamera.at(cell) - topLeft
+            Box(Modifier.offset(center.x.dp - side / 2, center.y.dp - side / 2).size(side).graphicsLayer {
+                alpha = appearance()
+                val baseScale = if (fadeAt != null) 1f else .46f + .54f * alpha
+                uniformScale(baseScale + (if (growing) .22f else .13f) * pop())
+            }) {
                 Canvas(Modifier.matchParentSize().graphicsLayer { uniformScale(bump.value) }) {
                     val radius = CornerRadius(side.toPx() * .24f)
                     val stroke = 1.4.dp.toPx()
-                    drawRoundRect(lerp(p.bg, p.accent, fillAmount), cornerRadius = radius)
+                    val color = lerp(p.bg, p.accent, fillAmount)
+                    drawRoundRect(lerp(color, p.strong, .26f * pop() * fillAmount), cornerRadius = radius)
                     if (fillAmount < 1f) drawRoundRect(
                         lerp(if (hinted) p.strong else p.hairline, p.accent, fillAmount),
                         topLeft = Offset(stroke / 2, stroke / 2),
@@ -705,10 +865,10 @@ private fun Crossword(
                         .wrapContentSize(Alignment.Center).graphicsLayer {
                             uniformScale(glyphScale * bump.value)
                             if (hinted) translationY = (glyphScale - 1f) * 15.dp.toPx()
-                            if (flight != null) alpha = fillAmount
+                            if (inFlight) alpha = 0f
                         })
             }
-        } }
+        }
     }
 }
 
@@ -750,13 +910,17 @@ internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = M
 
 @Composable
 internal fun Control(name: String, p: Palette, modifier: Modifier, onClick: () -> Unit) =
-    Box(modifier.background(if (name == "Shuffle") p.bg else p.surface, CircleShape)
-        .testTag(name.lowercase()).clickable(role = Role.Button, onClick = onClick)
+    Box(modifier.menuClick(name.lowercase(), onClick = onClick)
+        .background(if (name == "Shuffle") p.bg else p.surface, CircleShape)
         .semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
         Spacer(Modifier.size(26.dp).drawWithCache {
             val u = size.width / 26f
             val stroke = Stroke(2.1f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            val outline = Stroke(stroke.width, pathEffect = dash(density))
+            val question = if (name == "Hint") Path().apply {
+                moveTo(9.5f*u, 10.5f*u)
+                cubicTo(9.5f*u, 6.5f*u, 16.5f*u, 6.5f*u, 16.5f*u, 10.5f*u)
+                cubicTo(16.5f*u, 12.6f*u, 13*u, 12.6f*u, 13*u, 14.3f*u)
+            } else null
             val shuffle = if (name == "Shuffle") Path().apply {
                 moveTo(2*u, 7*u); lineTo(7*u, 7*u); cubicTo(12*u, 7*u, 14*u, 19*u, 19*u, 19*u); lineTo(24*u, 19*u)
                 moveTo(20*u, 15*u); lineTo(24*u, 19*u); lineTo(20*u, 23*u)
@@ -767,8 +931,9 @@ internal fun Control(name: String, p: Palette, modifier: Modifier, onClick: () -
             onDrawBehind {
                 when (name) {
                     "Hint" -> {
-                        drawRoundRect(p.ink, Offset(5*u, 5*u), Size(16*u, 16*u), CornerRadius(4.5f*u), style = outline)
-                        drawCircle(p.ink, 2.4f*u)
+                        drawRoundRect(p.ink, Offset(3*u, 3*u), Size(20*u, 20*u), CornerRadius(5*u), style = stroke)
+                        drawPath(question!!, p.ink, style = stroke)
+                        drawCircle(p.ink, stroke.width / 2, Offset(13*u, 18.2f*u))
                     }
                     "Shuffle" -> drawPath(shuffle!!, p.ink, style = stroke)
                     else -> {
