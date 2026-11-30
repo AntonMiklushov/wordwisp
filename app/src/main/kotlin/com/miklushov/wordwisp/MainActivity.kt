@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 import com.miklushov.wordwisp.engine.*
 import com.miklushov.wordwisp.ui.*
+import java.security.SecureRandom
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -65,6 +66,7 @@ internal fun AssetManager.readEngine(language: String): Engine {
 
 internal const val LANGUAGE_KEY = "game-language"
 internal const val PROGRESS_PREFS = "wordwisp"
+internal const val ENDLESS_SALT_KEY = "endless-salt"
 
 internal fun Context.bloomPreferences(prefs: SharedPreferences): SharedPreferences =
     if (prefs === getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)) {
@@ -149,6 +151,20 @@ internal class ProgressStore(
     private fun prefKey(name: String) = prefix + name
     private val endlessLoad = Mutex()
 
+    companion object {
+        @JvmField @Volatile internal var endlessSaltForTests: (() -> Long)? = null
+    }
+
+    private fun endlessSalt(): Long = synchronized(prefs) {
+        val saved = prefs.getLong(ENDLESS_SALT_KEY, 0L)
+        if (saved != 0L) return@synchronized saved
+        val entropy = endlessSaltForTests ?: SecureRandom()::nextLong
+        var salt: Long
+        do { salt = entropy() } while (salt == 0L)
+        prefs.edit().putLong(ENDLESS_SALT_KEY, salt).apply()
+        salt
+    }
+
     private val bloomFile by lazy {
         if (bloomPrefs !== prefs) synchronized(bloomPrefs) {
             val legacy = listOf("", "ru:").flatMap { prefix ->
@@ -221,7 +237,7 @@ internal class ProgressStore(
     suspend fun endless(engine: Engine, tier: Tier, index: Int): Level = endlessLoad.withLock {
         val key = "endless:${tier.name}:$index"
         level(key) ?: withContext(Dispatchers.Default + NonCancellable) {
-            engine.endless(tier, index).also { rememberLevel(key, it) }
+            engine.endless(tier, index, endlessSalt()).also { rememberLevel(key, it) }
         }
     }
     fun activeRoute() = read("active-board") { it }

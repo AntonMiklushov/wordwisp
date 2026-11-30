@@ -29,6 +29,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-rUS-w450dp-h1100dp-port-notnight-mdpi")
 class F33PlayerTest {
+    private val endlessSalt = 1L
+
     @Test fun activeStaleDailyReopensWithOnlyItsOwnReveals() {
         val prefs = prepare("ru")
         val store = ProgressStore(prefs, "ru")
@@ -61,8 +63,8 @@ class F33PlayerTest {
         runEmptyComposeUiTest {
             ActivityScenario.launch(MainActivity::class.java).use { activity ->
                 for (tier in Tier.entries) {
-                    val current = russian.endless(tier, 1)
-                    val next = russian.endless(tier, 2)
+                    val current = russian.endless(tier, 1, endlessSalt)
+                    val next = russian.endless(tier, 2, endlessSalt)
                     repeat(2) {
                         open("tier:${tier.name}")
                         assertWheel(current.wheel)
@@ -81,7 +83,7 @@ class F33PlayerTest {
         val tier = Tier.EASY
         val key = "endless:${tier.name}:0"
         val old = engine("en").endless(tier, 0)
-        val fresh = engine("ru").endless(tier, 0)
+        val fresh = engine("ru").endless(tier, 0, endlessSalt)
         val solved = GameProgress(old.words.flatMap { it.cells() }.toSet())
         store.rememberLevel(key, old, key)
         store.saveProgress(key, solved, key, 61_000)
@@ -206,7 +208,7 @@ class F33PlayerTest {
 
     private fun prepare(language: String): SharedPreferences {
         val prefs = context.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putString(LANGUAGE_KEY, language)
+        check(prefs.edit().clear().putString(LANGUAGE_KEY, language).putLong(ENDLESS_SALT_KEY, endlessSalt)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
         check(bloomPrefs.edit().clear().commit())
         SystemClock.setCurrentTimeMillis(launchDate.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import com.miklushov.wordwisp.ENDLESS_SALT_KEY
 import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.MainActivity
 import com.miklushov.wordwisp.ProgressStore
@@ -288,7 +289,7 @@ class PerfTest {
     private fun mainPrefs(haptics: Boolean = false) =
         RuntimeEnvironment.getApplication().getSharedPreferences("wordwisp", Context.MODE_PRIVATE).also {
             check(it.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("sound", false)
-                .putBoolean("haptics", haptics).commit())
+                .putBoolean("haptics", haptics).putLong(ENDLESS_SALT_KEY, 1L).commit())
         }
 
     private fun isBloomKey(key: String?) = key?.substringAfterLast(':')?.startsWith("bloom-") == true
@@ -346,9 +347,10 @@ class PerfGenerationShadow {
     @RealObject private lateinit var engine: Engine
 
     @Implementation
-    protected fun endless(tier: Tier, index: Int): Level =
+    protected fun endless(tier: Tier, index: Int, salt: Long): Level =
         Shadow.directlyOn<Level, Engine>(engine, Engine::class.java, "endless",
-            ClassParameter.from(Tier::class.java, tier), ClassParameter.from(Int::class.javaPrimitiveType!!, index))
+            ClassParameter.from(Tier::class.java, tier), ClassParameter.from(Int::class.javaPrimitiveType!!, index),
+            ClassParameter.from(Long::class.javaPrimitiveType!!, salt))
             .also { if (Looper.myLooper() != Looper.getMainLooper()) completed.add("${tier.name}:$index") }
 
     companion object {

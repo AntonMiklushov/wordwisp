@@ -58,7 +58,10 @@ class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     private val bloom by lazy { Bloom(lex) }
     private var nextBloom: Pair<Pair<Long, BloomStage>, Lazy<BloomStage>>? = null
 
-    fun endless(tier: Tier, index: Int): Level = generate(lex, tier, roots[tier.ordinal], index)
+    fun endless(tier: Tier, index: Int): Level = endless(tier, index, 0L)
+
+    fun endless(tier: Tier, index: Int, salt: Long): Level =
+        generate(lex, tier, roots[tier.ordinal], index, salt)
 
     /**
      * Returns a shipped Daily by zero-based index (0–3,649, with day 0 a Monday).

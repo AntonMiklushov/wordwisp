@@ -25,6 +25,7 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.miklushov.wordwisp.ENDLESS_SALT_KEY
 import com.miklushov.wordwisp.MainActivity
 import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.engine.Cell
@@ -51,6 +52,7 @@ import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
+private const val TEST_ENDLESS_SALT = 1L
 private val launch = LocalDate.of(2026, 11, 30)
 private val engineAssets = listOf("lexicon.bin", "certified.bin", "dailies.bin")
 
@@ -62,7 +64,7 @@ class AppShellTest {
     @Config(shadows = [BootEngineShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
     fun activityShowsLoadingWhileBuildingRealEngineOffMainThenOpensHome() {
         check(RuntimeEnvironment.getApplication().getSharedPreferences("wordwisp", Context.MODE_PRIVATE)
-            .edit().putString(LANGUAGE_KEY, "en").commit())
+            .edit().putString(LANGUAGE_KEY, "en").putLong(ENDLESS_SALT_KEY, TEST_ENDLESS_SALT).commit())
         val gate = CountDownLatch(1)
         BootEngineShadow.builds.clear()
         BootEngineShadow.gate = gate
@@ -117,9 +119,9 @@ class AppShellTest {
     }
 
     @Test fun endlessResumesProgressAndKeepsIndependentTierIndicesAcrossAppRestart() = withApp { shell ->
-        val easy0 = shell.engine.endless(Tier.EASY, 0)
-        val easy1 = shell.engine.endless(Tier.EASY, 1)
-        val medium0 = shell.engine.endless(Tier.MEDIUM, 0)
+        val easy0 = shell.engine.endless(Tier.EASY, 0, TEST_ENDLESS_SALT)
+        val easy1 = shell.engine.endless(Tier.EASY, 1, TEST_ENDLESS_SALT)
+        val medium0 = shell.engine.endless(Tier.MEDIUM, 0, TEST_ENDLESS_SALT)
         openPuzzle("tier:EASY")
         assertBoard(easy0)
         val first = easy0.words.first { !easy0.reveal.containsAll(it.cells()) }
@@ -273,7 +275,8 @@ class AppShellTest {
             val host = requireNotNull(activity)
             runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
             val prefs = host.getSharedPreferences("app-shell-oracle", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").commit())
+            check(prefs.edit().clear().putString(LANGUAGE_KEY, "en")
+                .putLong(ENDLESS_SALT_KEY, TEST_ENDLESS_SALT).commit())
             val assets = engineAssets.map { host.assets.open(it).use(InputStream::readBytes) }
             val engine = Engine(assets[0], assets[1], assets[2])
             val mounted = mutableStateOf(true)

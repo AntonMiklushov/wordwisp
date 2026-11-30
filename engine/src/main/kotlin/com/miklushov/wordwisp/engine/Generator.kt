@@ -82,27 +82,39 @@ private fun obviousCoverage(lex: Lexicon, rules: Rules, root: String, state: Sta
     return if (total == 0) 1.0 else state.words.count { rules.isObvious(lex, it.word.id) }.toDouble() / total
 }
 
-internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int): Level {
+internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int, salt: Long): Level {
     require(index >= 0)
-    val onboarding = index < minOf(10, certified.size)
+    val openingSize = minOf(10, certified.size)
+    val onboarding = index < openingSize
     val phase = if (onboarding) minOf(index / 2, 2) else index % 5
     val phaseSize = certified.size / 5
     val cycle = index / certified.size
     fun rootIndex(i: Int): Int {
         val p = i % 5
         val slot = (i / 5 % phaseSize + cycle) % phaseSize
-        return p * phaseSize + permIndex(phaseSize, slot, mix(tier.id, p.toLong()))
+        val phaseSeed = mix(tier.id, p.toLong())
+        return p * phaseSize + permIndex(phaseSize, slot, if (salt == 0L) phaseSeed else mix(phaseSeed, salt))
     }
-    var j = if (onboarding) index else rootIndex(index)
+    var j = if (!onboarding) rootIndex(index) else if (salt == 0L) index else {
+        // Spread the first pick over the certified openings, then permute the remaining slots.
+        val first = java.lang.Long.remainderUnsigned(salt, openingSize.toLong()).toInt()
+        if (index == 0) first else {
+            val slot = permIndex(openingSize - 1, index - 1, mix(tier.id, salt))
+            if (slot < first) slot else slot + 1
+        }
+    }
     // Reassign the early slots' displaced roots to keep the first cycle a permutation.
     while (!onboarding && cycle == 0 && j < 10) j = rootIndex(j)
     val range = lex.rules(tier).effective
     val target = range.first + (range.last - range.first) * (phase / 4.0)
-    return generate(lex, tier, certified[j], index.toLong(), target, onboarding)
+    val seed = if (salt == 0L) index.toLong() else mix(salt, index.toLong())
+    return generate(lex, tier, certified[j], seed, target, onboarding,
+        onboardingSeed = if (salt == 0L) PROBE_SEED else seed)
 }
 
 internal fun generate(
     lex: Lexicon, tier: Tier, rootId: Int, seedIndex: Long, target: Double? = null, onboarding: Boolean = false,
+    onboardingSeed: Long = PROBE_SEED,
 ): Level {
     val rules = lex.rules(tier)
     val root = lex.words[rootId]
@@ -119,7 +131,7 @@ internal fun generate(
     if (onboarding) {
         val probe = checkNotNull(deliver(PROBE_SEED, null, 0))
         if (seedIndex == 0L) return probe
-        val ramped = deliver(PROBE_SEED, target, 0)
+        val ramped = deliver(onboardingSeed, target, 0)
         return ramped?.takeIf { it.difficulty <= probe.difficulty } ?: probe.copy(ops = total)
     }
     val seeds = longArrayOf(seedIndex + 1, mix(seedIndex, 1) and 0x7fffffff, mix(seedIndex, 2) and 0x7fffffff, PROBE_SEED)

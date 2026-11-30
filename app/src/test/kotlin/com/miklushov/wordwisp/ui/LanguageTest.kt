@@ -14,6 +14,9 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.core.view.WindowCompat
+import com.miklushov.wordwisp.ENDLESS_SALT_KEY
+import com.miklushov.wordwisp.gameLanguage
+import com.miklushov.wordwisp.readEngine
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.Level
@@ -30,6 +33,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "en-rUS-w450dp-h1100dp-port-notnight-mdpi")
 class LanguageTest {
+    private val endlessSalt = 1L
     private val monday = LocalDate.of(2026, 11, 30)
     private val latin = Regex("\\p{IsLatin}")
     private val cyrillic = Regex("\\p{IsCyrillic}")
@@ -231,7 +235,7 @@ class LanguageTest {
         assertTrue("Russian stats must start at zero: $emptyHistory", counts.isNotEmpty() && counts.all { it == 0 })
 
         click("tier:EASY")
-        solve(app.engine.endless(Tier.EASY, 0))
+        solve(app.engine.endless(Tier.EASY, 0, endlessSalt))
         click("next")
         await("wheel")
         home()
@@ -291,9 +295,11 @@ class LanguageTest {
     }
 
     private class Session(
-        val engine: Engine, val today: MutableState<LocalDate>,
+        private val selectedEngine: () -> Engine, val today: MutableState<LocalDate>,
         val clock: MutableState<Long>, val restart: () -> Unit,
-    )
+    ) {
+        val engine get() = selectedEngine()
+    }
 
     private fun withApp(
         date: LocalDate = monday,
@@ -304,21 +310,21 @@ class LanguageTest {
         runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
         val prefs: SharedPreferences = host.getSharedPreferences("language-oracle", Context.MODE_PRIVATE)
         check(prefs.edit().clear().commit())
-        fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
-        // English game content is injected for every UI language until Russian assets exist.
-        val engine = Engine(asset("lexicon"), asset("certified"), asset("dailies"))
+        val engines = listOf("en", "ru").associateWith(host.assets::readEngine)
         val mounted = mutableStateOf(true)
         val today = mutableStateOf(date)
         val clock = mutableStateOf(1_800_000_000_000L)
-        val session = Session(engine, today, clock) {
+        val session = Session({ engines.getValue(prefs.gameLanguage() ?: "en") }, today, clock) {
             runOnIdle { mounted.value = false }
             waitForIdle()
             runOnIdle { mounted.value = true }
             waitForIdle()
         }
-        check(prefs.edit().also(seed).commit())
+        check(prefs.edit().putLong(ENDLESS_SALT_KEY, endlessSalt).also(seed).commit())
         setContent {
-            if (mounted.value) App(engine, prefs, today = { today.value }, now = { clock.value })
+            if (mounted.value) App(prefs, today = { today.value }, now = { clock.value }, monotonic = { clock.value }) {
+                Result.success(engines.getValue(it))
+            }
         }
         test(session)
     }

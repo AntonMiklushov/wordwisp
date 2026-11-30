@@ -70,15 +70,17 @@ Controls besides tracing:
 ### Endless
 
 - The player picks a tier: Easy, Medium, Hard, or Expert.
-- Each tier is an unbounded numbered ladder: level 1, 2, 3, and so on.
+- Each install has its own unbounded ladder for each tier and language.
+  A saved random seed varies root order and layouts and carries over with
+  device transfer. The number counts games in that tier, starting at 1.
 - Roots do not repeat until the tier's certified roots are used up. Each new
-  cycle rotates the root order within each ramp phase and uses the absolute
-  level number to seed its layout search.
+  cycle rotates the root order within each ramp phase. The install seed and
+  ladder position determine the layout search seed.
 - Within a tier, difficulty ramps with a sawtooth. Certified roots are
   grouped by estimated solving effort. The final pick rewards obvious-word
   coverage and proximity to the target effective word count. The first ten
   levels stay in the lower phases and place every obvious answer.
-  They start with the lowest-effort root that meets this requirement.
+  Each install gets its own ordering of the ten certified opening roots.
   After onboarding, every fifth level peaks before the next drops back.
 - Endless play never affects the daily streak.
 
