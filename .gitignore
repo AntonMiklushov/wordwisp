@@ -6,3 +6,4 @@ local.properties
 *.iml
 .tmp/
 design/gameplay/scratch/
+.omnigent/
