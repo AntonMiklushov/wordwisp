@@ -58,6 +58,7 @@ internal class Lexicon(asset: ByteArray) {
     val logs: IntArray
     val keys: Array<String>
     val byKey: Map<String, IntArray>
+    private val bonusByKey by lazy { index(BONUS) }
 
     init {
         val input = readAsset(asset, "WWLX")
@@ -101,6 +102,21 @@ internal class Lexicon(asset: ByteArray) {
 
     fun spell(letters: String, minLen: Int = 3, index: Map<String, IntArray> = byKey): List<Int> =
         buildList { for (key in subKeys(letters, minLen)) index[key]?.forEach { add(it) } }
+
+    fun effort(wheel: String, placed: List<Placed>, autoFound: List<Int>): Int {
+        fun order(id: Int): Long = ((rank[id].takeIf { it > 0 } ?: (1 shl 24)).toLong() shl 24) + id
+        val ids = placed.map { id(it.word) }
+        val automatic = autoFound.map { ids[it] }.toSet()
+        val required = ids.filterNot(automatic::contains)
+        val rarest = LongArray(wheel.length + 1)
+        for (id in required) {
+            val length = words[id].length
+            rarest[length] = maxOf(rarest[length], order(id))
+        }
+        return required.count { !has(it, BONUS) } + spell(wheel, index = bonusByKey).count {
+            it !in automatic && order(it) <= rarest[words[it].length]
+        }
+    }
 
     fun inflected(w: String): Boolean {
         fun hasRank(word: String): Boolean = id(word).let { it >= 0 && rank[it] > 0 }

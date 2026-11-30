@@ -33,15 +33,19 @@ fun main(args: Array<String>) {
             val fits = results.mapNotNull { it.get() }.sortedByDescending { it.coverage }
             val count = fits.size / 5 * 5
             check(count >= 5) { "$tier needs a certified root for each ramp phase" }
-            val roots = fits.take(count).sortedWith(compareBy(AssetBuilder.RootFit::effective, AssetBuilder.RootFit::id))
+            val roots = fits.take(count).sortedWith(compareBy(AssetBuilder.RootFit::effort, AssetBuilder.RootFit::id))
                 .map { it.id }.toIntArray()
             println("$tier: ${roots.size}/${candidates.size} roots certified")
             roots
         }
         val words = rows.associateBy { it.word }
-        val days = jobs.invokeAll((dailies.count until DAYS).map { day ->
-            Callable { builder.daily(day, certified).also { verifyDaily(day, it, words) } }
-        }).map { it.get() }
+        val missing = (DAYS - dailies.count).coerceAtLeast(0)
+        // Resume from the original draw when the archive ends halfway through a pair.
+        val firstDraw = if (missing == 0) dailies.count else dailies.count - dailies.count % 7 % 2
+        val days = jobs.invokeAll((firstDraw until DAYS).filter { it % 7 % 2 == 0 }.map { day ->
+            Callable { builder.dailyPair(day, certified) }
+        }).flatMap { it.get() }.drop(dailies.count - firstDraw).take(missing)
+        for ((index, level) in days.withIndex()) verifyDaily(dailies.count + index, level, words)
         val roots = AssetBuilder.certified(certified)
         val archiveBytes = dailies.append(days)
         val start = System.nanoTime()

@@ -7,6 +7,7 @@ only, no set iteration, every choice list is built in a fixed order, budgets
 are operation counts. Run with python3 -I.
 """
 import bisect, os, sys
+from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEX_PATH = os.path.join(HERE, "data", "built", "lexicon.tsv")
@@ -49,16 +50,16 @@ def mix(*parts):
 TIERS = {
     "easy":   dict(id=1, dense=False, box=BOX, wheel=(5, 5), n=(4, 7), min_len=3, rank=12000, scowl=35, scowl3=35,
                    root_rank=12000, s3=4, family=1, ndup=1, reveal=15, beam=8, moves=6, restarts=192,
-                   budget=90_000, gate=dict(loops=1, elbow=0.5, fullx=0)),
+                   budget=90_000, gate=dict(loops=-99, elbow=0.5, fullx=0)),
     "medium": dict(id=2, dense=False, box=BOX, wheel=(6, 6), n=(6, 9), min_len=3, rank=15000, scowl=35, scowl3=35,
                    root_rank=8000, s3=3, family=1, ndup=1, reveal=5, beam=8, moves=6, restarts=192,
-                   budget=120_000, gate=dict(loops=1, elbow=0.5, fullx=0)),
+                   budget=120_000, gate=dict(loops=-99, elbow=0.5, fullx=0)),
     "hard":   dict(id=3, dense=True, box=BOX, wheel=(6, 7), n=(8, 11), min_len=3, rank=25000, scowl=50, scowl3=35,
                    root_rank=12000, s3=3, family=2, ndup=1, reveal=0, beam=8, moves=6, restarts=192,
-                   budget=450_000, gate=dict(loops=2, blocks=1, fullx=2)),
+                   budget=450_000, gate=dict(loops=-99, blocks=1, fullx=2)),
     "expert": dict(id=4, dense=True, box=(10, 8), wheel=(7, 8), n=(10, 14), min_len=4, rank=40000, scowl=50, scowl3=35,
                    root_rank=20000, s3=0, family=2, ndup=0, reveal=0, beam=8, moves=6, restarts=192,
-                   budget=600_000, gate=dict(loops=2, blocks=1, fullx=3)),
+                   budget=600_000, gate=dict(loops=-99, blocks=1, fullx=3)),
 }
 # ndup counts every inflection pair (plural pairs included), so there is no
 # separate plural cap; Expert allows none.
@@ -139,6 +140,28 @@ class Lexicon:
                                       or (w.endswith("ies") and A.get(w[:-3] + "y", 0) > 0)))
                 or (w.endswith("ed") and (A.get(w[:-2], 0) > 0 or A.get(w[:-1], 0) > 0))
                 or (w.endswith("ing") and (A.get(w[:-3], 0) > 0 or A.get(w[:-3] + "e", 0) > 0)))
+
+
+def obvious(lex, t, w):
+    cap = 12000 if len(w) >= 5 else 5000
+    return len(w) >= t["min_len"] and lex.rank[w] > 0 and lex.ok(w, t, cap)
+
+
+def effort(lex, lv):
+    def order(w):
+        return (lex.rank[w] or 1 << 24, w)
+    rarest = {}
+    automatic = {lv["words"][i][0] for i in lv["autoFound"]}
+    valid = lex.spell(lv["wheel"], idx=lex.bonus_key)
+    listed = set(valid)
+    for w, *_ in lv["words"]:
+        if w in automatic:
+            continue
+        depth = order(w)
+        rarest[len(w)] = max(rarest.get(len(w), depth), depth)
+        if w not in listed:
+            valid.append(w)
+    return sum(w not in automatic and len(w) in rarest and order(w) <= rarest[len(w)] for w in valid)
 
 
 def sub_keys(letters, min_len):
@@ -391,7 +414,7 @@ def search(lex, t, root, rng, ops, off=(), start=None, must=None, target=None, c
     ban = t.get("ban", ())               # Bloom: words dissolved in this stage
     cands = [w for w in lex.spell(root, 3) if lex.ok(w, t) and w != first and w not in ban]
     common = {w: 2 if len(w) >= 5 else 1 for w in [first] + cands
-              if cover_common and len(w) >= min_len and lex.rank[w] <= t["root_rank"]}
+              if cover_common and obvious(lex, t, w)}
     longs = [w for w in common if len(w) >= 5]
     if (3 * max_words < 2 * len(common)
             or any(sum(key(w) == key(x) for x in longs) > t["family"] for w in longs)
@@ -399,11 +422,12 @@ def search(lex, t, root, rng, ops, off=(), start=None, must=None, target=None, c
         return None, []
     pool = {w: 1 for w in cands}
     infl = {w: lex.inflected(w) for w in cands}
+    rank_weight = t.get("rank_weight", 0.015)
     best, log = None, []
     for _restart in range(t["restarts"]):
         if ops[0] >= t["budget"]:
             break
-        pref = {w: (len(w) - 2) - 0.015 * log_rank(lex.rank[w]) + 1.5 * rng.unit() + 3 * common.get(w, 0) - 1.0 * infl[w] for w in cands}
+        pref = {w: (len(w) - 2) - rank_weight * log_rank(lex.rank[w]) + 1.5 * rng.unit() + 3 * common.get(w, 0) - 1.0 * infl[w] for w in cands}
         order = sorted(cands, key=lambda w: (-pref[w], w))
         beam = [start.copy()]
         seen = {}
@@ -550,16 +574,16 @@ def build_level(lex, t, tier, root, words, m, sc, rng, step):
     for i in range(len(wheel) - 1, 0, -1):
         j = rng.below(i + 1)
         wheel[i], wheel[j] = wheel[j], wheel[i]
-    cross = sorted(p for p in {p: 1 for w in words for p in word_cells(*w)}
-                   if sum(p in word_cells(*x) for x in words) == 2)
+    counts = Counter(p for w in words for p in word_cells(*w))
+    cross = sorted(p for p, n in counts.items() if n == 2)
+    auto = [i for i, w in enumerate(words) if all(counts[p] == 2 for p in word_cells(*w))]
     nrev = (t["reveal"] * m["cells"] + 50) // 100
     reveal = []
     while len(reveal) < nrev and cross:
         reveal.append(cross.pop(rng.below(len(cross))))
-    D = ((len(root) - 4) + 0.3 * m["neff"] + 0.8 * (m["mean_len"] - 3) + (m["lrank"] - 3)
-         + (1 if t["dense"] else 0) + (1 if t["min_len"] >= 4 else 0) - 0.8 * (m["cpw"] / 2) - 0.03 * t["reveal"])
-    return dict(tier=tier, root=root, wheel="".join(wheel), words=words, grid=["".join(r) for r in grid],
-                reveal=reveal, metrics=m, score=sc, difficulty=D, step=step)
+    lv = dict(tier=tier, root=root, wheel="".join(wheel), words=words, grid=["".join(r) for r in grid],
+              reveal=reveal, autoFound=auto, metrics=m, score=sc, step=step)
+    return dict(lv, difficulty=effort(lex, lv))
 
 
 def generate(lex, tier, root, seed, off=(), target=None):
@@ -587,18 +611,59 @@ def viable(tier):
 
 def endless(lex, tier, index, rl=None, off=()):
     """Endless level `index` of a tier. Each ramp phase permutes its own
-    fifth of the size-ordered certified list and rotates it each cycle.
+    fifth of the effort-ordered certified list and rotates it each cycle.
     Fallback chain: seed index+1, then RETRY_SEEDS derived seeds,
     then PROBE_SEED, which the build certified for this root and therefore
     always passes. A failure there means a broken build: it raises."""
     rl = rl if rl is not None else viable(tier)
-    phase = index % 5
+    onboarding = index < min(10, len(rl))
+    phase = min(index // 2, 2) if onboarding else index % 5
     phase_size = len(rl) // 5
-    slot = (index // 5 % phase_size + index // len(rl)) % phase_size
-    root = rl[phase * phase_size + perm_index(phase_size, slot, mix(TIERS[tier]["id"], phase))]
+    cycle = index // len(rl)
+    def root_index(i):
+        p = i % 5
+        slot = (i // 5 % phase_size + cycle) % phase_size
+        return p * phase_size + perm_index(phase_size, slot, mix(TIERS[tier]["id"], p))
+    j = index if onboarding else root_index(index)
+    # Reassign the early slots' displaced roots to keep the first cycle a permutation.
+    while not onboarding and cycle == 0 and j < 10:
+        j = root_index(j)
+    root = rl[j]
     lo, hi = TIERS[tier]["n"]
-    target = lo + (hi - lo) * (1.0 if phase == 4 else (phase + 1) / 8.0)
-    seeds = [index + 1] + [mix(index, k) & 0x7FFFFFFF for k in range(1, RETRY_SEEDS + 1)] + [PROBE_SEED]
+    target = lo + (hi - lo) * (phase / 4.0)
+    if onboarding:
+        probe = seeded_level(lex, tier, root, index, off, probe=True)
+        if index == 0:
+            return probe
+        ramped = seeded_level(lex, tier, root, index, off, target, probe=True)
+        best = ramped if ramped["difficulty"] <= probe["difficulty"] else probe
+        return dict(best, ops=probe["ops"] + ramped["ops"])
+    return seeded_level(lex, tier, root, index, off, target)
+
+
+DAILY_SALT = 0x4441494C59
+
+
+def daily_draw(lex, day, rl=None):
+    weekday = day % 7
+    tier = ("easy", "easy", "medium", "medium", "hard", "hard", "expert")[weekday]
+    rl = rl if rl is not None else viable(tier)
+    index = day // 7 if weekday == 6 else 2 * (day // 7) + weekday % 2
+    p = perm_index(len(rl), index % len(rl), mix(TIERS[tier]["id"], index // len(rl), DAILY_SALT))
+    return seeded_level(lex, tier, rl[p], mix(DAILY_SALT, index) & 0x7FFFFFFF)
+
+
+def daily(lex, day):
+    if day % 7 == 6:
+        return daily_draw(lex, day)
+    first = day - day % 7 % 2
+    pair = [daily_draw(lex, first), daily_draw(lex, first + 1)]
+    return sorted(pair, key=lambda lv: lv["difficulty"])[day - first]
+
+
+def seeded_level(lex, tier, root, index, off=(), target=None, probe=False):
+    seeds = [PROBE_SEED] if probe else (
+        [index + 1] + [mix(index, k) & 0x7FFFFFFF for k in range(1, RETRY_SEEDS + 1)] + [PROBE_SEED])
     total = 0
     for step, sd in enumerate(seeds):
         lv, ops, _ = generate(lex, tier, root, sd, off, target=target)

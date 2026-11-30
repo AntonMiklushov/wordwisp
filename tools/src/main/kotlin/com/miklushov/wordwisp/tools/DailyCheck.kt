@@ -86,8 +86,7 @@ internal fun verifyDaily(day: Int, level: Level, lexicon: Map<String, Row>) {
             verify(p - side !in grid && p + side !in grid, "open side contact")
         }
     }
-    verify((if (dense) blocks >= 1 else blocks == 0) && crossings.size - words.size + 1 - blocks >= if (dense) 2 else 1,
-        "blocks and loops")
+    verify(if (dense) blocks >= 1 else blocks == 0, "blocks")
     verify(dense || 2 * crossings.count { ends[it] == 2 } <= crossings.size, "elbows")
     verify(full == level.autoFound && full.size <= cap.full && words.size - full.size in cap.effective && short <= cap.short,
         "effective words and glue")

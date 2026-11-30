@@ -51,7 +51,7 @@ class RampTest {
             ).joinToString("|")
         }
         val actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(snapshot.toByteArray()))
-        // Re-pinned before launch after expanding the common-word certified root pools.
-        assertEquals("Daily days 0–59", "4f5fffbe16d259bd2a60156585fd71cb08806e398c1a182a1ee7153430752e14", actual)
+        // Re-pinned before launch for v5 obvious words, optional loops and Daily effort ordering.
+        assertEquals("Daily days 0–59", "2fa8252eb21c2b35b8657570269f23ef7cc6408c09c77c837f9afeb26a6dd403", actual)
     }
 }

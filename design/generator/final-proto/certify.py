@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build step (stand-in for `:tools certify`): a root is certified for a tier
 when generate(root, PROBE_SEED) passes every gate. Writes
-data/built/viable_<tier>.txt in probe-size order for the five ramp phases."""
+data/built/viable_<tier>.txt in probe-effort order for the five ramp phases."""
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen
@@ -20,9 +20,9 @@ def one(a):
     if lv is None:
         return None, ops
     t = gen.TIERS[tier]
-    common = {w for w in LEX.spell(root, t["min_len"]) if LEX.ok(w, t, t["root_rank"])}
+    common = {w for w in LEX.spell(root, t["min_len"]) if gen.obvious(LEX, t, w)}
     placed = sum(w in common for w, *_ in lv["words"])
-    return (placed / len(common), lv["metrics"]["neff"], root), ops
+    return (placed / len(common) if common else 1.0, lv["difficulty"], root), ops
 
 
 if __name__ == "__main__":

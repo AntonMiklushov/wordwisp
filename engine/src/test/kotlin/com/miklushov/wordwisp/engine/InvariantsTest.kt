@@ -121,7 +121,6 @@ private fun checkLevel(engine: Engine, level: Level, context: String) {
 
     val full = grid.fullyCrossed
     check(6, "effective word count ${words.size - full.size}", words.size - full.size in tier.effective)
-    check(6, "loops ${grid.loops}", grid.loops >= tier.loops)
     check(6, "fully crossed count ${full.size}", full.size <= tier.full)
     assertEquals("$context §3.3 autoFound", full, level.autoFound)
     if (dense) {

@@ -9,7 +9,7 @@ build. The app includes only the derived binary assets.
 | `ldnoobw-en` | [Upstream](https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/blob/master/en) | English snapshot, 2026-11-29 | CC BY 4.0 | `af851ecef1d5f212caba17339b12ac39cc2fef7d78c74876f67237644fcee8bd` |
 | `dsojevic-en.json` | [Upstream](https://github.com/dsojevic/profanity-list/blob/main/en.json) | English snapshot, 2026-11-29 | MIT | `bcf8bfc09dd3f7480972cb041a4cba291a6ff16a6fbf29022d5d679e3c39502c` |
 | `gb_counts_vocab.tsv` | [Upstream](https://github.com/hackerb9/gwordlist) | Google Books English V3 (20200217) | CC BY 3.0 | `7395f020be6df9da5a642383f4e5786195e39fe238d5efcdbcb36068524069d9` |
-| `reviewed.tsv` | [Upstream](../../design/generator/final-proto/data/reviewed.tsv) | Wordwisp FINAL v4 | GPL-3.0 | `447dc414494dc44f6431d25a54aabfae021d373f07578f2d05419ea37352792e` |
+| `reviewed.tsv` | [Upstream](../../design/generator/final-proto/data/reviewed.tsv) | Wordwisp FINAL v5 | GPL-3.0 | `ba4c3105a0620c552b46a3873863f1ebf8f60be7dd8074b0a68578e9aba1ad68` |
 
 SCOWL lists below come from the [SCOWL 2020.12.07 release](https://sourceforge.net/projects/wordlist/files/SCOWL/2020.12.07/).
 The source archive SHA-256 is

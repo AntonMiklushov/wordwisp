@@ -184,7 +184,7 @@ internal data class Metrics(
         (meanLen - 3) - 3 * elbow - 1.5 * leaves / n
 
     fun passes(rules: Rules): Boolean =
-        effective in rules.effective && hanging == 0 && loops >= rules.loops &&
+        effective in rules.effective && hanging == 0 &&
             (!rules.dense || blocks >= 1) && elbow <= rules.elbow + 1e-9 &&
             full <= rules.full && short <= rules.short && family <= rules.family && duplicates <= rules.duplicates
 }

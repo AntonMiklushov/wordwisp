@@ -81,7 +81,7 @@ def attach(lex, st, wheel, new_ch, rng, ops, ban=()):
     placed again. On failure the grid is unchanged and [] is returned."""
     n0 = len(st.words)
     t = dict(T, rank=CAP[len(wheel)], scowl=SCOWL, scowl3=SCOWL3, min_len=3, n=(0, 99), max_words=n0 + ADD,
-             family=2, ndup=0, s3=99, beam=1, moves=1, restarts=1, budget=BUDGET, lenw=1.0, grow=GROW,
+             family=2, ndup=0, s3=99, beam=1, moves=1, restarts=1, budget=BUDGET, lenw=1.0, grow=GROW, rank_weight=0.1,
              gate=dict(loops=-99, fullx=99), ban=set(ban))
     o = [0]
     best, _ = gen.search(lex, t, wheel, rng, o, start=st, must=new_ch)

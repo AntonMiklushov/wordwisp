@@ -33,7 +33,7 @@ def one(a):
     t = gen.TIERS[tier]
     errs = oracle.check(lv, LEX, t)
     grid = {w[0] for w in lv["words"]}
-    common = {w for w in LEX.spell(lv["wheel"], t["min_len"]) if LEX.ok(w, t, t["root_rank"])}
+    common = {w for w in LEX.spell(lv["wheel"], t["min_len"]) if gen.obvious(LEX, t, w)}
     bonus = set(LEX.spell(lv["wheel"], 3, LEX.bonus_key)) - grid
     if i < 50:   # bonus set by full scan (slow), first 50 levels per tier
         if not oracle.bonus_ok(lv, LEX, bonus):
@@ -42,7 +42,7 @@ def one(a):
         errs.append("op bound")
     rec = dict(i=i, root=lv["root"], wheel=lv["wheel"], grid=lv["grid"], words=lv["words"], reveal=lv["reveal"],
                step=lv["step"], ops=lv["ops"], m=lv["metrics"], D=round(lv["difficulty"], 3),
-               coverage=len(common & grid) / len(common), bonus=len(bonus),
+               coverage=len(common & grid) / len(common) if common else 1.0, bonus=len(bonus),
                missed_long=any(len(w) >= 5 for w in common - grid))
     dig = json.dumps([lv["wheel"], lv["grid"], lv["words"], lv["reveal"]], sort_keys=True)
     return tier, i, rec, ms, errs, dig

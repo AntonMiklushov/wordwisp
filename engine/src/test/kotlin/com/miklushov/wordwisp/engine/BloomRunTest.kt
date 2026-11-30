@@ -139,7 +139,8 @@ class BloomRunTest {
     fun hiddenWordUsesBonusScoringAndRestoration() {
         val initial = freshRun(8)
         val fourth = (1..3).fold(initial.stage) { stage, _ -> engine.bloomNext(initial.seed, stage) }
-        val run = initial.copy(stage = fourth, hp = 0.8, flow = 0.4)
+        // The wheel gains an "a" so the hidden word is spellable regardless of the generated board.
+        val run = initial.copy(stage = fourth.copy(wheel = fourth.wheel + "a"), hp = 0.8, flow = 0.4)
         val (after, event) = run.submit(engine, "arse", start)
         assertEquals(BloomEvent(Trace.Hidden, 25, false), event)
         assertEquals(25, after.score)

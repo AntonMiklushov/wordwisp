@@ -58,6 +58,7 @@ Controls besides tracing:
   Monday 2026-11-30.
 - Difficulty rises through the week, from Monday (easiest) to Sunday
   (hardest): Mon–Tue Easy, Wed–Thu Medium, Fri–Sat Hard, Sun Expert.
+  The puzzle with higher estimated solving effort goes second in each pair.
 - Dailies are pre-generated (see Stability contract). A published daily
   record is append-only and self-contained: it holds its whole puzzle, so
   later builds never change it.
@@ -72,9 +73,10 @@ Controls besides tracing:
   cycle rotates the root order within each ramp phase and uses the absolute
   level number to seed its layout search.
 - Within a tier, difficulty ramps with a sawtooth. Certified roots are
-  grouped by the size of their probe grids. The final pick rewards
-  common-word coverage and proximity to the target effective word count.
-  Every fifth level is a harder peak, and the next level drops back.
+  grouped by estimated solving effort. The final pick rewards obvious-word
+  coverage and proximity to the target effective word count. The first ten
+  levels stay in the lower phases, starting with the lowest-effort root.
+  After onboarding, every fifth level peaks before the next drops back.
 - Endless play never affects the daily streak.
 
 ### Bloom (timed)
@@ -233,11 +235,11 @@ them, and the endless ramp moves within the tier's ranges.
 | Crossings per word | many (more help) | few |
 | Letters revealed at start | some | none |
 | Plural pairs (`CAT` and `CATS`) | allowed | limited |
-| Grid style | open crossword with loops | dense blocks: parallel words touch, every run is a word |
+| Grid style | open crossword | dense blocks: parallel words touch, every run is a word |
 
-The generator also computes a numeric difficulty score for each level from
-these features. The `tools` CLI reports score distributions, so the tiers can
-be tuned with data instead of guesswork. Playtesting calibrates the score
+The generator estimates solving effort by counting attempts in frequency
+order for each slot length, up to the rarest grid word of that length.
+Playtesting calibrates the estimate
 later.
 
 ## Level generator
@@ -255,8 +257,9 @@ Pure Kotlin. No Android imports.
    or literary (reviewed list), proper nouns, or abbreviations are
    excluded. A Daily or Endless grid must include all eligible common
    words of five letters or more and at least two thirds of all eligible
-   common words. A common word meets the tier's root frequency cap,
-   answer spelling-list cap, and minimum chosen length.
+   common words. Eligible common words meet the tier's answer spelling-list
+   cap and minimum chosen length, with frequency rank at most 12,000 for
+   words of five letters or more and 5,000 for shorter words.
    A word whose every letter is a crossing is found
    automatically when its last cell fills; it earns no Bloom points.
 4. **Lay out the crossword.** Place the longest word first. For each next
@@ -265,6 +268,7 @@ Pure Kotlin. No Android imports.
    are not extended. In open tiers (Easy, Medium) no two words touch side
    by side. In dense tiers (Hard, Expert) parallel words may touch, but
    only when every new run of two or more letters is itself a grid word.
+   Loops are optional in all tiers.
    Score layouts by crossings and by bounding-box fit. Try several
    orders and keep the best. Drop a word that cannot be placed and try a
    replacement.

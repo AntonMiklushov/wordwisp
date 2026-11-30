@@ -9,14 +9,16 @@ internal data class Rules(
     val width: Int = 9, val height: Int = 7, val minLen: Int = 3, val full: Int = 0,
     val scowl: Int = if (dense) 50 else 35, val family: Int = if (dense) 2 else 1,
     val beam: Int = 8, val moves: Int = 6,
-    val restarts: Int = 192, val loops: Int = if (dense) 2 else 1,
+    val restarts: Int = 192, val rankWeight: Double = 0.015,
     val fixed: Boolean = false, val elbow: Double = if (dense) 1.0 else 0.5,
     val lengthWeight: Double = 1.5, val growthPenalty: Double = 0.6,
 ) {
     val maxWords = effective.last + full
 
-    fun isCommon(lex: Lexicon, id: Int): Boolean =
-        lex.words[id].length >= minLen && lex.rank[id] <= rootRank
+    fun isObvious(lex: Lexicon, id: Int): Boolean {
+        val length = lex.words[id].length
+        return length >= minLen && allows(lex, id, if (length >= 5) 12_000 else 5_000)
+    }
 
     fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean =
         lex.rank[id] in 1..rankCap && lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl)
@@ -54,43 +56,66 @@ private fun levelRng(tier: Tier, root: String, seed: Long): Rng {
 internal fun probe(lex: Lexicon, tier: Tier, rootId: Int): AssetBuilder.RootFit? {
     val rules = tier.rules
     val root = lex.words[rootId]
-    val (state, metrics) = search(lex, rules, rootId, levelRng(tier, root, PROBE_SEED), Ops()) ?: return null
-    val total = lex.spell(root, rules.minLen).count { rules.allows(lex, it, rules.rootRank) }
-    val placed = state.words.count { rules.isCommon(lex, it.word.id) }
-    return AssetBuilder.RootFit(rootId, metrics.effective, placed.toDouble() / total)
+    val rng = levelRng(tier, root, PROBE_SEED)
+    val (state) = search(lex, rules, rootId, rng, Ops()) ?: return null
+    val total = lex.spell(root, rules.minLen).count { rules.isObvious(lex, it) }
+    val placed = state.words.count { rules.isObvious(lex, it.word.id) }
+    val effort = assemble(lex, tier, root, state, rng, 0, 0).difficulty.toInt()
+    return AssetBuilder.RootFit(rootId, effort, if (total == 0) 1.0 else placed.toDouble() / total)
 }
 
 internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int, salt: Long = 0): Level {
     require(index >= 0)
-    val phase = index % 5
-    val rootId = if (salt == 0L) {
-        // Each fifth of the certified list serves one phase, with the largest probe grids last.
-        val phaseSize = certified.size / 5
-        val slot = (index / 5 % phaseSize + index / certified.size) % phaseSize
-        certified[phase * phaseSize + permIndex(phaseSize, slot, mix(tier.id, phase.toLong()))]
-    } else {
-        val permutation = mix(tier.id, (index / certified.size).toLong(), salt)
-        certified[permIndex(certified.size, index % certified.size, permutation)]
+    val onboarding = salt == 0L && index < minOf(10, certified.size)
+    val phase = if (onboarding) minOf(index / 2, 2) else index % 5
+    val rootId = when {
+        onboarding -> certified[index]
+        salt == 0L -> {
+            val phaseSize = certified.size / 5
+            val cycle = index / certified.size
+            fun rootIndex(i: Int): Int {
+                val p = i % 5
+                val slot = (i / 5 % phaseSize + cycle) % phaseSize
+                return p * phaseSize + permIndex(phaseSize, slot, mix(tier.id, p.toLong()))
+            }
+            var j = rootIndex(index)
+            // Reassign the early slots' displaced roots to keep the first cycle a permutation.
+            while (cycle == 0 && j < 10) j = rootIndex(j)
+            certified[j]
+        }
+        else -> {
+            val permutation = mix(tier.id, (index / certified.size).toLong(), salt)
+            certified[permIndex(certified.size, index % certified.size, permutation)]
+        }
+    }
+    val rules = tier.rules
+    val progress = phase / 4.0
+    val range = rules.effective
+    val target = if (salt == 0L) range.first + (range.last - range.first) * progress else null
+    val root = lex.words[rootId]
+    var total = 0
+    fun deliver(seed: Long, goal: Double?, step: Int): Level? {
+        val ops = Ops()
+        val rng = levelRng(tier, root, seed)
+        val best = search(lex, rules, rootId, rng, ops, goal)
+        total += ops.count
+        return best?.let { assemble(lex, tier, root, it.first, rng, step, total) }
+    }
+    if (onboarding) {
+        val probe = checkNotNull(deliver(PROBE_SEED, null, 0))
+        if (index == 0) return probe
+        val ramped = deliver(PROBE_SEED, target, 0)
+        return ramped?.takeIf { it.difficulty <= probe.difficulty } ?: probe.copy(ops = total)
     }
     val seedIndex = if (salt == 0L) index.toLong() else mix(salt, index.toLong()) and 0x7fffffff
     val seeds = longArrayOf(seedIndex + 1, mix(seedIndex, 1) and 0x7fffffff, mix(seedIndex, 2) and 0x7fffffff, PROBE_SEED)
-    val rules = tier.rules
-    val progress = if (phase == 4) 1.0 else (phase + 1) / 8.0
-    val range = rules.effective
-    val target = if (salt == 0L) range.first + (range.last - range.first) * progress else null
-    var total = 0
     for ((step, seed) in seeds.withIndex()) {
-        val ops = Ops()
-        val root = lex.words[rootId]
-        val rng = levelRng(tier, root, seed)
-        val best = search(lex, rules, rootId, rng, ops, target)
-        total += ops.count
-        if (best != null) return assemble(tier, root, best.first, best.second, rng, step, total)
+        deliver(seed, target, step)?.let { return it }
     }
-    error("Certified root ${lex.words[rootId]} failed its probe for $tier")
+    error("Certified root $root failed its probe for $tier")
 }
 
-private fun assemble(tier: Tier, root: String, state: State, metrics: Metrics, rng: Rng, step: Int, ops: Int): Level {
+private fun assemble(lex: Lexicon, tier: Tier, root: String, state: State, rng: Rng, step: Int, ops: Int): Level {
     val box = state.box
     val transposed = box.rows > box.cols
     fun cell(p: Int): Cell {
@@ -108,7 +133,7 @@ private fun assemble(tier: Tier, root: String, state: State, metrics: Metrics, r
     val t = tier.rules
     val reveal = List(minOf((t.reveal * state.size + 50) / 100, cross.size)) { cross.removeAt(rng.below(cross.size)) }
     val autoFound = words.indices.filter { i -> state.words[i].let { w -> (0 until w.word.text.length).all { state.crossed(w.cell(it)) } } }
-    val d = difficulty(t, root.length, metrics.effective, metrics.meanLen, metrics.lrank, metrics.cpw)
+    val d = lex.effort(wheel, words, autoFound).toDouble()
     return Level(tier, wheel, root, words, reveal, autoFound, d, step, ops)
 }
 

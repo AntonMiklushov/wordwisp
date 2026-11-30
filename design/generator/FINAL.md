@@ -1,10 +1,10 @@
 # Wordwisp level generator: FINAL merged design
 
-S1, 2026-11-29. **v4, the last design round before Kotlin.** v2 was signed
+S1, 2026-11-29. **v5 gameplay adjustments in §19.** v2 was signed
 by S2 (`review-s2/FINAL-review.md`); v3 applied S2's round-2 items and the
 archaic class; v4 adds the no-repeat rule for Bloom, removes Bloom
 restarts, makes the prototype float-exact and adds golden outputs (§18).
-Changelogs: §15 (v1 → v2), §16 (v2 → v3), §17 (v3 → v4). v1 outputs are kept in `final-proto/out/v1/`
+Changelogs: §15 (v1 → v2), §16 (v2 → v3), §17 (v3 → v4), §19 (v4 → v5). v1 outputs are kept in `final-proto/out/v1/`
 and `final-proto/data/built/v1/`; v3 working files in `final-proto/out/v3/`.
 
 It merges `S1/` and `S2/`, applies both reviews
@@ -1095,3 +1095,28 @@ are unsigned decimal integers (Kotlin: `ULong`, or `Long` compared through
 | `custom.json` | 20 fills: `shape` name, `cells`, `seed`, `result`. A fill has `ok`, `root`, `wheel_len`, `strict`, `slots` (`[dir, cells]`), `words`, `tried`, `nodes`, `ops`, `code`; the lattice case has `ok: false`, `reason`, `region`, `wheel_len`, `tried`, `nodes`, `code`. |
 | `bloom.json` | 3 runs (seeds 0, 3, 8) × 20 stages: every stage record (`stage`, `kind`, `wheel`, `added`, `dissolved`, `words`, `tabu`, `used`, `ops`, `tried`). |
 | `sharecode.json` | `pairs`: cells + seed → `code` → decoded fields; `rejected`: corrupted codes and the error each must raise. |
+
+## 19. Changelog v4 → v5 (S3 gameplay, owner decisions 2026-11-30)
+
+- Reject the reviewed slurs ABO/ABOS and the clippings BRO/BROS.
+- Obvious answers meet the tier's spelling-list cap and minimum slot
+  length, with rank at most 12,000 at length 5+ and 5,000 at length 3–4.
+  Every obvious 5+ word and at least two thirds of all obvious words must
+  be placed. Medium retains a full-wheel answer.
+- Drop loop minimums in all tiers. The loop metric still rewards layouts
+  in the search score. The other layout gates remain.
+- Effort E sums the position of the rarest required word of each length
+  in frequency order among spellable listed words and required answers.
+  Auto-found words are excluded. Unranked words sort last and ties sort
+  alphabetically. E is the difficulty field for newly generated Endless
+  and Daily levels and orders the certified roots into five ramp phases.
+- Endless indices 0–9 use phase `min(i / 2, 2)` with integer division.
+  The first ten use the lowest-probe-E roots and the certification seed.
+  The phase target may change their layouts only within the probe effort.
+  Their displaced roots fill the vacated slots, keeping the first cycle
+  free of repeats. The regular sawtooth targets the tier's effective word
+  count range in four equal steps.
+- Daily draws keep their weekday tiers and salt. Within each Mon/Tue,
+  Wed/Thu and Fri/Sat pair, put the higher-E draw second. Ties stay in
+  draw order. Published records are append-only.
+- Bloom attach uses rank weight 0.1. Tier searches keep 0.015.

@@ -59,13 +59,8 @@ def level(a):
     tier, i = a
     lv = gen.endless(LEX, tier, i, gen.viable(tier))
     words = [list(w) for w in lv["words"]]
-    cnt = {}
-    for w in lv["words"]:
-        for p in gen.word_cells(*w):
-            cnt[p] = cnt.get(p, 0) + 1
-    auto = [k for k, w in enumerate(lv["words"]) if all(cnt[p] == 2 for p in gen.word_cells(*w))]
     return dict(tier=tier, index=i, seed=lv["seed"], wheel=lv["wheel"], root=lv["root"], words=words,
-                reveal=[list(p) for p in lv["reveal"]], autoFound=auto, difficulty=lv["difficulty"],
+                reveal=[list(p) for p in lv["reveal"]], autoFound=lv["autoFound"], difficulty=lv["difficulty"],
                 step=lv["step"], ops=lv["ops"], grid=lv["grid"], metrics=lv["metrics"], score=lv["score"])
 
 

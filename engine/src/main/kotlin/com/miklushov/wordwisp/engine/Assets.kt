@@ -194,10 +194,18 @@ class AssetBuilder(lexicon: ByteArray) {
     fun roots(tier: Tier): List<Int> = roots(lex, tier)
     fun probe(tier: Tier, root: Int): RootFit? = probe(lex, tier, root)
 
-    data class RootFit(val id: Int, val effective: Int, val coverage: Double)
+    data class RootFit(val id: Int, val effort: Int, val coverage: Double)
 
-    fun daily(day: Int, certified: List<IntArray>): Level {
-        require(day >= 0)
+    fun dailyPair(day: Int, certified: List<IntArray>): List<Level> {
+        val weekday = day % 7
+        require(weekday in listOf(0, 2, 4, 6) && day >= 0)
+        val first = dailyDraw(day, certified)
+        if (weekday == 6) return listOf(first)
+        val second = dailyDraw(day + 1, certified)
+        return if (first.difficulty > second.difficulty) listOf(second, first) else listOf(first, second)
+    }
+
+    private fun dailyDraw(day: Int, certified: List<IntArray>): Level {
         val tier = weekdays[day % 7]
         val index = if (tier == Tier.EXPERT) day / 7 else 2 * (day / 7) + (day % 7) % 2
         val level = generate(lex, tier, certified[tier.ordinal], index, DAILY_SALT)

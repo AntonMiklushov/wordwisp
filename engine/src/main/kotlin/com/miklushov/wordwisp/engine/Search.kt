@@ -52,7 +52,7 @@ internal fun search(
     val candidates = words.take(ids.size)
     val common = IntArray(words.size) { i ->
         val w = words[i]
-        if (coverCommon && rules.isCommon(lex, w.id)) {
+        if (coverCommon && rules.isObvious(lex, w.id)) {
             if (w.text.length >= 5) 2 else 1
         } else 0
     }
@@ -69,7 +69,7 @@ internal fun search(
     for (restart in 0 until rules.restarts) {
         if (ops.count >= rules.budget) break
         val order = candidates.map { w ->
-            Preference(w, (w.text.length - 2) - 0.015 * w.log + 1.5 * rng.unit() + 3 * common[w.order] - if (inflected[w.order]) 1.0 else 0.0)
+            Preference(w, (w.text.length - 2) - rules.rankWeight * w.log + 1.5 * rng.unit() + 3 * common[w.order] - if (inflected[w.order]) 1.0 else 0.0)
         }.sortedWith(compareByDescending<Preference> { it.score }.thenBy { it.word.id })
         var beam = listOf(start)
         val seen = HashSet<LayoutKey>()

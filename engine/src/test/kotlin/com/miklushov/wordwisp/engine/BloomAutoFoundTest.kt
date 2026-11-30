@@ -10,8 +10,12 @@ class BloomAutoFoundTest {
     fun lastCrossingFindsTheWordWithoutRewardsAndAllowsTheStageToClear() {
         val engine = shippedEngine()
         val start = BloomRun.start(engine, 0, 0)
-        var stage = start.stage
-        repeat(4) { stage = engine.bloomNext(start.seed, stage) }
+        // Explicit board: LED (down) is fully crossed by LORD, EVIL and DIVE; LORD and OLIVE are new this stage.
+        val stage = BloomStage(5, BloomKind.GROW, "deilorv", listOf(
+            Placed("evil", 1, 0, 0), Placed("dive", 2, 0, 0), Placed("led", 0, 0, 1),
+            Placed("lord", 0, 0, 0), Placed("olive", 4, 0, 0),
+        ), added = listOf("lord", "olive"), dissolved = emptyList(), tabu = emptyList(),
+            used = listOf("evil", "dive", "led", "lord", "olive"), ops = 0, tried = 0)
         val led = stage.words.indexOfFirst { it.word == "led" }
         val lord = stage.words.indexOfFirst { it.word == "lord" }
         val solved = stage.words.indices.filterTo(mutableSetOf()) {
