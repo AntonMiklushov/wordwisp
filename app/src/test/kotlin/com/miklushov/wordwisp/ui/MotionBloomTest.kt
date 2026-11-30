@@ -38,11 +38,13 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MotionBloomTest {
-    @Test fun nextStageSavesAcceptsWordsAndDrainsWithoutWaitingForMotion() = withBloom { run ->
+    @Test fun nextStageSavesAcceptsWordsAndDrainsWithoutWaitingForMotion() = withBloom(
+        needsOldWheelAnswer = true,
+    ) { run ->
         finishWithClockFrozen(run)
         assertEquals("O3a the next stage was saved with the animation clock frozen", run.after, run.saved())
 
-        val nextWord = run.after.stage.added.first { word -> word.all { it in run.before.stage.wheel } }
+        val nextWord = run.after.stage.added.first { fitsWheel(it, run.before.stage.wheel) }
         val newSlot = "letter:${run.after.stage.wheel.lastIndex}"
         repeat(4) {
             if (!motionTagExists(newSlot)) mainClock.advanceTimeByFrame()
@@ -118,13 +120,14 @@ class MotionBloomTest {
         assertTrue("O3d new wheel letter $letter popped straight to its final bounds: $observed", observed.size >= 2)
     }
 
-    private class Run(val engine: Engine, val prefs: SharedPreferences) {
-        // The app seeds a run with its start time; pick the first seed whose first clear grows the wheel and board.
-        val seed = (0L..500L).first { seed ->
+    private class Run(val engine: Engine, val prefs: SharedPreferences, needsOldWheelAnswer: Boolean) {
+        // The app seeds a run with its start time.
+        val seed = checkNotNull((0L..500L).firstOrNull { seed ->
             val first = engine.bloomStart(seed)
             val next = engine.bloomNext(seed, first)
-            next.kind == BloomKind.GROW && next.wheel.length > first.wheel.length && next.words.size > first.words.size + 1
-        }
+            next.kind == BloomKind.GROW && next.wheel.length > first.wheel.length && next.added.size >= 2 &&
+                (!needsOldWheelAnswer || next.added.any { fitsWheel(it, first.wheel) })
+        }) { "No opening growth with the required wheel and answers" }
         val before = BloomRun.start(engine, seed = seed, now = seed)
         @Volatile var now = seed
         lateinit var after: BloomRun
@@ -132,12 +135,14 @@ class MotionBloomTest {
         fun snapshot() = prefs.getString("bloom-run", null)
     }
 
-    private fun withBloom(test: ComposeUiTest.(Run) -> Unit) = runAndroidComposeUiTest<ComponentActivity> {
+    private fun withBloom(
+        needsOldWheelAnswer: Boolean = false, test: ComposeUiTest.(Run) -> Unit,
+    ) = runAndroidComposeUiTest<ComponentActivity> {
         val host = requireNotNull(activity)
         runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
         val prefs = host.getSharedPreferences("motion-bloom", Context.MODE_PRIVATE)
         check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").commit())
-        val run = Run(host.motionEngine(), prefs)
+        val run = Run(host.motionEngine(), prefs, needsOldWheelAnswer)
         setContent { App(run.engine, prefs, today = { launchDate }, now = { run.now },
             monotonic = { run.now }, bootCount = { 1 }) }
         motionTag("mode:bloom").performClick()
@@ -193,3 +198,6 @@ class MotionBloomTest {
         sample()
     }
 }
+
+private fun fitsWheel(word: String, wheel: String) =
+    word.all { letter -> word.count { it == letter } <= wheel.count { it == letter } }
