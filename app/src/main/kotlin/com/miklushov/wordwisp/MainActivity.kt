@@ -45,7 +45,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun android.content.res.AssetManager.engineDirectory(language: String): String {
-    if (list(language).orEmpty().isNotEmpty()) return "$language/"
+    // A packaged directory with any assets must load as a unit, even if a puzzle file is missing.
+    if (!list(language).isNullOrEmpty()) return "$language/"
     if (language == "ru") return engineDirectory("en") // Temporary English fallback until Russian assets land.
     return ""
 }
@@ -121,6 +122,7 @@ internal data class BloomScore(val score: Int, val date: String)
 private val bloomWrites = Mutex()
 
 internal class ProgressStore(private val prefs: SharedPreferences, language: String = "en") {
+    val isRussian = language == "ru"
     private val prefix = if (language == "en") "" else "$language:"
     private fun prefKey(name: String) = prefix + name
 
@@ -145,6 +147,12 @@ internal class ProgressStore(private val prefs: SharedPreferences, language: Str
     }.apply()
 
     fun endlessIndex(tier: Tier) = prefs.getInt(prefKey("index:${tier.name}"), 0)
+
+    fun showRuleOnBoard(): Boolean {
+        if (!isRussian) return false
+        val advanced = Tier.entries.sumOf(::endlessIndex)
+        return advanced < 3 && advanced + prefs.all.keys.count { it.startsWith(prefKey("result:")) } < 3
+    }
 
     fun advance(tier: Tier, index: Int, key: String) = prefs.edit().putInt(prefKey("index:${tier.name}"), index + 1)
         .remove(prefKey("level:$key")).remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key")).apply()

@@ -282,6 +282,7 @@ private fun PuzzleScreen(
     val progressState = remember { mutableStateOf(store.progress(progressKey, level)) }
     val progress by progressState
     var result by remember { mutableStateOf(store.result(progressKey)) }
+    val showRule = remember(store) { store.showRuleOnBoard() }
     val subtitle = when {
         code != null -> stringResource(R.string.custom_grid)
         tier != null -> tier.levelTitle(index)
@@ -318,7 +319,7 @@ private fun PuzzleScreen(
             }
         }
         PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = 1f - resultMotion.value.coerceIn(0f, 1f) },
-            progressState, subtitle,
+            progressState, subtitle, showRule = showRule,
             onProgress = {
                 val stamped = it.copy(inputDate = today(), dailyEligible = kind == "daily")
                 progressState.value = stamped
@@ -541,7 +542,7 @@ private val progressSaver = Saver<GameProgress, String>(
 internal fun PlayGame(
     level: Level, modifier: Modifier, progressState: MutableState<GameProgress>, subtitle: String? = null,
     hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress) -> Unit = {}, onSolved: (() -> Unit)? = null,
-    onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false,
+    onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false, showRule: Boolean = false,
     submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
@@ -627,8 +628,7 @@ internal fun PlayGame(
             }
         }
         var origin by remember { mutableStateOf(Offset.Zero) }
-        BoxWithConstraints(modifier.fillMaxSize().background(p.bg)
-            .onGloballyPositioned { origin = it.positionInWindow() }) {
+        BoardLayout(modifier, p, showRule, Modifier.onGloballyPositioned { origin = it.positionInWindow() }) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight
@@ -772,6 +772,24 @@ internal fun PlayGame(
             }
         }
     }
+}
+
+@Composable
+private fun BoardLayout(
+    modifier: Modifier, p: Palette, showRule: Boolean, board: Modifier,
+    content: @Composable BoxWithConstraintsScope.() -> Unit,
+) {
+    Column(modifier.fillMaxSize().background(p.bg)) {
+        if (showRule) RuleHint(p, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(board), content = content)
+    }
+}
+
+@Composable
+internal fun RuleHint(p: Palette, modifier: Modifier = Modifier) {
+    val alpha = eventMotion(Unit, 0f, 1f, tween(180), initial = 0f)
+    Label(stringResource(R.string.russian_rule_hint), 13, p.muted,
+        modifier.testTag("rule-hint").graphicsLayer { this.alpha = alpha.value }, multiline = true)
 }
 
 private data class Flight(

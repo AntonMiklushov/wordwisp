@@ -129,6 +129,7 @@ private fun BloomContent(
     val run = save.run
     val p = rememberPalette(Tier.EXPERT.ordinal)
     val end = run.ended
+    val showRule = remember(store) { store.showRuleOnBoard() }
     if (end == null) {
         val stage = run.stage
         val level = remember(stage) {
@@ -144,7 +145,7 @@ private fun BloomContent(
                 bonus = listed.map { it.uppercase() }, hidden = hidden.map { it.uppercase() }))
         }
         PlayGame(level, Modifier.testTag("game"), progress, hud = { BloomHud(run, points.value, p) },
-            bloomReset = stage.kind == BloomKind.RESET) { word, _, respond ->
+            bloomReset = stage.kind == BloomKind.RESET, showRule = showRule) { word, _, respond ->
             submit(word) { evaluatedStage, trace ->
                 respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
             }
