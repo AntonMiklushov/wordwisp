@@ -54,17 +54,27 @@ Controls besides tracing:
 ### Daily
 
 - One puzzle per calendar day, the same for every player.
-- The day uses the device's local date. Puzzle `#1` is the launch date.
+- The day uses the device's local date. Puzzle `#1` is the launch date,
+  Monday 2026-11-30.
 - Difficulty rises through the week, from Monday (easiest) to Sunday
-  (hardest).
-- The archive lists past dailies. Archive play does not change streaks.
+  (hardest): Mon–Tue Easy, Wed–Thu Medium, Fri–Sat Hard, Sun Expert.
+- Dailies are pre-generated (see Stability contract). A published daily
+  record is append-only and self-contained: it holds its whole puzzle, so
+  later builds never change it.
+- The archive lists past dailies. Archive solves count in Played,
+  Completed, and solve times, but never in streaks.
 
 ### Endless
 
 - The player picks a tier: Easy, Medium, Hard, or Expert.
 - Each tier is an unbounded numbered ladder: level 1, 2, 3, and so on.
-- Within a tier, difficulty ramps slowly with a sawtooth. Every fifth level
-  is a harder "peak", and the next level drops back.
+- Roots do not repeat until the tier's certified roots are used up.
+- Within a tier, difficulty ramps with a sawtooth. The generator's final
+  pick ranks gated candidates by `score − |neff − target(i)|`, where
+  `neff` is the level's effective word count and `target(i)` climbs
+  through the tier's range. Every fifth level is a harder peak, and the
+  next level drops back. The pick draws no randomness and chooses only
+  among candidates that passed every gate.
 - Endless play never affects the daily streak.
 
 ### Bloom (timed)
@@ -74,19 +84,31 @@ Working name. A survival mode where the grid grows.
 - Starts with a 4-letter wheel and a small grid.
 - When the grid is filled, one letter joins the wheel. The new wheel is a
   word one letter longer whose letters contain the previous ones. New
-  words attach to the already filled grid and cross its letters.
+  words attach to the already filled grid and cross its letters. When no
+  such word fits the grid, the stage may drop one old letter and add two
+  (still one letter longer), and as a last resort the oldest part of the
+  grid may dissolve before 8 letters (about 6–8% of growth stages in
+  prototype runs). A new letter that duplicates an old one may be used
+  through either copy.
 - At 8 letters the wheel stops growing: each stage swaps one letter (one
   leaves, one arrives), and the oldest part of the grid dissolves, so the
-  grid always fits the screen. The mode never runs out.
-- An HP bar drains continuously, and faster with each stage. A grid word
-  restores HP in proportion to its length; a bonus word restores less. A
-  miss costs nothing. There are no hints. Shuffle is free.
+  grid always fits the screen. Bloom's grid is at most 10 columns × 8
+  rows and never rotates. The mode never runs out: if no next stage fits
+  at all, the run continues on a fresh small board (never observed in
+  prototype runs).
+- No word is placed twice in one run, even after it dissolves; the run
+  keeps a list of used words. A bonus word scores once per run.
+- An HP bar drains continuously: a full bar lasts 45 s at stage 1, and
+  the drain grows ×1.08 per stage. A grid word restores 0.03 of the bar
+  per letter; a bonus word restores half that. A miss costs nothing.
+  There are no hints. Shuffle is free. These are starting values for
+  playtesting.
 - Words get longer and rarer with each stage.
 - There is no pause. Time keeps running while the app is in the
   background or closed: on return, HP is recomputed from the elapsed time,
-  and if it reached zero the run ended at that moment. Elapsed time uses
-  the system wall clock cross-checked with the monotonic clock, so a run
-  survives an app restart.
+  and if it reached zero the run ended at that moment. Within one device
+  boot, elapsed time is the monotonic-clock delta; across a reboot it is
+  `max(0, wall-clock delta)`. A run survives an app restart.
 - Score is the point of the mode: players come back to beat their best.
   The scoring rules are in Bloom scoring below.
 - Score feedback: a floating `+points` rises from each found word into the
@@ -117,10 +139,11 @@ Points for a grid word:
   word is worth about 9 three-letter words, not 16.
 - **Rarity**, continuous from the word's frequency rank:
   `1 + 0.6 × clamp((log10(rank) − 3) / 2, 0, 1)`. Top 1,000 words ×1.0,
-  rank 10,000 ×1.3, rank 100,000 and beyond ×1.6. Words at ×1.3 or more
-  get a small "rare" sparkle when found. Words without a rank count as
-  ×1.0. Bonus words never get a rarity multiplier above ×1.0, so hunting
-  obscure short bonus words is not a strategy.
+  rank 10,000 ×1.3, rank 40,000 (the grid-word ceiling) about ×1.48.
+  Words at ×1.3 or more get a small "rare" sparkle when found. Words
+  without a rank count as ×1.0. Bonus words never get a rarity
+  multiplier above ×1.0, so hunting obscure short bonus words is not a
+  strategy.
 - **Flow** replaces a hard combo counter. A flow meter between 0 and 1
   decays exponentially (time constant about 10 s) and each word adds
   `0.035 × (length − 1)` to it, capped at 1. The word is scored with the
@@ -132,7 +155,7 @@ Points for a grid word:
   it either saturates or sits at ×1.0.
 - **Stage**: `1 + 0.1 × (stage − 1)`, so the score grows along with the
   pressure of the faster HP drain.
-- **Bonus words** score half and add half the flow.
+- **Bonus words** score half, add half the flow, and score once per run.
 - **Stage clear**: `round5(20 × stage × HP share)`.
 
 Examples: a common 4-letter word early on is about 25. A 5-letter word of
@@ -177,7 +200,8 @@ Daily stats, all computed from a stored list of daily results:
 
 Streak rules:
 
-- A day counts once its daily is completed on that local date.
+- A day counts once its daily is completed on that local date. Archive
+  solves never count toward streaks.
 - Missing a day resets the current streak to zero. There are no streak
   freezes.
 - The app does not police clock changes. It is offline and has no
@@ -202,10 +226,10 @@ them, and the endless ramp moves within the tier's ranges.
 
 | Axis | Easier | Harder |
 | --- | --- | --- |
-| Wheel letters | 4–5 | 7–8 |
-| Grid words | 3–5 | 10–14 |
-| Minimum word length | 3 | 4 |
-| Word rarity (frequency-rank cap for grid words) | top ~5k | top ~40k |
+| Wheel letters | 5 | 7–8 |
+| Grid words | 4–7 | 10–14 |
+| Minimum word length | 3 | 4 (3-letter words only as fully crossed glue in dense blocks) |
+| Word rarity (frequency-rank cap for grid words) | top ~12k (and the root word within ~12k) | top ~40k |
 | Crossings per word | many (more help) | few |
 | Letters revealed at start | some | none |
 | Plural pairs (`CAT` and `CATS`) | allowed | limited |
@@ -220,21 +244,24 @@ later.
 
 Pure Kotlin. No Android imports.
 
-1. **Pick a root word** of the wheel length from the common list, within
-   the rarity cap. Its letters, as a multiset, become the wheel.
+1. **Pick a root word** of the wheel length from the tier's certified
+   roots (a build-time list of roots that generate a level passing every
+   gate). Its letters, as a multiset, become the wheel.
 2. **List candidate words.** These are all dictionary words that the
    multiset can spell and that meet the minimum length. A letter-count
    subset check over the whole word list is fast enough to run on a phone.
 3. **Choose grid words** from the candidates within the tier's rarity cap.
-   The root word is always included. Words that are offensive, proper
-   nouns, or abbreviations are excluded.
+   The root word is always included. Words that are offensive, archaic
+   or literary (reviewed list), proper nouns, or abbreviations are
+   excluded. A word whose every letter is a crossing is found
+   automatically when its last cell fills; it earns no Bloom points.
 4. **Lay out the crossword.** Place the longest word first. For each next
    word, try every legal crossing with placed letters. A crossing is legal
    when every touched cell is empty or holds the same letter and word ends
    are not extended. In open tiers (Easy, Medium) no two words touch side
    by side. In dense tiers (Hard, Expert) parallel words may touch, but
-   only when every new run of two or more letters is itself a grid word. Score layouts by
-   crossings and by bounding-box fit to a portrait screen. Try several
+   only when every new run of two or more letters is itself a grid word.
+   Score layouts by crossings and by bounding-box fit. Try several
    orders and keep the best. Drop a word that cannot be placed and try a
    replacement.
 5. **Everything else is bonus.** Candidate words that are valid but not in
@@ -247,8 +274,11 @@ Invariants that tests must enforce:
 - The wheel can spell every grid word.
 - The grid is connected, and every run of two or more adjacent letters in
   the grid is one of the grid words.
-- The layout fits the maximum grid size.
-- Generation finishes within a fixed time bound on JVM.
+- The layout fits the tier's box: 9 columns × 7 rows for Easy, Medium,
+  Hard and Custom Grid; 10 × 8 for Expert. No word hangs (one crossing,
+  at its first or last letter).
+- Generation finishes within a fixed operation bound (never a wall-clock
+  budget).
 
 Randomness comes from an in-repo PRNG (SplitMix64) seeded explicitly. Code
 never depends on hash-map iteration order or on `java.util.Random`.
@@ -266,19 +296,23 @@ never depends on hash-map iteration order or on `java.util.Random`.
 
 ## Words
 
-Provisional sources, from research on 2026-11-29. M1 makes the final
-choice after building and inspecting the actual pools.
-
 - **Commonness tiers for grid words:** SCOWL size levels (10 to 70), under
   Kevin Atkinson's MIT-like licence. The levels include inflected forms
   (`NOTES`, `STONES`) and map naturally to difficulty tiers. Lemma-only
   lists such as NGSL are too small and lack inflections.
 - **Rank within a tier:** Google Books Ngram English unigram exports
   (CC BY 3.0), aggregated at build time. Only derived ranks ship.
-- **Bonus words:** ENABLE (public domain), possibly intersected with or
-  extended by 12dicts `3of6game` (public domain).
-- **Filter:** LDNOOBW English (CC BY 4.0), plus a reviewed in-repo list.
-  Matching words are never grid words and are not shown as bonus words.
+- **Bonus words:** ENABLE (public domain).
+- **Filter:** LDNOOBW English (CC BY 4.0) and dsojevic/profanity-list
+  (MIT), plus a reviewed in-repo list. Matching words are never grid
+  words and are not shown as bonus words. Slurs are rejected; other
+  filtered words are accepted and scored as bonus words but never listed.
+  Archaic or literary words (reviewed list) are never grid words but are
+  listed bonus words.
+- Archaic or literary words are our own hand-reviewed selection, recorded
+  in the reviewed in-repo list. Wiktionary and an OpenSubtitles frequency
+  list were used only as shortlisting aids; neither is read by the build
+  or ships.
 
 Rejected: anything with a non-commercial or research-only clause, which
 covers Google Books Syntactic Ngrams, Norvig `count_1w`, SUBTLEX-US
@@ -341,9 +375,9 @@ motion, haptics, and sound. Nothing waits on a loading screen.
 
 ### Haptics
 
-Uses `VibrationEffect` composition primitives where the device supports
-them, and falls back to `HapticFeedbackConstants` otherwise. Respects the
-system touch-feedback setting and has its own off switch.
+Uses `View.performHapticFeedback` with `HapticFeedbackConstants` only, so
+the app needs no `VIBRATE` permission. Respects the system touch-feedback
+setting and has its own off switch.
 
 | Event | Haptic |
 | --- | --- |
@@ -393,7 +427,8 @@ system touch-feedback setting and has its own off switch.
 ### Flow
 
 - Cold start to playable in under one second on a mid-range phone.
-- The app resumes exactly where the player left off, mid-level included.
+- The app resumes exactly where the player left off: a cold launch
+  reopens the open board, mid-level included.
 - Endless advances to the next level after a short pause, with no
   confirmation dialogs.
 - The first level teaches by doing: a ghost finger traces the first word.
@@ -508,15 +543,15 @@ Testing:
 ## Out of scope for now
 
 Decided 2026-11-29: no online features, no accounts, no leaderboard, and
-no telemetry. The app has no `INTERNET` permission. Crash reports, if
-added, go through a user-initiated share of the error text. If online
+no telemetry. The app has no `INTERNET` permission. There is no cloud
+backup; device-to-device transfer of local data is allowed. Crash reports,
+if added, go through a user-initiated share of the error text. If online
 play returns later, the preferred shape is opt-in, nickname plus device
 key without email, a shared-seed Daily Bloom board, and a FOSS server
 that re-simulates submitted runs with `:engine`.
 
 ## Open questions
 
-- Which bundled typeface.
 - Endless level variety beyond difficulty, such as one long target word or
   hidden word lengths. Decided for v1: one mechanic, with variety coming
   only from the difficulty axes.
