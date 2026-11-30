@@ -55,6 +55,7 @@
     <string name="theme_dark">Dark</string>
     <string name="about">About</string>
     <string name="licences">Licences</string>
+    <string name="notices_intro">The original licence texts and attribution notices follow.</string>
     <string name="notices_unavailable">Licence notices unavailable</string>
     <string name="version">Version %1$s · GPL-3.0</string>
     <string name="offline">Works offline with no tracking.</string>
@@ -96,6 +97,7 @@
     <string name="bloom_best">Best %1$d</string>
     <string name="bloom_personal_best">✦ New personal best</string>
     <string name="bloom_stage">Stage %1$d</string>
+    <string name="bloom_hp">Energy %1$d%%</string>
     <string name="bloom_longest">Longest %1$s</string>
     <string name="bloom_best_flow">Best flow %1$d%%</string>
     <string name="bloom_time">Time %1$s</string>

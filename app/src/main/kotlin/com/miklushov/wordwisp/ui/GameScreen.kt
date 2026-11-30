@@ -240,8 +240,10 @@ internal fun App(
                     Label(stringResource(R.string.offline), 16, palette.ink, multiline = true)
                 }
                 "notices" -> Page("notices", palette, stringResource(R.string.licences), home) {
-                    Label(notices?.getOrNull() ?: stringResource(if (notices == null) R.string.loading
-                        else R.string.notices_unavailable), 14, palette.ink, multiline = true)
+                    val body = notices?.getOrNull()
+                    val copy = if (body != null) stringResource(R.string.notices_intro) + "\n\n" + body
+                        else stringResource(if (notices == null) R.string.loading else R.string.notices_unavailable)
+                    Label(copy, 14, palette.ink, multiline = true)
                 }
                 else -> if (engine == null) Loading(if (engineResult == null) R.string.loading else R.string.puzzle_unavailable)
                 else key(screen, store) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
@@ -337,8 +339,8 @@ private fun PuzzleScreen(
             if (!reducedMotion) translationY = 36.dp.toPx() * (1f - resultMotion.value)
         }, contentAlignment = Alignment.TopCenter) {
             Page("result", palette, home = home) {
-                Label(stringResource(R.string.solved), 30, palette.ink, bold = true)
-                Label(subtitle, 17, palette.muted)
+                Label(stringResource(R.string.solved), 30, palette.ink, bold = true, multiline = true)
+                Label(subtitle, 17, palette.muted, multiline = true)
                 val total = level.words.size
                 val ratio = stringResource(R.string.count_out_of, total, total)
                 val bonus = pluralStringResource(R.plurals.bonus_count, progress.bonusCount, progress.bonusCount)
@@ -436,15 +438,17 @@ private fun Toggle(name: String, text: String, on: Boolean, p: Palette, change: 
     val interaction = remember { MutableInteractionSource() }
     var clicks by remember { mutableIntStateOf(0) }
     val feedback = rememberFeedback()
+    val state = stringResource(if (on) R.string.on else R.string.off)
     Row(Modifier.fillMaxWidth().pressScale(interaction, clicks).testTag("setting:$name")
+        .semantics { stateDescription = state }
         .toggleable(value = on, interactionSource = interaction, indication = null, role = Role.Switch) {
             clicks++
             feedback(Beat.Back, if (it) 3 else 0)
             change(it)
         }.background(p.surface, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp),
-        Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Label(text, 17, p.ink)
-        Label(stringResource(if (on) R.string.on else R.string.off), 16, p.muted)
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Label(text, 17, p.ink, Modifier.weight(1f), multiline = true)
+        Label(state, 16, p.muted, multiline = true)
     }
 }
 
@@ -690,7 +694,7 @@ internal fun PlayGame(
                     Label(stringResource(R.string.app_name), 17, p.ink, bold = true)
                     if (header >= 52.dp) Label(subtitle ?: level.tier.title(), 13, p.muted)
                 }
-                val countDescription = pluralStringResource(R.plurals.words_found, count, count, total)
+                val countDescription = pluralStringResource(R.plurals.words_found, total, count, total)
                 Box(Modifier.background(p.surface, CircleShape).padding(horizontal = 11.dp, vertical = 6.dp)
                     .semantics { contentDescription = countDescription }) {
                     Label(stringResource(R.string.count_out_of, count, total), 14, p.ink)

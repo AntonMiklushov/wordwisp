@@ -9,7 +9,7 @@
     <string name="daily_title">№%1$d · %2$s</string>
     <string name="tier_level">%1$s №%2$d</string>
     <string name="level_number">№%1$d</string>
-    <string name="endless">Бесконечный</string>
+    <string name="endless">Бесконечная игра</string>
     <string name="bloom">Расцвет</string>
     <string name="custom_grid">Своя сетка</string>
     <string name="archive">Архив</string>
@@ -50,8 +50,9 @@
     <string name="theme_dark">Тёмная</string>
     <string name="about">Об игре</string>
     <string name="licences">Лицензии</string>
+    <string name="notices_intro">Ниже приведены оригинальные тексты лицензий и сведения об авторах.</string>
     <string name="notices_unavailable">Не удалось открыть тексты лицензий</string>
-    <string name="version">Версия %1$s</string>
+    <string name="version">Версия %1$s · GPL-3.0</string>
     <string name="offline">Работает без интернета и не отслеживает ваши действия.</string>
     <string name="on">Вкл.</string>
     <string name="off">Выкл.</string>
@@ -91,6 +92,7 @@
     <string name="bloom_best">Рекорд %1$d</string>
     <string name="bloom_personal_best">✦ Новый рекорд</string>
     <string name="bloom_stage">Этап %1$d</string>
+    <string name="bloom_hp">Энергия %1$d%%</string>
     <string name="bloom_longest">Самое длинное слово: %1$s</string>
     <string name="bloom_best_flow">Лучший ритм %1$d%%</string>
     <string name="bloom_time">Время %1$s</string>
@@ -101,7 +103,7 @@
     <string name="bloom_points">+%1$d</string>
     <string name="bloom_rare_points">+%1$d ✦ Редкое</string>
     <string name="daily_share">Wordwisp %1$s\n%2$s\u0020\u0020%3$s\n%4$s · %5$s · %6$s</string>
-    <string name="bloom_share">Wordwisp Расцвет · %1$d\n%2$s · %3$s</string>
+    <string name="bloom_share">Wordwisp · Расцвет · %1$d\n%2$s · %3$s</string>
     <string name="puzzle_summary">%1$s · %2$s</string>
     <string name="daily_tier">%1$s · %2$s</string>
     <plurals name="streak">
@@ -141,9 +143,6 @@
         <item quantity="other">+%1$d бонусного слова</item>
     </plurals>
     <plurals name="words_found">
-        <item quantity="one">Найдено %1$d слово из %2$d</item>
-        <item quantity="few">Найдено %1$d слова из %2$d</item>
-        <item quantity="many">Найдено %1$d слов из %2$d</item>
-        <item quantity="other">Найдено %1$d слова из %2$d</item>
+        <item quantity="other">Найдено слов: %1$d из %2$d</item>
     </plurals>
 </resources>

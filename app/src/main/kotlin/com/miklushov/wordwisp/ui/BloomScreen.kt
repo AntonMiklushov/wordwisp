@@ -165,7 +165,7 @@ private fun BloomContent(
             Label(stringResource(R.string.bloom_stage, run.stage.stage), 17, p.ink, Modifier.testTag("stage"))
             val words = pluralStringResource(R.plurals.words, run.words, run.words)
             Label(words, 17, p.ink)
-            Label(stringResource(R.string.bloom_longest, run.longest.uppercase().ifEmpty { "–" }), 17, p.ink)
+            Label(stringResource(R.string.bloom_longest, run.longest.uppercase().ifEmpty { "–" }), 17, p.ink, multiline = true)
             Label(stringResource(R.string.bloom_best_flow, (run.bestFlow * 100).roundToInt()), 17, p.ink)
             val seconds = ((end - run.startedAt) / 1000).coerceAtLeast(0)
             Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
@@ -215,8 +215,10 @@ private fun BloomHud(run: BloomRun, points: Points, p: Palette) {
                     })
             }
         }
+        val hpDescription = stringResource(R.string.bloom_hp, (hp * 100).roundToInt())
         Canvas(Modifier.fillMaxWidth().height(8.dp).testTag("hp").semantics {
             progressBarRangeInfo = ProgressBarRangeInfo(hp, 0f..1f)
+            stateDescription = hpDescription
         }) {
             val radius = CornerRadius(size.height / 2)
             val filled = Size(size.width * fill, size.height)

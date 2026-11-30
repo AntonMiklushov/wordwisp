@@ -218,7 +218,7 @@ private fun HomeTiles(store: ProgressStore, best: Int?, p: Palette, dark: Boolea
     Column(modifier, Arrangement.spacedBy(gap)) {
         Column(Modifier.fillMaxWidth().tileEnter(entrance, .1f).background(p.surface, RoundedCornerShape(22.dp))
             .padding(14.dp), Arrangement.spacedBy(10.dp)) {
-            Label(stringResource(R.string.endless), 20, p.ink, Modifier.padding(start = 2.dp), bold = true)
+            Label(stringResource(R.string.endless), 20, p.ink, Modifier.padding(start = 2.dp), bold = true, multiline = true)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val spacing = 6.dp
                 val chipWidth = with(LocalDensity.current) { 12.sp.toDp() } * 4.5f + 10.dp
