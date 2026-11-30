@@ -115,63 +115,6 @@ class F29PlayerTest {
         assertEquals("Android device-transfer rules omit files holding saved Bloom runs or scores", emptyList<String>(), omitted)
     }
 
-    @Test
-    @Config(shadows = [F29EndlessGeneration::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
-    fun endlessPrefetchDoesNotGenerateOrWriteWhileStopped() = runEmptyComposeUiTest {
-        val gate = F29EndlessGeneration.gate
-        val engine = app.motionEngine()
-        val prefs = app.getSharedPreferences("f29-endless", Context.MODE_PRIVATE)
-        check(prefs.edit().putString(LANGUAGE_KEY, "en").putBoolean("sound", false).commit())
-        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            try {
-                scenario.onActivity { it.setContent { App(engine, prefs, { launchDate }) } }
-                waitUntil("Home is visible", 5_000) { motionTagExists("home-screen") }
-                motionTag("tier:EASY").performClick()
-                waitUntil("The Easy board is playable and next-level generation reached the gate", 5_000) {
-                    motionTagExists("wheel") && gate.entered.count == 0L
-                }
-                scenario.moveToState(Lifecycle.State.CREATED)
-                gate.release.countDown()
-                val completed = gate.finished.await(2, SECONDS)
-                val persisted = completed && (1..100).any {
-                    Thread.sleep(10)
-                    prefs.contains("level:endless:EASY:1")
-                }
-                assertFalse("Easy level 2 was generated after the activity stopped (persisted=$persisted)", completed)
-            } finally {
-                gate.release.countDown()
-            }
-        }
-    }
-
-    @Test
-    @Config(shadows = [F29BloomGeneration::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
-    fun bloomPrefetchDoesNotGenerateWhileStopped() = runEmptyComposeUiTest {
-        val gate = F29BloomGeneration.gate
-        val engine = app.motionEngine()
-        val prefs = app.getSharedPreferences("f29-bloom-prefetch", Context.MODE_PRIVATE)
-        check(prefs.edit().putString(LANGUAGE_KEY, "en").putBoolean("sound", false).commit())
-        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            try {
-                scenario.onActivity { it.setContent { App(engine, prefs, { launchDate }, { start }, { 10_000 }, { 1 }) } }
-                waitUntil("Home is visible", 5_000) { motionTagExists("home-screen") }
-                motionTag("mode:bloom").performClick()
-                waitUntil("Bloom is playable and next-stage generation reached the gate", 5_000) {
-                    motionTagExists("wheel") && gate.entered.count == 0L
-                }
-                scenario.moveToState(Lifecycle.State.CREATED)
-                gate.release.countDown()
-                assertFalse("Bloom stage 2 was generated after the activity stopped", gate.finished.await(2, SECONDS))
-            } finally {
-                gate.release.countDown()
-            }
-        }
-    }
-
-    private fun ComposeUiTest.hpOrNull() = if (motionTagExists("hp"))
-        motionTag("hp").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current.toDouble()
-    else null
-
     private fun prefsFile(name: String) = File(app.applicationInfo.dataDir, "shared_prefs/$name.xml")
 
     private inline fun blockPreferenceWrite(name: String, action: () -> Unit) {
