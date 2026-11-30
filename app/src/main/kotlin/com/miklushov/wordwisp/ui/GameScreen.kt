@@ -26,6 +26,8 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -121,11 +123,14 @@ fun App(
             }
         }
         val entrance = remember(screen) { Animatable(if (navigated) 0f else 1f) }
+        val entering by remember(entrance) { derivedStateOf { entrance.value < 1f } }
         LaunchedEffect(entrance) { entrance.animateTo(1f, tween(235, easing = LinearOutSlowInEasing)) }
-        Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding().graphicsLayer {
-            alpha = entrance.value
-            translationY = 12.dp.toPx() * (1f - alpha)
-        }, contentAlignment = Alignment.TopCenter) {
+        val hidden = if (entering) Modifier.semantics { hideFromAccessibility() } else Modifier
+        Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding().then(hidden)
+            .onPreviewKeyEvent { entering }.graphicsLayer {
+                alpha = entrance.value
+                translationY = 12.dp.toPx() * (1f - alpha)
+            }, contentAlignment = Alignment.TopCenter) {
             when (screen) {
                 "home" -> HomeScreen(engine, store, date, palette, solved = { prefs.contains("result:daily:$it") }) { destination ->
                     if (destination == "daily") {
@@ -194,6 +199,11 @@ fun App(
                 }
                 else -> key(screen) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
             }
+            if (entering) Box(Modifier.matchParentSize().pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            })
         }
     }
 }
@@ -370,9 +380,11 @@ internal fun Menu(tag: String, text: String, p: Palette, accent: Boolean = false
 @Composable
 private fun Toggle(name: String, text: String, on: Boolean, p: Palette, change: (Boolean) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    var clicks by remember { mutableIntStateOf(0) }
     val feedback = rememberFeedback()
-    Row(Modifier.fillMaxWidth().pressScale(interaction).testTag("setting:$name")
+    Row(Modifier.fillMaxWidth().pressScale(interaction, clicks).testTag("setting:$name")
         .toggleable(value = on, interactionSource = interaction, indication = null, role = Role.Switch) {
+            clicks++
             feedback(Beat.Back, if (it) 3 else 0)
             change(it)
         }.background(p.surface, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp),
@@ -385,18 +397,26 @@ private fun Toggle(name: String, text: String, on: Boolean, p: Palette, change: 
 @Composable
 internal fun Modifier.menuClick(tag: String, enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
+    var clicks by remember { mutableIntStateOf(0) }
     val feedback = rememberFeedback()
-    return pressScale(interaction).testTag(tag).clickable(interaction, indication = null, enabled = enabled, role = Role.Button) {
+    return pressScale(interaction, clicks).testTag(tag).clickable(interaction, indication = null, enabled = enabled, role = Role.Button) {
+        clicks++
         feedback(Beat.Back, 0)
         onClick()
     }
 }
 
 @Composable
-private fun Modifier.pressScale(interaction: MutableInteractionSource): Modifier {
+private fun Modifier.pressScale(interaction: MutableInteractionSource, clicks: Int): Modifier {
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .96f else 1f, spring(.78f, 850f))
-    return sizeIn(minWidth = 48.dp, minHeight = 48.dp).graphicsLayer { uniformScale(scale) }
+    val rebound = spring<Float>(.78f, 850f)
+    val hold by animateFloatAsState(if (pressed) .96f else 1f, rebound)
+    val pulse = remember { Animatable(1f) }
+    if (clicks != 0) LaunchedEffect(clicks) {
+        pulse.animateTo(.96f, tween(60))
+        pulse.animateTo(1f, rebound)
+    }
+    return sizeIn(minWidth = 48.dp, minHeight = 48.dp).graphicsLayer { uniformScale(minOf(hold, pulse.value)) }
 }
 
 private fun dailyTitle(index: Int) = "#${index + 1} · ${weekday(index)}"
@@ -602,9 +622,8 @@ internal fun PlayGame(
                 feedback(Beat.Hint, 0)
             }
             PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
-                progress.bonusCount, p, feedback, Modifier.offset(playX, playY),
-                onHint = if (timed) null else ::hint, onBonus = { if (!finishing()) showBonus = true }) { word, starts, respond ->
-                if (finishing()) return@PlayArea
+                progress.bonusCount, p, feedback, Modifier.offset(playX, playY), onHint = if (timed) null else ::hint,
+                onBonus = { showBonus = true }, acceptsInput = { !finishing() }) { word, starts, respond ->
                 submit(word, found.names) { verdict ->
                     val result = when {
                         !timed && verdict is Trace.Grid && level.words[verdict.index].word in found.names -> Trace.Found
@@ -909,8 +928,8 @@ internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = M
 }
 
 @Composable
-internal fun Control(name: String, p: Palette, modifier: Modifier, onClick: () -> Unit) =
-    Box(modifier.menuClick(name.lowercase(), onClick = onClick)
+internal fun Control(name: String, p: Palette, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) =
+    Box(modifier.menuClick(name.lowercase(), enabled, onClick)
         .background(if (name == "Shuffle") p.bg else p.surface, CircleShape)
         .semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
         Spacer(Modifier.size(26.dp).drawWithCache {
