@@ -161,7 +161,11 @@ internal class ProgressStore(
         val entropy = endlessSaltForTests ?: SecureRandom()::nextLong
         var salt: Long
         do { salt = entropy() } while (salt == 0L)
-        prefs.edit().putLong(ENDLESS_SALT_KEY, salt).apply()
+        if (!prefs.edit().putLong(ENDLESS_SALT_KEY, salt).commit()) {
+            // A failed commit still changes in-memory preferences.
+            prefs.edit().remove(ENDLESS_SALT_KEY).apply()
+            error("Could not save the Endless install salt")
+        }
         salt
     }
 

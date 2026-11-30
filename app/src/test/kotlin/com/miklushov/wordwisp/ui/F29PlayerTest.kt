@@ -15,6 +15,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import com.miklushov.wordwisp.BloomSave
 import com.miklushov.wordwisp.BloomScore
+import com.miklushov.wordwisp.ENDLESS_SALT_KEY
 import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.PROGRESS_PREFS
 import com.miklushov.wordwisp.ProgressStore
@@ -116,6 +117,33 @@ class F29PlayerTest {
         assertEquals("Android device-transfer rules omit files holding saved Bloom runs or scores", emptyList<String>(), omitted)
     }
 
+    @Test
+    @Config(shadows = [F29EndlessGeneration::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
+    fun easyPrefetchReachesTheGenerationGate() = runEmptyComposeUiTest {
+        val gate = F29EndlessGeneration.gate
+        val engine = app.motionEngine()
+        val prefs = app.getSharedPreferences("f29-endless", Context.MODE_PRIVATE)
+        check(prefs.edit().putString(LANGUAGE_KEY, "en").putBoolean("sound", false)
+            .putLong(ENDLESS_SALT_KEY, 1L).commit())
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            try {
+                scenario.onActivity { it.setContent { App(engine, prefs, { launchDate }) } }
+                waitUntil("Home is visible", 5_000) { motionTagExists("home-screen") }
+                motionTag("tier:EASY").performClick()
+                waitUntil("Easy #1 is playable and Easy #2 generation reached the gate", 5_000) {
+                    motionTagExists("wheel") && gate.entered.count == 0L
+                }
+                assertFalse("Easy #2 was saved before the gate opened", prefs.contains("level:endless:EASY:1"))
+                gate.release.countDown()
+                waitUntil("Easy #2 is saved after releasing the gate", 5_000) {
+                    prefs.contains("level:endless:EASY:1")
+                }
+            } finally {
+                gate.release.countDown()
+            }
+        }
+    }
+
     private fun prefsFile(name: String) = File(app.applicationInfo.dataDir, "shared_prefs/$name.xml")
 
     private inline fun blockPreferenceWrite(name: String, action: () -> Unit) {
@@ -161,9 +189,10 @@ class F29EndlessGeneration {
     @RealObject private lateinit var engine: Engine
 
     @Implementation
-    protected fun endless(tier: Tier, index: Int): Level {
+    protected fun endless(tier: Tier, index: Int, salt: Long): Level {
         fun generate(): Level = Shadow.directlyOn(engine, Engine::class.java, "endless",
-            ClassParameter.from(Tier::class.java, tier), ClassParameter.from(Int::class.javaPrimitiveType!!, index))
+            ClassParameter.from(Tier::class.java, tier), ClassParameter.from(Int::class.javaPrimitiveType!!, index),
+            ClassParameter.from(Long::class.javaPrimitiveType!!, salt))
         return if (tier == Tier.EASY && index == 1) gate.observe(::generate) else generate()
     }
 
