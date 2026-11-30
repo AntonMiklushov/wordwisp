@@ -55,7 +55,9 @@ fun App(engine: Engine, prefs: SharedPreferences, today: () -> LocalDate, now: (
 fun App(
     engine: Engine, prefs: SharedPreferences, today: () -> LocalDate,
     now: () -> Long = { System.currentTimeMillis() }, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
-    bootCount: (() -> Int)? = null,
+    bootCount: () -> Int = LocalContext.current.contentResolver.let { resolver ->
+        { Settings.Global.getInt(resolver, Settings.Global.BOOT_COUNT, -1) }
+    },
 ) {
     val store = remember(prefs) { ProgressStore(prefs) }
     var settings by remember(store) { mutableStateOf(store.settings()) }
@@ -80,7 +82,6 @@ fun App(
         }
     }
     val assets = context.assets
-    val rareWords = remember(assets) { lazy { assets.rareWords() } }
     val notices by produceState<String?>(null, assets) {
         value = withContext(Dispatchers.IO) { assets.open("NOTICES.txt").bufferedReader().use { it.readText() } }
     }
@@ -133,9 +134,8 @@ fun App(
                     Menu("settings", "Settings", palette) { open("settings") }
                 }
                 "bloom" -> {
-                    val boot = remember(context, bootCount) { bootCount?.invoke()
-                        ?: Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }
-                    BloomScreen(engine, store, now, monotonic, boot, home) { it in rareWords.value }
+                    val boot = remember(bootCount) { bootCount() }
+                    BloomScreen(engine, store, now, monotonic, boot, home)
                 }
                 "custom" -> CustomScreen(engine, onPlay = { level, code ->
                     val route = "custom:$code"
@@ -205,7 +205,6 @@ private fun PuzzleScreen(
     val progressKey = if (day != null) "daily:$index" else route
     val cached = remember { store.level(progressKey) }
     val loaded by load(engine, Dispatchers.Default, initial = cached, onLoaded = { level ->
-        if (day != null) store.restoreArchive(index)
         store.rememberLevel(progressKey, level, route)
         if (day != null) store.markPlayed(day)
     }) {
@@ -244,13 +243,13 @@ private fun PuzzleScreen(
         }
         PlayGame(level, Modifier.testTag("game"), progressState, subtitle,
             onProgress = {
-                val stamped = it.copy(inputDate = today())
+                val stamped = it.copy(inputDate = today(), dailyEligible = kind == "daily")
                 progressState.value = stamped
                 store.saveProgress(progressKey, stamped, route)
             },
             onSolved = {
                 pause()
-                result = store.finish(progressKey, day.takeIf { kind == "daily" }, progress.inputDate ?: today(), progress, elapsed)
+                result = store.finish(progressKey, day.takeIf { progress.dailyEligible }, progress.inputDate ?: today(), progress, elapsed)
             }) { word, found, respond -> respond(engine.classify(level, word.lowercase(), found)) }
     } else Page("result", palette, home = home) {
         Label("Solved", 30, palette.ink, bold = true)

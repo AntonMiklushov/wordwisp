@@ -128,7 +128,9 @@ class AppShellTest {
         assertBoard(easy0, progress)
 
         shell.restart()
-        assertHome()
+        awaitBoard()
+        assertBoard(easy0, progress)
+        backToHome()
         openPuzzle("tier:EASY")
         assertBoard(easy0, progress)
         solve(easy0)
@@ -143,14 +145,19 @@ class AppShellTest {
         assertEquals(Stats(0, 0, 0, 0, 0, 0), stats())
         backToHome()
         shell.restart()
+        assertHome()
         openPuzzle("tier:EASY")
         assertBoard(easy1)
     }
 
     @Test fun dailyHistoryShareAndArchiveApplyLocalDateAndHintRules() = withApp { shell ->
         val first = shell.engine.daily(0)
+        val firstWord = first.words.first()
         openPuzzle("daily")
-        drag(first.words.first().word, first)
+        drag(firstWord.word, first)
+        shell.restart()
+        awaitBoard()
+        assertBoard(first, first.reveal.toSet() + firstWord.cells())
         backToHome()
         val started = stats()
         assertEquals(1, started.played)
@@ -273,6 +280,10 @@ class AppShellTest {
 
     private fun ComposeUiTest.openPuzzle(name: String) {
         click(name)
+        awaitBoard()
+    }
+
+    private fun ComposeUiTest.awaitBoard() {
         waitUntilAtLeastOneExists(hasTestTag("grid"), timeoutMillis = 5_000, useUnmergedTree = true)
         waitUntilAtLeastOneExists(hasTestTag("wheel"), timeoutMillis = 5_000, useUnmergedTree = true)
     }
@@ -400,6 +411,7 @@ class AppShellTest {
 
     private fun ComposeUiTest.stats(): Stats {
         click("stats")
+        waitUntilAtLeastOneExists(hasTestTag("stats-screen"), timeoutMillis = 5_000, useUnmergedTree = true)
         tag("stats-screen").assertIsDisplayed()
         val screen = label("stats-screen")
         fun value(metric: String): Int {

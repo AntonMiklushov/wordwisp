@@ -1,6 +1,5 @@
 package com.miklushov.wordwisp.ui
 
-import android.content.res.AssetManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -17,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import com.miklushov.wordwisp.*
 import com.miklushov.wordwisp.engine.*
-import java.io.DataInputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -28,7 +26,6 @@ private data class Points(val id: Int = 0, val value: Int = 0, val rare: Boolean
 @Composable
 internal fun BloomScreen(
     engine: Engine, store: ProgressStore, now: () -> Long, monotonic: () -> Long, boot: Int, home: () -> Unit,
-    rareWord: (String) -> Boolean,
 ) {
     var attempt by remember { mutableIntStateOf(0) }
     val clock by rememberUpdatedState { Stamp(now(), monotonic(), boot) }
@@ -70,8 +67,9 @@ internal fun BloomScreen(
                 continue
             }
             val (next, event, rare) = withContext(Dispatchers.Default) {
-                val (next, event) = run.submit(engine, word, at)
-                Triple(next, event, event.trace is Trace.Grid && word.lowercase() !in run.found && rareWord(word.lowercase()))
+                val text = word.lowercase()
+                val (next, event) = run.submit(engine, text, at)
+                Triple(next, event, event.trace is Trace.Grid && text !in run.found && engine.wordRank(text) >= 10_000)
             }
             val save = current.update(next, input.stamp)
             fun respond() {
@@ -205,21 +203,3 @@ private fun BloomHud(run: BloomRun, points: Points, p: Palette) {
         }
     }
 }
-
-// WWLX stores prefix-compressed words, each followed by a 24-bit rank and two flags bytes.
-internal fun AssetManager.rareWords(): Set<String> = runCatching {
-    DataInputStream(open("lexicon.bin").buffered()).use { input ->
-        fun u24() = (input.readUnsignedByte() shl 16) or input.readUnsignedShort()
-        input.readFully(ByteArray(6))
-        buildSet {
-            var word = ""
-            repeat(u24()) {
-                val prefix = input.readUnsignedByte()
-                val suffix = ByteArray(input.readUnsignedByte()).also(input::readFully)
-                word = word.take(prefix) + suffix.toString(Charsets.US_ASCII)
-                if (u24() >= 10_000) add(word)
-                input.readUnsignedShort()
-            }
-        }
-    }
-}.getOrDefault(emptySet())

@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -20,12 +21,15 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
+import com.miklushov.wordwisp.encode
+import com.miklushov.wordwisp.level
 import com.miklushov.wordwisp.pack
 import com.miklushov.wordwisp.unpackCell
 import com.miklushov.wordwisp.engine.*
 import kotlin.math.ceil
 import kotlin.random.Random
 import kotlinx.coroutines.*
+import org.json.JSONArray
 
 private const val EDITOR_COLS = 9
 private const val EDITOR_ROWS = 7
@@ -33,6 +37,11 @@ private val editorCellOutline = RoundedCornerShape(24)
 private val editorShapeSaver = listSaver<Set<Cell>, Int>(
     save = { shape -> shape.map { it.pack(EDITOR_COLS) } },
     restore = { indices -> indices.mapTo(mutableSetOf()) { it.unpackCell(EDITOR_COLS) } },
+)
+
+private val editorFillSaver = Saver<Pair<Level, String>?, List<String>>(
+    save = { it?.let { (level, code) -> listOf(level.encode(), code) } },
+    restore = { JSONArray(it[0]).level() to it[1] },
 )
 
 @Composable
@@ -46,7 +55,7 @@ fun CustomScreen(
     var codeError by remember(input) { mutableStateOf<String?>(null) }
     var constrained by remember { mutableStateOf<Set<Cell>?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var filled by remember { mutableStateOf<Pair<Level, String>?>(null) }
+    var filled by rememberSaveable(stateSaver = editorFillSaver) { mutableStateOf<Pair<Level, String>?>(null) }
     val errors = remember(engine, shape) { engine.shapeErrors(shape) }
     val errorCells = remember(errors) { errors.flatMapTo(mutableSetOf()) { it.cells } }
     val palette = rememberPalette(Tier.HARD.ordinal)
@@ -167,13 +176,9 @@ fun CustomScreen(
                 modifier = Modifier, alignment = Alignment.Center) {
                 val decoded = runCatching { ShareCode.decode(input) }.getOrNull()
                 if (decoded == null || decoded.cells.isEmpty()) codeError = "Invalid share code."
-                else {
-                    val canonical = ShareCode.encode(decoded.cells, decoded.seed)
-                    val current = ShareCode.decode(canonical)
-                    if (decoded.genVersion != current.genVersion || decoded.dictVersion != current.dictVersion)
-                        codeError = "This code uses a different generator or dictionary version."
-                    else fill(decoded.cells, decoded.seed, canonical)
-                }
+                else if (!ShareCode.isCurrent(decoded))
+                    codeError = "This code uses a different generator or dictionary version."
+                else fill(decoded.cells, decoded.seed, ShareCode.encode(decoded.cells, decoded.seed))
             }
         }
         codeError?.let { EditorMessage("code-error", it, palette) }

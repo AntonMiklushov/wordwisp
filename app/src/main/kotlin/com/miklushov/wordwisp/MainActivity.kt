@@ -42,18 +42,19 @@ class MainActivity : ComponentActivity() {
 internal data class GameProgress(
     val revealed: Set<Cell>, val hinted: Set<Cell> = emptySet(),
     val bonus: List<String> = emptyList(), val hidden: List<String> = emptyList(),
-    val inputDate: LocalDate? = null,
+    val inputDate: LocalDate? = null, val dailyEligible: Boolean = false,
 ) {
     val bonusCount get() = bonus.size + hidden.size
 
     fun encode() = JSONObject().put("revealed", revealed.packCells()).put("hinted", hinted.packCells())
-        .put("bonus", JSONArray(bonus)).put("hidden", JSONArray(hidden)).put("date", inputDate?.toString()).toString()
+        .put("bonus", JSONArray(bonus)).put("hidden", JSONArray(hidden)).put("date", inputDate?.toString())
+        .put("dailyEligible", dailyEligible).toString()
 
     companion object {
         fun decode(text: String) = with(JSONObject(text)) {
             GameProgress(getJSONArray("revealed").cells().toSet(), getJSONArray("hinted").cells().toSet(),
                 getJSONArray("bonus").strings(), getJSONArray("hidden").strings(),
-                optString("date").takeIf(String::isNotEmpty)?.let(LocalDate::parse))
+                optString("date").takeIf(String::isNotEmpty)?.let(LocalDate::parse), getBoolean("dailyEligible"))
         }
     }
 }
@@ -74,8 +75,8 @@ internal data class GameResult(val seconds: Long, val streak: Int) {
     fun encode() = json(seconds, streak).toString()
 }
 
-internal data class Stamp(val wall: Long, val mono: Long, val boot: Int = -1) {
-    fun continues(previous: Stamp) = mono >= previous.mono && (boot < 0 || previous.boot < 0 || boot == previous.boot)
+internal data class Stamp(val wall: Long, val mono: Long, val boot: Int) {
+    fun continues(previous: Stamp) = mono >= previous.mono && boot == previous.boot
 }
 
 internal data class BloomSave(
@@ -88,7 +89,7 @@ internal data class BloomSave(
     }
 
     fun update(next: BloomRun, now: Stamp): BloomSave {
-        if (next == run && (run.ended != null || (now.continues(stamp) && now.boot == stamp.boot))) return this
+        if (next == run && (run.ended != null || now.continues(stamp))) return this
         val previous = run.stage.used
         return copy(run = next, stamp = now, retired = if (next.stage.used.size < previous.size) retired + previous else retired)
     }
@@ -117,8 +118,7 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
     fun rememberLevel(key: String, level: Level, route: String? = null) {
         prefs.edit().apply {
             if (level(key) == null) putString("level:$key", level.encode())
-            if (route != null && !prefs.contains("progress:$key") && !prefs.contains("result:$key"))
-                putString("active-board", route)
+            if (route != null) putString("active-board", route)
         }.apply()
     }
 
@@ -129,19 +129,6 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
 
     fun markPlayed(day: Int) = prefs.edit().putDays("played", days("played") + day).apply()
     fun result(key: String) = array("result:$key") { GameResult(getLong(0), getInt(1)) }
-
-    fun restoreArchive(index: Int) {
-        val key = "daily:$index"
-        val archive = "archive:$index"
-        if (result(key) != null || savedProgress(key) != null) return
-        val progress = savedProgress(archive)?.encode()
-        val result = result(archive)?.encode()
-        if (progress == null && result == null) return
-        prefs.edit().apply {
-            progress?.let { putString("progress:$key", it) }
-            result?.let { putString("result:$key", it) }
-        }.remove("progress:$archive").remove("result:$archive").apply()
-    }
 
     fun elapsed(key: String) = runCatching { prefs.getLong("elapsed:$key", 0) }.getOrDefault(0)
     fun saveElapsed(key: String, millis: Long) = prefs.edit().putLong("elapsed:$key", millis).apply()
@@ -165,16 +152,12 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
         val played = days("played")
         val completed = days("completed")
         val clean = days("clean")
-        val saved = mutableMapOf<Int, String>()
-        for (key in prefs.all.keys) {
-            val (record, kind, index) = calendarRecord.matchEntire(key)?.destructured ?: continue
-            val day = index.toIntOrNull() ?: continue
-            played.add(day)
-            if (record == "result" && (kind == "daily" || day !in saved)) saved[day] = "$kind:$day"
-        }
-        val results = saved.mapNotNull { (day, key) -> result(key)?.let { day to it.seconds } }.toMap()
+        val results = prefs.all.keys.mapNotNull { key ->
+            val day = dailyResult.matchEntire(key)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
+            result("daily:$day")?.let { day to it.seconds }
+        }.toMap()
         val end = streakEnd(today, completed)
-        return DailyStats((played + completed).size, (completed + results.keys).size, currentRun(completed, end),
+        return DailyStats(played.size, (completed + results.keys).size, currentRun(completed, end),
             maxRun(completed), currentRun(clean, end), maxRun(clean)) to results.values.toList()
     }
 
@@ -232,7 +215,7 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
         putStringSet("daily:$name", days.mapTo(mutableSetOf(), Int::toString))
 }
 
-private val calendarRecord = Regex("""(result|progress):(daily|archive):(\d+)""")
+private val dailyResult = Regex("""result:daily:(\d+)""")
 
 private fun currentRun(days: Set<Int>, end: Int): Int {
     var count = 0
@@ -264,9 +247,9 @@ private fun JSONArray.placedWords() = items { getJSONArray(it).placed() }
 private fun JSONArray.placed() = Placed(getString(0), getInt(1), getInt(2), getInt(3))
 private fun List<Placed>.packWords() = JSONArray(map { json(it.word, it.r, it.c, it.dir) })
 private fun json(vararg values: Any?) = JSONArray(values.asList())
-private fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1), getString(2), getJSONArray(3).placedWords(),
+internal fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1), getString(2), getJSONArray(3).placedWords(),
     getJSONArray(4).cells(), getJSONArray(5).ints(), getDouble(6), getInt(7), getInt(8))
-private fun Level.encode() = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),
+internal fun Level.encode() = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),
     JSONArray(autoFound), difficulty, step, ops).toString()
 
 private fun BloomSave.pack() = with(run) {
@@ -291,9 +274,9 @@ private fun JSONArray.bloomSave(): BloomSave {
     require(run.score >= 0 && run.words == run.found.size && run.found.all { it.isWord(3) })
     require(run.longest in run.found || (run.longest.isEmpty() && run.found.isEmpty()))
     require(run.ended?.let { it == run.at && run.hp == 0.0 } ?: (run.hp > 0.0))
-    val stamp = if (length() == 13) Stamp(run.at, Long.MAX_VALUE) else Stamp(getLong(13), getLong(14), optInt(16, -1))
+    val stamp = Stamp(getLong(13), getLong(14), getInt(16))
     require(stamp.mono >= 0)
-    return BloomSave(run, stamp, if (length() > 15) getJSONArray(15).strings().toSet() else emptySet(), optBoolean(17))
+    return BloomSave(run, stamp, getJSONArray(15).strings().toSet(), getBoolean(17))
 }
 
 private fun String.isWord(min: Int) = length in min..8 && all { it in 'a'..'z' }

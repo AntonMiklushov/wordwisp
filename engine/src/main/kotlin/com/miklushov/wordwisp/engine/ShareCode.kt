@@ -6,6 +6,11 @@ import java.math.BigInteger.ZERO
 object ShareCode {
     private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
     private const val SEED_BITS = 24
+    private const val GENERATOR_VERSION = GEN_VERSION and 15
+    private const val DICTIONARY_VERSION = DICT_VERSION and 15
+
+    fun isCurrent(decoded: Decoded): Boolean =
+        decoded.genVersion == GENERATOR_VERSION && decoded.dictVersion == DICTIONARY_VERSION
 
     internal fun seedBits(seed: Int): Int = seed and ((1 shl SEED_BITS) - 1)
 
@@ -24,8 +29,8 @@ object ShareCode {
             length += width
         }
 
-        append(GEN_VERSION and 15, 4)
-        append(DICT_VERSION and 15, 4)
+        append(GENERATOR_VERSION, 4)
+        append(DICTIONARY_VERSION, 4)
         append(cols.toInt() - 1, 4)
         append(rows.toInt() - 1, 3)
         for (r in 0 until rows.toInt()) for (c in 0 until cols.toInt()) {
