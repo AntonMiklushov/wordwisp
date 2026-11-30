@@ -218,7 +218,7 @@ class RussianTest {
         private val russianEngine by lazy { Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"), asset("ru/dailies.bin")) }
         private val endlessSample by lazy { Tier.entries.associateWith { tier -> List(200) { russianEngine.endless(tier, it) } } }
         private val nounRanks by lazy {
-            val file = repo.resolve("design/russian/data/answers.tsv")
+            val file = repo.resolve("design/russian/answers.tsv")
             assertTrue("Build the pinned Russian noun list per design/russian/README.md: missing ${file.name}", file.isFile)
             file.useLines { lines -> lines.associate { row -> row.substringBefore('\t') to row.substringAfter('\t').toInt() } }
         }
