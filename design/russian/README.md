@@ -1,0 +1,187 @@
+# Russian word data and tier prototype
+
+## Sources and licence
+
+| Input | Version and SHA-256 | Licence |
+| --- | --- | --- |
+| [OpenCorpora dictionary, compiled mirror](https://files.pythonhosted.org/packages/3a/79/bea0021eeb7eeefde22ef9e96badf174068a2dd20264b9a378f2be1cdd9e/pymorphy2_dicts_ru-2.4.417127.4579844-py2.py3-none-any.whl) | OpenCorpora 0.92 revision 417127, compiled 2020-10-11 as pymorphy2-dicts-ru 2.4.417127.4579844. `9a322a6ee78fd4a5dceead0545c24b9a91687ad5df95cbac1b36f6c36cbb498a` | OpenCorpora contributors, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Package code MIT. |
+| [Google Books Russian 1-grams, shard 0](https://storage.googleapis.com/books/ngrams/books/20200217/rus/1-00000-of-00002.gz) | 20200217, 840,316,801 bytes. `2cf713c61444ec1a26b7aa6998bcb03832dd41e32014ce8f23ab9fe1144b8349`. | Google Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). |
+| [Google Books Russian 1-grams, shard 1](https://storage.googleapis.com/books/ngrams/books/20200217/rus/1-00001-of-00002.gz) | 20200217, 1,441,632,930 bytes. `966d2f3379d1c72ba5355046b1462cba0a697d5de79721e7e83ce872a6591573`. | Google Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). |
+| [LDNOOBW Russian](https://raw.githubusercontent.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/9a0c3d25120275e97e6974a8abb86caf3fb5fbd1/ru) | 2020-01-01, commit `9a0c3d25120275e97e6974a8abb86caf3fb5fbd1`. `2598adabd2b761733d72a68d8ee4fcc1d2c38f2f85b6ff489985c6ce1d93bf75` | LDNOOBW list contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
+| [Wordwisp review](reviewed.tsv) | 2026-11-30. `d26c546b5f314f83c10ed63cd2ba278068726116e6aac240cfd678f9c4c9662c` | Wordwisp contributors, CC BY-SA 4.0. |
+| [DAWG-Python reader](https://files.pythonhosted.org/packages/6a/84/ff1ce2071d4c650ec85745766c0047ccc3b5036f1d03559fd46bb38b5eeb/DAWG_Python-0.7.2-py2.py3-none-any.whl) | 0.7.2. `4941d5df081b8d6fcb4597e073a9f60d5c1ccc9d17cd733e8744d7ecfec94ef3` | Mikhail Korobov and contributors, MIT. |
+
+The direct [OpenCorpora XML export](https://opencorpora.org/files/export/dict/dict.opcorpora.xml.bz2) returned HTTP 404 on 2026-11-30. The mirror's embedded metadata identifies its source revision and its notice identifies the licence. Google lists both shards in the [official 1-gram index](https://storage.googleapis.com/books/ngrams/books/20200217/rus/rus-1-ngrams_exports.html), which also gives the CC BY 3.0 notice. Combined transfer is 2,281,949,731 bytes (2.13 GiB). The script validates the published shard size and MD5 as well as the pinned SHA-256 of each compressed stream.
+
+The adapted answer list, bonus lexicon and combined derived data are [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). This uses the later same-elements licence allowed for adaptations by [CC BY-SA 3.0 §4(b)](https://creativecommons.org/licenses/by-sa/3.0/legalcode.en), with the attribution and source links above for the CC BY inputs. The Python code is GPL-3.0 alongside the data. The DAWG reader is a build-time MIT dependency.
+
+## Build and policy
+
+Download the dictionary, reader and LDNOOBW links into `data/opencorpora.whl`, `data/dawg.whl` and `data/ldnoobw-ru`. Run these commands from the repository root on Linux with Python 3.10 or newer.
+
+```sh
+python3 -B design/russian/ngrams.py 0
+python3 -B design/russian/ngrams.py 1
+python3 -B design/russian/build.py
+python3 -B design/russian/measure.py
+```
+
+The first two Python commands stream directly from Google Books, retaining only compressed surface counts. The build writes `data/surface-counts.tsv.gz` as a smaller cache of dictionary-matched counts. With that cache present, remove the two shard aggregates to reclaim disk space. To rebuild with an expanded dictionary or changed rejection policy, stream both shards again. Data files and benchmark caches are ignored by Git.
+
+- Normalize case and fold Ё to Е, before lookup and deduplication. Single-word Cyrillic spellings are the lexicon unit. Proper-name, abbreviation, typo and distortion analyses are excluded. A spelling with an independent common-word analysis stays eligible.
+- A ranked grid candidate has an OpenCorpora nominative singular noun lemma. Archaic, literary, colloquial, slang and plural-only readings remain bonus material. The tier's rank cap sets the commonness cutoff. Ranked nouns beyond the tier cap and otherwise valid inflections can count as bonuses.
+- Every single Cyrillic entry in LDNOOBW is hidden unless reviewed otherwise. The [reviewed additions](reviewed.tsv) cover conspicuous missing mat, slurs, Cyrillic equivalents of listed transliterations and independently reviewed false positives. Match both surface and lemma spelling and take the stricter class across homographs. Hide ordinary profanity as accepted and unlisted. Reject reviewed slurs with primarily derogatory use. Ambiguous words such as «чурка» are hidden. There is no blanket substring rule.
+- Sum untagged Google Books match counts for 1950–2019 inclusive. Untagged rows include multiple parts of speech, so split ambiguous spellings equally among their distinct (folded lemma, POS) analyses, in integer millionths. Rank all attested lemma/POS pairs together by total, then by spelling and POS. Grid nouns use their noun rank. Other forms use the best available lemma rank. Corpus ranks reflect book language and ambiguous words can inherit some frequency from unrelated senses or names.
+- `data/answers.tsv` is lemma and rank. `data/bonus.tsv` is form, rank and listed/hidden flag, including answer forms when they are outside a particular grid. Rank zero denotes unattested lemmas. `data/lexicon.tsv` projects lengths 3–8 into the prototype format with a zero SCOWL column. `stats.json` records noncumulative answer-length bands, letter counts, vowel share for ranks ≤20k, and distinct candidate multisets by length before tier-specific caps.
+
+## Measurement
+
+The copy of `design/generator/final-proto/` is pinned to `f04634d72754457282d69e8ef89bb9a33912bccf`. The Russian copy changes the lexicon path, wheel table and R1 coverage, and applies the owner's optional-loop decision from FINAL §19. No change to the placement rules, other layout gates or operation budgets. The benchmark certifies one full-word root per letter multiset. Ъ is excluded from wheels, with at most one each of Ь, Ы and Й, as in R9. The benchmark feeds an injective ASCII encoding of each board to the original layout oracle. It checks R1 coverage on all levels and performs the pinned bonus full scan on the first 50 delivered levels per tier.
+
+R1 uses the English cutoffs in the Russian cross-POS rank universe, ≤5k for lengths 3–4 and ≤12k for 5+. All eligible obvious 5+ answers and at least two thirds of all eligible obvious answers must be placed. P@n, b50 and miss5k use the PROPOSAL model with all listed forms. E skips auto-found words and scores the rank depth of the rarest required word at each chosen length. The diagnostic surface-frequency order uses the same grids, word sets and formulas with directly observed form counts. The benchmark orders certified roots by lemma-order probe E and uses the copied generator's Endless fallback. The copy's English standalone utilities and golden fixtures remain historical artifacts. Use `measure.py` for Russian.
+
+## Dictionary results
+
+56,608 ranked answer nouns, with 4,460 additional noun candidates missing a
+corpus rank. 2,607,887 listed spellings and 564 hidden spellings. The
+complete noncumulative counts and folded alphabet totals are in
+[stats.json](stats.json). Ranks ≤20k have 41.01% vowels.
+
+| Length | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ranked nouns | 534 | 1,863 | 3,925 | 5,599 | 7,090 | 7,548 |
+| Wheel-eligible multisets before tier caps | 456 | 1,571 | 3,391 | 5,217 | 6,733 | 7,328 |
+
+| Generated file | SHA-256 |
+| --- | --- |
+| `data/answers.tsv` | `d38fd36fc83aca5da82400854925d691992444f0d8c126030d60b50c1399061b` |
+| `data/bonus.tsv` | `8548005fded54b8dd9d2ae1e5fa74e4c5028a8540218b6327f2974d4edb5d5f9` |
+| `data/lexicon.tsv` | `5b38275c4cb5411b7dcd6f125e3c225c246c1a75113e2adcbb65213c3c67788e` |
+| `data/surface-counts.tsv.gz` | `8b8dca740edab62e537e8b727ded9547d5f3ed868cc0e7ea3ae75f4c9097458e` |
+
+## Tier results
+
+The initial screen used every 16th rank-sorted candidate from the first
+shard to compare the unmodified English caps with Russian wheel lengths.
+It motivated mixed-length Easy and Medium wheels and wider root caps for
+the three higher tiers. The measured table below uses both shards and
+tests every candidate. Each tier keeps the English effective word-count
+range, box, variety gates and placement budget. Candidate roots use the
+committed prototype's richness test of at least the minimum effective
+word count in spellable distinct answer multisets.
+
+| Tier | Wheel | Root / grid cap | Effective words | Candidates / pool | Delivered | R1 mean | E med / p90 | P@n | b50 med / p90 | miss5k = 0 | P(phase 3 > phase 1) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Easy | 5–6 | 12k / 12k | 4–7 | 854 / 665 | 500/500 | 93.9% | 12 / 23 | 0.270 | 6 / 14 | 91.4% | 0.941 |
+| Medium | 6 | 18k / 20k | 6–9 | 704 / 525 | 500/500 | 94.3% | 20 / 36 | 0.247 | 9 / 20 | 91.0% | 0.934 |
+| Hard | 7–8 | 18k / 25k | 8–11 | 1,748 / 740 | 500/500 | 87.3% | 38.5 / 69 | 0.191 | 20 / 42 | 73.4% | 0.958 |
+| Expert | 8 | 40k / 40k | 10–14 | 1,610 / 650 | 500/500 | 92.0% | 60 / 105 | 0.182 | 27 / 58 | 60.8% | 0.961 |
+
+All four tiers delivered 500 distinct wheels with zero layout or bonus
+oracle errors and zero missing obvious 5+ nouns. Every level met the
+two-thirds R1 floor. All four hit the pool, miss5k and ramp targets.
+All four missed the English E, P@n and b50 targets. Expert still clears
+Hard by more than two E points.
+
+With observed surface frequencies the same boards give E median / p90
+of 10 / 18, 17 / 27, 30 / 53 and 43 / 76. P@n rises to .370, .344, .284
+and .278 and b50 falls to 4 / 9, 6 / 13, 13 / 25 and 15 / 32. All
+four tiers still miss the English targets. A player who understands
+the noun rule may trace in a different order from either model.
+
+- Easy has 213 five-letter and 452 six-letter certified wheels. Hard
+  has 444 seven-letter and 296 eight-letter wheels.
+- Medium with six and seven letters had 1,200 certified wheels and
+  E 23.5 / 43. Six letters alone lower effort to 20 / 36 and keep 525
+  wheels, leaving a 25-wheel margin over target.
+- Expert at a 30k root cap had 475 wheels and E 59 / 98. Raising the
+  root cap to 40k while keeping the grid cap at 40k gave 650 wheels
+  and E 60 / 105. The R1 caps and the dense layout gates are identical.
+
+Full tier and alternative results, including candidates and certified
+letter counts, are in [measurements.json](measurements.json). To
+reproduce the alternatives, change just Medium's wheel range to 6–7 or
+Expert's root cap to 30,000 in the copied table and rerun that tier.
+
+The retained-count rebuild reproduced the answer list, bonus set,
+prototype lexicon and stats byte for byte. Independent 2,000-level
+replays matched every saved tier digest under `PYTHONHASHSEED=7`
+with reversed job order and `PYTHONHASHSEED=99` with forward order.
+
+Open questions for the port are native-reader effort calibration,
+further register and offensive-vocabulary review, and bonus dictionary
+packing. The 3–8-letter projection has 446,219 entries, requiring
+19 bits for a dense word ID. Russian Daily, Bloom, Custom Grid, and
+device playtesting were outside these runs.
+
+## Follow-up recommendation
+
+Keep the measured tier parameters above for the Russian port. The noun-first
+player puts dictionary-approved nominative singular nouns first in lemma-rank
+order, including eligible off-grid nouns. Then it tries other forms. Effort
+still counts per slot length and skips auto-found words. This replay uses the
+same 500 distinct certified boards per tier. Every digest matched the
+previous run. Layout and R1 checks passed on all levels, and bonus
+oracles passed on the first 50 per tier.
+
+| Tier | All-form lemma E med / p90 | Surface E med / p90 | Noun-first E med / p90 | Listed bonus median | Top-5k bonus exists | Top-5k bonus is first by surface | Top-5k bonus is first by noun rule |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Easy | 12 / 23 | 10 / 18 | 5 / 8 | 28.5 | 86.2% | 70.0% | 7.2% |
+| Medium | 20 / 36 | 17 / 27 | 8 / 12 | 40 | 90.0% | 72.8% | 6.8% |
+| Hard | 38.5 / 69 | 30 / 53 | 12 / 18 | 90 | 98.2% | 87.6% | 14.2% |
+| Expert | 60 / 105 | 43 / 76 | 17 / 26 | 139.5 | 99.4% | 96.6% | 9.4% |
+
+The top 5,000 are ranked by corpus surface count across all attested
+dictionary spellings, with alphabetical ties. Only listed bonuses outside
+the grid qualify. The surface-first proxy picks the most frequent listed
+traceable form of length 3 or more, excluding auto-found grid words. The noun-first
+proxy also uses the visible slot-length floor and orders nouns by lemma
+rank. These are model predictions for the first trace, pending observation
+with Russian players. Expert's listed bonus count and surface-first proxy
+include 3-letter bonuses.
+
+Noun-first P@n is .848 / .773 / .692 / .674 and b50 median / p90 is
+0 / 1, 0 / 2, 1 / 4 and 2 / 5. Both meet the English targets in every
+tier. Noun-first E separates all four tiers and has lower medians than the
+English bands. Use the measured Russian values as the initial calibration
+baseline. The frequent surface-first misses give a reason to teach the
+noun rule before the first trace. The measurement keeps existing root
+order and generation gates.
+
+### Bonus asset
+
+Sizes in bytes use raw DEFLATE at level 9 with zlib 1.3.1. The text
+baseline stores spelling and a listed/hidden flag in UTF-8. The front-coded
+binary stores the same information with one byte per folded letter and a
+restart every 32 records. The inflated binary sizes include the header and
+restart offset table. Both formats omit the separate noun rank table and
+any APK entry overhead.
+
+| Scope | Forms | Deflated UTF-8 | Deflated front-coded | Inflated front-coded | Restart comparisons max | Decoded records p95 hit / miss |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All forms | 2,608,451 | 7,808,506 | 2,072,569 | 10,379,286 | 17 | 31 / 32 |
+| Lengths 3–8 | 446,219 | 1,258,398 | 362,056 | 1,625,639 | 14 | 31 / 32 |
+| Spellable from the 2,121 distinct certified wheels | 38,157 | 106,167 | 56,114 | 139,372 | 11 | 31 / 32 |
+
+Use the front-coded 3–8 asset. Inflate it once and read the restart keys
+at load. A lookup binary-searches those keys and decodes at most 32 records
+from one block. The 3–8 sample used 4,094 known hits and 4,094 verified
+near misses. Median scan lengths were 16.5 and 18 records. A sorted text
+asset would require an index or a full parse to support repeated lookups.
+Certified-wheel pruning would remove 408,062 length-eligible forms and
+would tie acceptance to the current pool. Length-only filtering preserves
+acceptance for other wheels, including Bloom and Custom Grid. Android load
+and lookup latency and bonus enumeration time remain unmeasured.
+
+Run the follow-up from the repository root with the built inputs and
+certificates in place.
+
+```sh
+python3 -B design/russian/measure.py --replay --workers 12
+python3 -B design/russian/bonus_asset.py
+```
+
+The structured outputs are [rule-aware.json](rule-aware.json) and
+[bonus-assets.json](bonus-assets.json). The asset study round-trips every
+spelling and flag, checks the length-limited projection against the
+prototype lexicon, and checks sampled lookup hits and misses.

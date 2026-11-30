@@ -1,0 +1,83 @@
+# class<TAB>Russian spelling<TAB>reason
+# The LDNOOBW ru list mixes Cyrillic, transliterations and multiword phrases.
+allow	бугор	Ordinary noun for a bump or hill.
+allow	голый	Standard adjective, also used in neutral figurative senses.
+allow	обнаженный	Standard adjective and participle.
+allow	секс	Standard term.
+allow	хапать	Colloquial verb for grabbing.
+hidden	бля	Standalone reduced mat interjection.
+hidden	выебать	Mat derivative.
+hidden	выебон	Mat derivative.
+hidden	долбоеб	Cyrillic spelling of upstream dolboy'eb.
+hidden	ебанат	Mat derivative.
+hidden	ебанный	Mat adjective, alternate spelling.
+hidden	ебанутый	Mat derivative.
+hidden	ебануть	Mat derivative.
+hidden	ебаный	Mat adjective.
+hidden	ебаться	Mat reflexive.
+hidden	ебучий	Mat adjective.
+hidden	жопный	Vulgar derivative.
+hidden	заебать	Cyrillic spelling of upstream za'ebat.
+hidden	заебаться	Mat reflexive.
+hidden	заебись	Cyrillic spelling of upstream zaebis.
+hidden	залупа	Cyrillic spelling of upstream zalupa.
+hidden	залупать	Cyrillic spelling of upstream zalupat.
+hidden	засранец	Cyrillic spelling of upstream zasranetc.
+hidden	мудак	Cyrillic spelling of upstream mudack.
+hidden	мудила	Common variant of upstream мудило.
+hidden	обосраться	Vulgar reflexive.
+hidden	отъебаться	Mat reflexive.
+hidden	отъебись	Cyrillic spelling of upstream ot'ebis.
+hidden	охуевать	Mat derivative.
+hidden	охуенный	Mat adjective.
+hidden	падло	Cyrillic spelling of upstream padlo.
+hidden	пердеть	Cyrillic spelling of upstream perdet.
+hidden	петух	Slur with an ordinary animal sense.
+hidden	пизда	Cyrillic spelling of upstream pizda.
+hidden	пиздабол	Obscene variant of пиздобол.
+hidden	пиздануть	Mat derivative.
+hidden	пиздатый	Cyrillic spelling of upstream pizdatyi.
+hidden	пиздеть	Cyrillic spelling of upstream piz'det.
+hidden	пиздец	Cyrillic spelling of upstream pizdetc.
+hidden	пиздить	Mat verb.
+hidden	пиздобол	Mat derivative.
+hidden	пиздюк	Cyrillic spelling of upstream pizd'uk.
+hidden	поебать	Mat derivative.
+hidden	похуизм	Mat derivative.
+hidden	похуист	Mat derivative.
+hidden	похуй	Cyrillic spelling of upstream po khuy.
+hidden	проебать	Cyrillic spelling of upstream proebat.
+hidden	просрать	Cyrillic spelling of upstream prosrat.
+hidden	разъебай	Cyrillic spelling of upstream raz'yebuy.
+hidden	сволочь	Cyrillic spelling of upstream svoloch.
+hidden	стерва	Cyrillic spelling of upstream styervo.
+hidden	сука	Insult with an ordinary animal sense.
+hidden	сучара	Vulgar derivative.
+hidden	сучка	Insult with an ordinary animal sense.
+hidden	съебаться	Cyrillic spelling of upstream s'ebat'sya.
+hidden	трахать	Cyrillic spelling of upstream mixed-script траxать.
+hidden	трахаться	Cyrillic spelling of upstream trakhat'sya.
+hidden	ублюдок	Cyrillic spelling of upstream ubl'yudok.
+hidden	уебок	Mat derivative.
+hidden	хуевина	Mat derivative.
+hidden	хуесос	Obscene personal insult.
+hidden	хуйло	Mat insult.
+hidden	хуйня	Standard spelling of upstream хуиня.
+hidden	чурка	Ethnic insult with an ordinary wood sense.
+hidden	шалава	Cyrillic spelling of upstream shalava.
+slur	гомик	Anti-gay slur.
+slur	даун	Ableist insult.
+slur	жид	Antisemitic slur.
+slur	жидовка	Gendered form of antisemitic slur.
+slur	жидовский	Adjective derived from an antisemitic slur.
+slur	москаль	Ethnic slur.
+slur	педераст	Anti-gay insult in contemporary colloquial use.
+slur	педик	Cyrillic spelling of upstream pedik.
+slur	пидар	Anti-gay slur in upstream transliteration.
+slur	пидарас	Anti-gay slur, orthographic variant.
+slur	пидор	Anti-gay slur.
+slur	пидорас	Anti-gay slur, orthographic variant.
+slur	хач	Ethnic slur.
+slur	хачик	Ethnic slur.
+slur	хохол	Ethnic slur, already present in the upstream Cyrillic list.
+slur	черножопый	Cyrillic spelling of upstream chernozhopyi.

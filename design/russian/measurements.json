@@ -1,0 +1,608 @@
+{
+  "alternatives": {
+    "expert_root_cap_30k": {
+      "E_median": 59.0,
+      "E_p90": 98,
+      "P_at_n": 0.18684695304695303,
+      "b50_median": 27.0,
+      "b50_p90": 55,
+      "candidates": 1189,
+      "candidates_by_length": {
+        "8": 1189
+      },
+      "certified_letter_counts": {
+        "а": 457,
+        "б": 47,
+        "в": 104,
+        "г": 75,
+        "д": 115,
+        "е": 231,
+        "ж": 23,
+        "з": 66,
+        "и": 285,
+        "й": 5,
+        "к": 276,
+        "л": 171,
+        "м": 82,
+        "н": 221,
+        "о": 385,
+        "п": 129,
+        "р": 289,
+        "с": 225,
+        "т": 288,
+        "у": 74,
+        "ф": 25,
+        "х": 17,
+        "ц": 21,
+        "ч": 40,
+        "ш": 15,
+        "щ": 3,
+        "ы": 19,
+        "ь": 62,
+        "э": 10,
+        "ю": 4,
+        "я": 36
+      },
+      "certified_vowel_share": 0.395,
+      "delivered": 500,
+      "distinct_roots": 475,
+      "fallback_steps": {
+        "0": 445,
+        "1": 33,
+        "2": 12,
+        "3": 10
+      },
+      "grid_rank": 40000,
+      "level_sha256": "e6011be559b915f3fdad7abe43acb8ea17c87f1d8cbb106ee8ade0c687ab8b32",
+      "miss5k_zero": 0.602,
+      "missing_obvious_5plus": 0,
+      "neff_median": 11.0,
+      "obvious_coverage": 0.9200619935619936,
+      "oracle_errors": 0,
+      "passed": 479,
+      "phase3_above_phase1": 0.9188,
+      "pool": 475,
+      "pool_by_length": {
+        "8": 475
+      },
+      "probe": {
+        "E_median": 60,
+        "E_p90": 99,
+        "P_at_n": 0.1897167550612227,
+        "b50_median": 26,
+        "b50_p90": 56,
+        "miss5k_zero": 0.592901878914405,
+        "neff_median": 11,
+        "obvious_coverage": 0.9211652705911578,
+        "surface": {
+          "E_median": 45,
+          "E_p90": 72,
+          "P_at_n": 0.29096171747528743,
+          "b50_median": 14,
+          "b50_p90": 29
+        }
+      },
+      "root_rank": 30000,
+      "surface": {
+        "E_median": 44.0,
+        "E_p90": 72,
+        "P_at_n": 0.2830233766233766,
+        "b50_median": 15.0,
+        "b50_p90": 29
+      },
+      "tier": "expert",
+      "wheel": [
+        8,
+        8
+      ],
+      "word_range": [
+        10,
+        14
+      ]
+    },
+    "medium_6_to_7": {
+      "E_median": 23.5,
+      "E_p90": 43,
+      "P_at_n": 0.21510714285714286,
+      "b50_median": 12.0,
+      "b50_p90": 25,
+      "candidates": 1670,
+      "candidates_by_length": {
+        "6": 704,
+        "7": 966
+      },
+      "certified_letter_counts": {
+        "а": 1054,
+        "б": 142,
+        "в": 251,
+        "г": 155,
+        "д": 232,
+        "е": 509,
+        "ж": 55,
+        "з": 136,
+        "и": 473,
+        "й": 34,
+        "к": 545,
+        "л": 376,
+        "м": 200,
+        "н": 412,
+        "о": 692,
+        "п": 294,
+        "р": 600,
+        "с": 372,
+        "т": 516,
+        "у": 209,
+        "ф": 46,
+        "х": 42,
+        "ц": 67,
+        "ч": 90,
+        "ш": 62,
+        "щ": 11,
+        "ы": 40,
+        "ь": 133,
+        "э": 11,
+        "ю": 20,
+        "я": 94
+      },
+      "certified_vowel_share": 0.3940048266226343,
+      "delivered": 500,
+      "distinct_roots": 500,
+      "fallback_steps": {
+        "0": 497,
+        "2": 1,
+        "3": 2
+      },
+      "grid_rank": 20000,
+      "level_sha256": "3eb75926e721e8f2bc3d4763a8fb2db0be26b9d2296b59c9f416f48991d59922",
+      "miss5k_zero": 0.892,
+      "missing_obvious_5plus": 0,
+      "neff_median": 7.0,
+      "obvious_coverage": 0.9290428571428572,
+      "oracle_errors": 0,
+      "passed": 1204,
+      "phase3_above_phase1": 0.9198,
+      "pool": 1200,
+      "pool_by_length": {
+        "6": 527,
+        "7": 673
+      },
+      "probe": {
+        "E_median": 25.5,
+        "E_p90": 43,
+        "P_at_n": 0.21638519748984864,
+        "b50_median": 12.0,
+        "b50_p90": 25,
+        "miss5k_zero": 0.8920265780730897,
+        "neff_median": 8.0,
+        "obvious_coverage": 0.9360506487790541,
+        "surface": {
+          "E_median": 21.0,
+          "E_p90": 35,
+          "P_at_n": 0.3104268839318673,
+          "b50_median": 8.0,
+          "b50_p90": 17
+        }
+      },
+      "root_rank": 18000,
+      "surface": {
+        "E_median": 19.0,
+        "E_p90": 36,
+        "P_at_n": 0.30087301587301585,
+        "b50_median": 8.0,
+        "b50_p90": 16
+      },
+      "tier": "medium",
+      "wheel": [
+        6,
+        7
+      ],
+      "word_range": [
+        6,
+        9
+      ]
+    }
+  },
+  "tiers": {
+    "easy": {
+      "E_median": 12.0,
+      "E_p90": 23,
+      "P_at_n": 0.26975714285714286,
+      "b50_median": 6.0,
+      "b50_p90": 14,
+      "candidates": 854,
+      "candidates_by_length": {
+        "5": 300,
+        "6": 554
+      },
+      "certified_letter_counts": {
+        "а": 519,
+        "б": 91,
+        "в": 105,
+        "г": 87,
+        "д": 152,
+        "е": 199,
+        "ж": 26,
+        "з": 93,
+        "и": 160,
+        "й": 14,
+        "к": 263,
+        "л": 192,
+        "м": 107,
+        "н": 178,
+        "о": 412,
+        "п": 128,
+        "р": 295,
+        "с": 176,
+        "т": 238,
+        "у": 96,
+        "ф": 15,
+        "х": 25,
+        "ц": 20,
+        "ч": 33,
+        "ш": 18,
+        "щ": 2,
+        "ы": 12,
+        "ь": 69,
+        "э": 3,
+        "ю": 6,
+        "я": 43
+      },
+      "certified_vowel_share": 0.3839025681758009,
+      "delivered": 500,
+      "distinct_roots": 500,
+      "fallback_steps": {
+        "0": 496,
+        "1": 2,
+        "2": 2
+      },
+      "grid_rank": 12000,
+      "level_sha256": "559e21c2f200e98946a06cdafc5afbed91ff7a006f2eb4b7671e122ae9249425",
+      "miss5k_zero": 0.914,
+      "missing_obvious_5plus": 0,
+      "neff_median": 5.0,
+      "obvious_coverage": 0.938915873015873,
+      "oracle_errors": 0,
+      "passed": 667,
+      "phase3_above_phase1": 0.9406,
+      "pool": 665,
+      "pool_by_length": {
+        "5": 213,
+        "6": 452
+      },
+      "probe": {
+        "E_median": 13,
+        "E_p90": 22,
+        "P_at_n": 0.2891447133576069,
+        "b50_median": 6,
+        "b50_p90": 14,
+        "miss5k_zero": 0.9295352323838081,
+        "neff_median": 5,
+        "obvious_coverage": 0.9524184336403227,
+        "surface": {
+          "E_median": 11,
+          "E_p90": 19,
+          "P_at_n": 0.3943706718069537,
+          "b50_median": 4,
+          "b50_p90": 9
+        }
+      },
+      "root_rank": 12000,
+      "surface": {
+        "E_median": 10.0,
+        "E_p90": 18,
+        "P_at_n": 0.37034285714285714,
+        "b50_median": 4.0,
+        "b50_p90": 9
+      },
+      "tier": "easy",
+      "wheel": [
+        5,
+        6
+      ],
+      "word_range": [
+        4,
+        7
+      ]
+    },
+    "expert": {
+      "E_median": 60.0,
+      "E_p90": 105,
+      "P_at_n": 0.18175374625374624,
+      "b50_median": 27.0,
+      "b50_p90": 58,
+      "candidates": 1610,
+      "candidates_by_length": {
+        "8": 1610
+      },
+      "certified_letter_counts": {
+        "а": 626,
+        "б": 70,
+        "в": 147,
+        "г": 98,
+        "д": 161,
+        "е": 309,
+        "ж": 30,
+        "з": 89,
+        "и": 381,
+        "й": 11,
+        "к": 397,
+        "л": 248,
+        "м": 118,
+        "н": 293,
+        "о": 531,
+        "п": 170,
+        "р": 389,
+        "с": 294,
+        "т": 381,
+        "у": 115,
+        "ф": 36,
+        "х": 27,
+        "ц": 29,
+        "ч": 51,
+        "ш": 26,
+        "щ": 4,
+        "ы": 24,
+        "ь": 76,
+        "э": 14,
+        "ю": 6,
+        "я": 49
+      },
+      "certified_vowel_share": 0.3951923076923077,
+      "delivered": 500,
+      "distinct_roots": 500,
+      "fallback_steps": {
+        "0": 457,
+        "1": 18,
+        "2": 11,
+        "3": 14
+      },
+      "grid_rank": 40000,
+      "level_sha256": "4c24ead21635a33a323d96ed8be8b49e6636b006a4fb888fb9ce958297f23002",
+      "miss5k_zero": 0.608,
+      "missing_obvious_5plus": 0,
+      "neff_median": 11.0,
+      "obvious_coverage": 0.9197147852147852,
+      "oracle_errors": 0,
+      "passed": 653,
+      "phase3_above_phase1": 0.9609,
+      "pool": 650,
+      "pool_by_length": {
+        "8": 650
+      },
+      "probe": {
+        "E_median": 61,
+        "E_p90": 104,
+        "P_at_n": 0.18552193085118046,
+        "b50_median": 27,
+        "b50_p90": 57,
+        "miss5k_zero": 0.6079632465543645,
+        "neff_median": 11,
+        "obvious_coverage": 0.9225516868702167,
+        "surface": {
+          "E_median": 45,
+          "E_p90": 73,
+          "P_at_n": 0.2857093901504315,
+          "b50_median": 15,
+          "b50_p90": 30
+        }
+      },
+      "root_rank": 40000,
+      "surface": {
+        "E_median": 43.0,
+        "E_p90": 76,
+        "P_at_n": 0.2781232434232434,
+        "b50_median": 15.0,
+        "b50_p90": 32
+      },
+      "tier": "expert",
+      "wheel": [
+        8,
+        8
+      ],
+      "word_range": [
+        10,
+        14
+      ]
+    },
+    "hard": {
+      "E_median": 38.5,
+      "E_p90": 69,
+      "P_at_n": 0.19109409479409478,
+      "b50_median": 20.0,
+      "b50_p90": 42,
+      "candidates": 1748,
+      "candidates_by_length": {
+        "7": 887,
+        "8": 861
+      },
+      "certified_letter_counts": {
+        "а": 745,
+        "б": 98,
+        "в": 175,
+        "г": 102,
+        "д": 145,
+        "е": 341,
+        "ж": 39,
+        "з": 102,
+        "и": 362,
+        "й": 18,
+        "к": 411,
+        "л": 241,
+        "м": 130,
+        "н": 274,
+        "о": 553,
+        "п": 218,
+        "р": 418,
+        "с": 268,
+        "т": 372,
+        "у": 108,
+        "ф": 20,
+        "х": 33,
+        "ц": 41,
+        "ч": 44,
+        "ш": 35,
+        "щ": 9,
+        "ы": 26,
+        "ь": 69,
+        "э": 11,
+        "ю": 8,
+        "я": 60
+      },
+      "certified_vowel_share": 0.40430971512052594,
+      "delivered": 500,
+      "distinct_roots": 500,
+      "fallback_steps": {
+        "0": 462,
+        "1": 18,
+        "2": 7,
+        "3": 13
+      },
+      "grid_rank": 25000,
+      "level_sha256": "37f92f6c51eb2af371510685a2ecf5b2216b9b7f5ef853b0e4ce359169361a8c",
+      "miss5k_zero": 0.734,
+      "missing_obvious_5plus": 0,
+      "neff_median": 9.0,
+      "obvious_coverage": 0.87272183241595,
+      "oracle_errors": 0,
+      "passed": 740,
+      "phase3_above_phase1": 0.9584,
+      "pool": 740,
+      "pool_by_length": {
+        "7": 444,
+        "8": 296
+      },
+      "probe": {
+        "E_median": 40.0,
+        "E_p90": 68,
+        "P_at_n": 0.1916002016002016,
+        "b50_median": 20.0,
+        "b50_p90": 39,
+        "miss5k_zero": 0.7324324324324324,
+        "neff_median": 9.0,
+        "obvious_coverage": 0.8783481112157583,
+        "surface": {
+          "E_median": 31.0,
+          "E_p90": 52,
+          "P_at_n": 0.283522071022071,
+          "b50_median": 13.0,
+          "b50_p90": 24
+        }
+      },
+      "root_rank": 18000,
+      "surface": {
+        "E_median": 30.0,
+        "E_p90": 53,
+        "P_at_n": 0.28376161616161616,
+        "b50_median": 13.0,
+        "b50_p90": 25
+      },
+      "tier": "hard",
+      "wheel": [
+        7,
+        8
+      ],
+      "word_range": [
+        8,
+        11
+      ]
+    },
+    "medium": {
+      "E_median": 20.0,
+      "E_p90": 36,
+      "P_at_n": 0.24682142857142855,
+      "b50_median": 9.0,
+      "b50_p90": 20,
+      "candidates": 704,
+      "candidates_by_length": {
+        "6": 704
+      },
+      "certified_letter_counts": {
+        "а": 444,
+        "б": 57,
+        "в": 91,
+        "г": 63,
+        "д": 99,
+        "е": 147,
+        "ж": 18,
+        "з": 63,
+        "и": 157,
+        "й": 10,
+        "к": 240,
+        "л": 169,
+        "м": 91,
+        "н": 148,
+        "о": 310,
+        "п": 110,
+        "р": 275,
+        "с": 153,
+        "т": 210,
+        "у": 95,
+        "ф": 22,
+        "х": 18,
+        "ц": 15,
+        "ч": 27,
+        "ш": 16,
+        "щ": 2,
+        "ы": 7,
+        "ь": 51,
+        "э": 2,
+        "ю": 9,
+        "я": 31
+      },
+      "certified_vowel_share": 0.3815873015873016,
+      "delivered": 500,
+      "distinct_roots": 500,
+      "fallback_steps": {
+        "0": 498,
+        "1": 2
+      },
+      "grid_rank": 20000,
+      "level_sha256": "66575b2cb314265b347852acbdb16b32655633ae800b79cc6679fed764be88f4",
+      "miss5k_zero": 0.91,
+      "missing_obvious_5plus": 0,
+      "neff_median": 7.0,
+      "obvious_coverage": 0.9426444999445,
+      "oracle_errors": 0,
+      "passed": 528,
+      "phase3_above_phase1": 0.9345,
+      "pool": 525,
+      "pool_by_length": {
+        "6": 525
+      },
+      "probe": {
+        "E_median": 21.0,
+        "E_p90": 35,
+        "P_at_n": 0.2520029160654161,
+        "b50_median": 10.0,
+        "b50_p90": 20,
+        "miss5k_zero": 0.9109848484848485,
+        "neff_median": 7.0,
+        "obvious_coverage": 0.9456628493560312,
+        "surface": {
+          "E_median": 18.0,
+          "E_p90": 28,
+          "P_at_n": 0.3471320346320346,
+          "b50_median": 6.0,
+          "b50_p90": 13
+        }
+      },
+      "root_rank": 18000,
+      "surface": {
+        "E_median": 17.0,
+        "E_p90": 27,
+        "P_at_n": 0.3439761904761905,
+        "b50_median": 6.0,
+        "b50_p90": 13
+      },
+      "tier": "medium",
+      "wheel": [
+        6,
+        6
+      ],
+      "word_range": [
+        6,
+        9
+      ]
+    }
+  }
+}
