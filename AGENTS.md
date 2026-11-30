@@ -20,6 +20,11 @@ Read `docs/CONCEPT.md` before changing behavior.
   feedback: at least a short, simple animation (screen changes, presses,
   found and bonus words, wins, stage changes). Nothing appears, disappears
   or counts silently in a single frame. Motion is finite and short.
+- Controls sit where the player's thumbs rest. Buttons (Next, Home, Play
+  again, Share, page actions) go in the bottom part of the screen, within
+  one-handed thumb reach. Titles and read-only content go above them. A
+  screen with only a few buttons stacks them at the bottom, never right
+  under the title.
 - All visual and audio assets are generated in code. No bitmaps, no audio
   files. The only bundled asset besides data is the Lexend font.
 
