@@ -1,5 +1,8 @@
 package com.miklushov.wordwisp.ui
 
+import org.junit.Assert.assertTrue
+import androidx.compose.runtime.remember
+import com.miklushov.wordwisp.readEngine
 import android.content.Context
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -142,7 +145,13 @@ class F21PlayerTest {
         changeLanguage()
         click("daily")
         await("wheel")
-        assertEquals("Пусто", state())
+        // The Russian Daily is its own board: none of its cells carries the English hint.
+        val russianStates = onAllNodes(SemanticsMatcher("cells") {
+            it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("cell:") == true
+        }, useUnmergedTree = true).fetchSemanticsNodes().map { it.config[SemanticsProperties.StateDescription] }
+        val ownReveals = RuntimeEnvironment.getApplication().assets.readEngine("ru").daily(0).reveal.size
+        assertTrue("Russian Daily cells: $russianStates", russianStates.isNotEmpty() &&
+            russianStates.count { it != "Пусто" } == ownReveals)
         backToHome()
         changeLanguage()
         click("daily")
@@ -236,7 +245,10 @@ class F21PlayerTest {
             runAndroidComposeUiTest<ComponentActivity> {
                 val host = requireNotNull(activity)
                 runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
-                val engine = host.motionEngine()
+                // Each language gets its own engine (Director ruling, F32/F33: never an English board under Russian).
+                val english = host.motionEngine()
+                val russian = host.assets.readEngine("ru")
+                val engine = if (language == "ru") russian else english
                 val prefs = host.getSharedPreferences("f21", Context.MODE_PRIVATE)
                 check(prefs.edit().clear().putString(LANGUAGE_KEY, language).commit())
                 val store = ProgressStore(prefs, language ?: "en")
@@ -245,7 +257,9 @@ class F21PlayerTest {
                 setContent {
                     val view = LocalView.current
                     SideEffect { composeView = view }
-                    App(engine, prefs, { launchDate }, { now.longValue }, { now.longValue - clock }, { 1 })
+                    App(prefs, { launchDate }, { now.longValue }, { now.longValue - clock }, { 1 }) {
+                        Result.success(if (it == "ru") russian else english)
+                    }
                 }
                 test(store, engine)
             }

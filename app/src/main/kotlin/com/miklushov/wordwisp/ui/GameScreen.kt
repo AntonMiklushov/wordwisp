@@ -168,7 +168,7 @@ internal fun App(
             val engine = engineResult?.getOrNull()
             when (page) {
                 "language" -> LanguagePicker(palette, ::chooseLanguage)
-                "home" -> if (engine == null) Loading(if (engineResult == null) R.string.loading else R.string.puzzles_unavailable)
+                "home" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
                 else HomeScreen(engine, store, date, palette, solved = store::hasDailyResult) { destination ->
                     if (destination == "daily") {
                         val launch = today()
@@ -176,10 +176,10 @@ internal fun App(
                     } else open(destination)
                 }
                 "bloom" -> {
-                    if (engine == null) Loading(if (engineResult == null) R.string.loading else R.string.bloom_unavailable)
+                    if (engine == null) Loading(engineResult, R.string.bloom_unavailable)
                     else BloomScreen(engine, store, now, monotonic, bootCount) { open("home", dismissBloom = true) }
                 }
-                "custom" -> if (engine == null) Loading(if (engineResult == null) R.string.loading else R.string.puzzle_unavailable)
+                "custom" -> if (engine == null) Loading(engineResult, R.string.puzzle_unavailable)
                 else CustomScreen(engine, onPlay = { level, code ->
                     val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
                     store.rememberLevel(route, level)
@@ -243,7 +243,7 @@ internal fun App(
                         else stringResource(if (notices == null) R.string.loading else R.string.notices_unavailable)
                     Label(copy, 14, palette.ink, multiline = true)
                 }
-                else -> if (engine == null) Loading(if (engineResult == null) R.string.loading else R.string.puzzle_unavailable)
+                else -> if (engine == null) Loading(engineResult, R.string.puzzle_unavailable)
                 else key(screen, store) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
             }
             if (entering) Box(Modifier.matchParentSize().pointerInput(Unit) {
@@ -278,7 +278,7 @@ private fun PuzzleScreen(
             else -> checkNotNull(store.level(progressKey))
         }
     }
-    val level = loaded?.getOrNull() ?: return Loading(if (loaded == null) R.string.loading else R.string.puzzle_unavailable)
+    val level = loaded?.getOrNull() ?: return Loading(loaded, R.string.puzzle_unavailable)
     if (tier != null) LaunchedEffect(engine, tier, index) {
         try { store.endless(engine, tier, index + 1) }
         catch (failure: Exception) { if (failure is CancellationException) throw failure }
@@ -288,7 +288,7 @@ private fun PuzzleScreen(
         val matching by load(level.language, Dispatchers.IO) {
             EngineAssets.load(context, level.language).await().getOrThrow()
         }
-        matching?.getOrNull() ?: return Loading(if (matching == null) R.string.loading else R.string.custom_dictionary_unavailable)
+        matching?.getOrNull() ?: return Loading(matching, R.string.custom_dictionary_unavailable)
     } else engine
 
     val progressState = remember { mutableStateOf(store.progress(progressKey, level)) }
@@ -405,10 +405,16 @@ internal fun DisposableEffectScope.observe(
 }
 
 @Composable
-internal fun Loading(message: Int) {
+private fun Loading(result: Result<*>?, unavailable: Int) =
+    Loading(if (result == null) R.string.loading else unavailable, result?.exceptionOrNull())
+
+@Composable
+internal fun Loading(message: Int, failure: Throwable? = null) {
     val p = rememberPalette(Tier.MEDIUM.ordinal)
-    Box(Modifier.fillMaxSize().background(p.bg), contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxSize().background(p.bg), verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally) {
         Label(stringResource(message), 17, p.ink, if (message == R.string.loading) Modifier.testTag("loading") else Modifier)
+        if (failure != null) Label(failure.javaClass.simpleName, 13, p.muted)
     }
 }
 
@@ -1007,7 +1013,7 @@ private fun Crossword(
                             uniformScale(glyphScale * bump.value)
                             if (hinted) translationY = (glyphScale - 1f) * 15.dp.toPx()
                             if (inFlight) alpha = 0f
-                        })
+                        }, fixed = true) // Grid letters scale with their cell, not with the font setting.
             }
         }
     }

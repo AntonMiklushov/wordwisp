@@ -1,0 +1,1 @@
+Russian games no longer fall back to English letters; boards saved in the wrong language are replaced. In Bloom, a word now restores almost a full bar at the start, less on later stages.

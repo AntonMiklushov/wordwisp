@@ -30,12 +30,12 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         val prefs = getSharedPreferences(PROGRESS_PREFS, MODE_PRIVATE)
         val app = applicationContext
-        prefs.gameLanguage(bloomPreferences(prefs))?.let { EngineAssets.load(app, it, allowEnglishFallback = true) }
+        prefs.gameLanguage(bloomPreferences(prefs))?.let { EngineAssets.load(app, it) }
         setContent {
             App(prefs, LocalDate::now) { language ->
                 key(language) {
                     val loaded by produceState<Result<Engine>?>(null, language) {
-                        value = EngineAssets.load(app, language, allowEnglishFallback = true).await()
+                        value = EngineAssets.load(app, language).await()
                     }
                     loaded
                 }
@@ -49,28 +49,16 @@ internal object EngineAssets {
     private val applications = WeakHashMap<Context, MutableMap<String, Deferred<Result<Engine>>>>()
 
     @Synchronized
-    fun load(context: Context, language: String, allowEnglishFallback: Boolean = false): Deferred<Result<Engine>> {
+    fun load(context: Context, language: String): Deferred<Result<Engine>> {
         val app = context.applicationContext
-        val assets = app.assets
-        val engines = applications.getOrPut(app) { mutableMapOf() }
-        val requested = engines.getOrPut(language) { scope.async { runCatching { assets.readEngine(language) } } }
-        if (!allowEnglishFallback || language == "en") return requested
-        return engines.getOrPut("fallback:$language") {
-            scope.async {
-                val result = requested.await()
-                if (result.isFailure && assets.list(language).isNullOrEmpty()) load(app, "en").await() else result
-            }
-        }
+        return applications.getOrPut(app) { mutableMapOf() }
+            .getOrPut(language) { scope.async { runCatching { app.assets.readEngine(language) } } }
     }
 }
 
 internal fun AssetManager.readEngine(language: String): Engine {
-    // A packaged directory with any assets must load as a unit, even if a puzzle file is missing.
-    val directory = when {
-        !list(language).isNullOrEmpty() -> "$language/"
-        language == "en" -> ""
-        else -> error("Missing assets for $language")
-    }
+    // Open the language's files directly: never fall back to another language.
+    val directory = if (language == "en") "" else "$language/"
     fun read(name: String) = open("$directory$name.bin").use { it.readBytes() }
     return Engine(read("lexicon"), read("certified"), read("dailies")).also { check(it.language == language) }
 }
@@ -221,7 +209,15 @@ internal class ProgressStore(
     fun advance(tier: Tier, index: Int, key: String) = prefs.edit().putInt(prefKey("index:${tier.name}"), index + 1)
         .remove(prefKey("level:$key")).remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key")).apply()
 
-    fun level(key: String) = array("level:$key", JSONArray::level)
+    private fun String.matchesAlphabet(): Boolean {
+        val alphabet = if (isRussian) 'а'..'я' else 'a'..'z'
+        return all { it.lowercaseChar() in alphabet }
+    }
+
+    // Custom share codes can intentionally open a board in another language.
+    private fun Level.matchesLanguage(key: String) = key.startsWith("custom:") || wheel.matchesAlphabet()
+    private fun savedLevel(key: String) = array("level:$key", JSONArray::level)
+    fun level(key: String) = savedLevel(key)?.takeIf { it.matchesLanguage(key) }
     suspend fun endless(engine: Engine, tier: Tier, index: Int): Level = endlessLoad.withLock {
         val key = "endless:${tier.name}:$index"
         level(key) ?: withContext(Dispatchers.Default + NonCancellable) {
@@ -234,8 +230,14 @@ internal class ProgressStore(
 
     fun rememberLevel(key: String, level: Level, route: String? = null) {
         prefs.edit().apply {
-            if (key.startsWith("daily:") && result(key) != null) remove(prefKey("level:$key"))
-            else if (level(key) == null) putString(prefKey("level:$key"), level.encode())
+            val stored = savedLevel(key)
+            val finished = result(key) != null
+            if (key.startsWith("daily:") && finished) remove(prefKey("level:$key"))
+            else if (stored?.matchesLanguage(key) != true) {
+                putString(prefKey("level:$key"), level.encode())
+                // A replaced wrong-language board takes its progress and result with it.
+                if (stored != null) remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
+            }
             if (route != null) putString(prefKey("active-board"), route)
         }.apply()
     }
@@ -284,8 +286,10 @@ internal class ProgressStore(
             maxRun(completed), currentRun(clean, end), maxRun(clean)) to results.values.toList()
     }
 
-    private fun savedBloom() =
-        array("bloom-confirmed", bloomFile, JSONArray::bloomSave) ?: array("bloom-run", bloomFile, JSONArray::bloomSave)
+    private fun savedBloom() = bloomSnapshot("bloom-confirmed") ?: bloomSnapshot("bloom-run")
+
+    private fun bloomSnapshot(key: String) =
+        array(key, bloomFile) { bloomSave().takeIf { it.run.stage.wheel.matchesAlphabet() } }
 
     suspend fun bloom() = bloomWrites.withLock { savedBloom() }
 
