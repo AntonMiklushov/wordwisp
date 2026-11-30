@@ -1,0 +1,222 @@
+package com.miklushov.wordwisp.ui
+
+import android.content.Context
+import android.os.SystemClock
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.v2.runEmptyComposeUiTest
+import androidx.compose.ui.test.waitUntilAtLeastOneExists
+import androidx.test.core.app.ActivityScenario
+import com.miklushov.wordwisp.GameProgress
+import com.miklushov.wordwisp.MainActivity
+import com.miklushov.wordwisp.ProgressStore
+import com.miklushov.wordwisp.encode
+import com.miklushov.wordwisp.launchDate
+import com.miklushov.wordwisp.engine.Cell
+import com.miklushov.wordwisp.engine.Level
+import com.miklushov.wordwisp.engine.Placed
+import com.miklushov.wordwisp.engine.Tier
+import java.io.File
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicInteger
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.w3c.dom.Element
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en-rUS-w450dp-h1100dp-port-notnight-mdpi")
+class EndlessInstallOracleTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val prefs get() = app.getSharedPreferences("wordwisp", Context.MODE_PRIVATE)
+
+    @Test fun freshInstallsShowDifferentEasyLevelOneAndStoreDifferentSalts() = runEmptyComposeUiTest {
+        fun freshInstall(salt: Long): Pair<Long, Board> {
+            clearInstall()
+            return withSaltSource({ salt }) {
+                ActivityScenario.launch(MainActivity::class.java).use {
+                    await("lang:en")
+                    tag("lang:en").performClick()
+                    openTier("EASY")
+                    onBoardTitle("Easy #1")
+                    assertEquals("A fresh game starts at index 0", 0, prefs.getInt("index:EASY", 0))
+                    val snapshot = prefs.getLong(SALT_KEY, 0L) to board()
+                    // Finish the non-cancellable prefetch before clearing preferences for the next install.
+                    waitUntil(timeoutMillis = 10_000) { prefs.contains("level:endless:EASY:1") }
+                    snapshot
+                }
+            }
+        }
+
+        val (firstSalt, firstBoard) = freshInstall(1L)
+        val (secondSalt, secondBoard) = freshInstall(2L)
+        assertNotEquals("Two cleared installs showed the same Easy #1 (wheel ${firstBoard.wheel})", firstBoard, secondBoard)
+        assertEquals("First install's persisted salt", 1L, firstSalt)
+        assertEquals("Second install's persisted salt", 2L, secondSalt)
+    }
+
+    @Test fun installSaltIsCreatedOnceAcrossActivityRecreationAndLanguageChange() = runEmptyComposeUiTest {
+        clearInstall()
+        val calls = AtomicInteger()
+        val pinned = Long.MIN_VALUE + 137
+        withSaltSource({ pinned + calls.getAndIncrement() }) {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                await("lang:en")
+                tag("lang:en").performClick()
+                openTier("EASY")
+                val before = board()
+                val initialSalt = prefs.getLong(SALT_KEY, 0L)
+                scenario.recreate()
+                assertEquals("Recreation keeps the board on screen", before, board())
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                await("settings")
+                tag("settings").performScrollTo().performClick()
+                await("setting:language")
+                tag("setting:language").performScrollTo().performClick()
+                waitUntil(timeoutMillis = 10_000) { prefs.getString("game-language", null) == "ru" }
+                waitForIdle()
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                openTier("EASY")
+                assertTrue("Russian Easy must use its own dictionary", board().wheel.all { it in 'А'..'Я' })
+                assertTrue("Russian Easy draft was persisted", prefs.contains("ru:level:endless:EASY:0"))
+                waitUntil(timeoutMillis = 10_000) { prefs.contains("ru:level:endless:EASY:1") }
+                assertEquals("First Endless open persisted one nonzero 64-bit salt", pinned, initialSalt)
+                assertEquals("Both languages and both activities use the same salt", pinned, prefs.getLong(SALT_KEY, 0L))
+                assertEquals("Entropy calls, including next-level prefetch", 1, calls.get())
+            }
+        }
+    }
+
+    @Test fun upgradeKeepsSavedProgressAndSaltsTheNextDraft() = runEmptyComposeUiTest {
+        clearInstall()
+        val index = 7
+        val route = "endless:EASY:$index"
+        val saved = Level(Tier.EASY, "zebra", "zebra",
+            listOf(Placed("zebra", 0, 0, 0), Placed("bar", 0, 2, 1)),
+            emptyList(), emptyList(), 0.0, 0, 0)
+        val progress = GameProgress(revealed = setOf(Cell(0, 2)), hinted = setOf(Cell(0, 2))).encode()
+        check(prefs.edit().putInt("index:EASY", index).putString("active-board", route)
+            .putString("level:$route", saved.encode()).putString("progress:$route", progress).commit())
+
+        withSaltSource({ 3L }) {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                onBoardTitle("Easy #8")
+                val visible = board()
+                assertEquals("Saved wheel on screen", "ABERZ", visible.wheel)
+                val cells = saved.words.flatMap { it.cells() }.associate { "cell:${it.r}:${it.c}" to "" }
+                assertEquals("Saved board shape and hinted B on screen", cells + ("cell:0:2" to "B"), visible.cells)
+                assertEquals("Legacy counter", index, prefs.getInt("index:EASY", -1))
+                assertEquals("Legacy board payload", saved.encode(), prefs.getString("level:$route", null))
+                assertEquals("Legacy progress payload", progress, prefs.getString("progress:$route", null))
+                waitUntil(timeoutMillis = 10_000) { prefs.contains("level:endless:EASY:${index + 1}") }
+                assertEquals("Upgrade salted future levels after preserving the legacy board", 3L, prefs.getLong(SALT_KEY, 0L))
+            }
+        }
+    }
+
+    @Test fun mainPreferencesAreIncludedInModernAndLegacyDeviceTransfer() {
+        val repo = generateSequence(File(".").canonicalFile) { it.parentFile }
+            .first { it.resolve("app/src/main/res").isDirectory }
+        val res = repo.resolve("app/src/main/res")
+        fun read(path: String) = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(res.resolve(path)).documentElement
+        val modern = read("xml/data_extraction_rules.xml")
+        val transfer = modern.getElementsByTagName("device-transfer").item(0) as Element
+        assertTrue("Modern device transfer must carry wordwisp.xml", transfer.coversPrefs("include"))
+        assertTrue("Modern device transfer excludes wordwisp.xml", !transfer.coversPrefs("exclude"))
+        val legacy = read("xml-v28/backup_rules.xml")
+        assertTrue("API 28–30 backup must include wordwisp.xml for deviceToDeviceTransfer",
+            legacy.rules("include").any {
+                it.getAttribute("domain") == "sharedpref" && it.getAttribute("path") == "wordwisp.xml" &&
+                    it.getAttribute("requireFlags") == "deviceToDeviceTransfer"
+            })
+        assertTrue("API 28–30 backup excludes wordwisp.xml", !legacy.coversPrefs("exclude"))
+    }
+
+    private fun Element.rules(tag: String): List<Element> {
+        val elements = getElementsByTagName(tag)
+        return List(elements.length) { elements.item(it) as Element }
+    }
+
+    private fun Element.coversPrefs(tag: String) = rules(tag).any {
+        it.getAttribute("domain") == "sharedpref" && it.getAttribute("path") in setOf(".", "wordwisp.xml")
+    }
+
+    private fun clearInstall() {
+        check(prefs.edit().clear().commit())
+        check(app.getSharedPreferences("wordwisp-bloom", Context.MODE_PRIVATE).edit().clear().commit())
+        SystemClock.setCurrentTimeMillis(launchDate.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+    }
+
+    private fun <T> withSaltSource(source: () -> Long, run: () -> T): T {
+        // Worker hook: ProgressStore companion's @JvmField internal var endlessSaltForTests: (() -> Long)? = null.
+        // Use it only as the entropy source, and store the chosen Long under endless-salt in wordwisp.
+        // Reflection lets base exercise the UI even before the hook exists.
+        val hook = try {
+            ProgressStore::class.java.getDeclaredField("endlessSaltForTests").apply { isAccessible = true }
+        } catch (_: NoSuchFieldException) {
+            null
+        }
+        val previous = hook?.get(null)
+        hook?.set(null, source)
+        try {
+            return run()
+        } finally {
+            hook?.set(null, previous)
+        }
+    }
+
+    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
+
+    private fun ComposeUiTest.await(name: String) =
+        waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 10_000, useUnmergedTree = true)
+
+    private fun ComposeUiTest.openTier(tier: String) {
+        val name = "tier:$tier"
+        await(name)
+        tag(name).performScrollTo().performClick()
+        await("wheel")
+    }
+
+    private fun ComposeUiTest.onBoardTitle(title: String) {
+        await("wheel")
+        onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    private data class Board(val wheel: String, val cells: Map<String, String>)
+
+    private fun ComposeUiTest.board(): Board {
+        await("wheel")
+        val nodes = onAllNodes(SemanticsMatcher("grid cells or wheel letters") {
+            val tag = it.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
+            tag.startsWith("cell:") || tag.startsWith("letter:")
+        }, useUnmergedTree = true).fetchSemanticsNodes()
+        val (letters, cells) = nodes.associate { node ->
+            node.config[SemanticsProperties.TestTag] to
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { it.text }
+        }.entries.partition { it.key.startsWith("letter:") }
+        val wheel = letters.flatMap { it.value.toList() }.sorted().joinToString("")
+        assertTrue("Wheel and grid semantics are required", wheel.isNotEmpty() && cells.isNotEmpty())
+        return Board(wheel, cells.associate { it.toPair() })
+    }
+
+    private companion object {
+        const val SALT_KEY = "endless-salt"
+    }
+}
