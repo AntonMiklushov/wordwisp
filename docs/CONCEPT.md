@@ -105,9 +105,10 @@ Working name. A survival mode where the grid grows.
 - No word is placed twice in one run, even after it dissolves; the run
   keeps a list of used words. A bonus word scores once per run.
 - HP starts at half a bar and drains continuously at
-  `(1 + 2.5 × ln(stage)) / 300` bars per second. A grid word restores a
-  tenth of the bar per letter after the first. Bonus words restore half
-  as much. A word found earlier as a bonus restores full grid HP when it
+  `(1 + 2.5 × ln(stage)) / 300` bars per second. A grid word restores
+  `min(1, 0.75 + 0.1 × (length − 3)) / (1 + 0.6 × ln(stage))` of the bar:
+  almost a full bar at stage 1, about a third at stage 10. Bonus words
+  restore half as much. A word found earlier as a bonus restores full grid HP when it
   later fills a slot and scores only once. A miss costs nothing. There
   are no hints. Shuffle is free.
 - Words get longer and rarer with each stage.

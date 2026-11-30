@@ -70,7 +70,7 @@ class F27PlayerTest {
 
         val before = oldSegmentColor()
         submit(word)
-        val label = onNodeWithText("+${10 * (word.length - 1)}%", useUnmergedTree = true)
+        val label = onNodeWithText("+50%", useUnmergedTree = true)
         waitUntil("the first word's HP gain appears", 5_000) { label.isDisplayed() }
         mainClock.advanceTimeByFrame()
         assertEquals("BLOOM.md calls for flashing only the gained segment, so the preexisting 25% pixel stays the same",

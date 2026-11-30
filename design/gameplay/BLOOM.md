@@ -8,7 +8,29 @@ Base: HEAD `3030d9c`, prototype pinned in `design/gameplay/scratch/bloom/`.
 **U** = unmeasured (arithmetic, assumption, or a figure that needs a device or
 a playtest).
 
-## 0. Recommendation
+## Current HP restore rule
+
+At stage `s`, a grid word of length `L` restores
+`min(1, 0.75 + 0.1 × (L − 3)) / (1 + 0.6 × ln(s))` bars. Bonus words
+restore half. A word found earlier as a bonus restores the full grid
+amount when traced in its slot. The bar caps at 100%, and the HUD shows
+the amount actually restored. Drain is `(1 + 2.5 × ln(s)) / 300` bars per second.
+
+| Grid word length | Stage 1 | Stage 5 | Stage 10 | Stage 20 |
+|---|---:|---:|---:|---:|
+| 3 | 75.0% | 38.2% | 31.5% | 26.8% |
+| 4 | 85.0% | 43.2% | 35.7% | 30.4% |
+| 5 | 95.0% | 48.3% | 39.9% | 34.0% |
+| 6–8 | 100.0% | 50.9% | 42.0% | 35.7% |
+
+A three-letter word at stage 1 takes the bar from 20% to 95%, making early
+recovery generous. The logarithmic divisor reduces gains most quickly
+in the early stages, then tapers as the logarithmic drain continues to rise.
+
+## 0. Recommendation from the S4 study
+
+The simulations and implementation notes below describe the earlier
+fixed-restore rule used in the S4 study.
 
 | Lever | Now | Proposed |
 |---|---|---|

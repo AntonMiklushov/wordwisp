@@ -20,13 +20,13 @@ class BloomV2Test {
 
     @Test fun gridRestorationIsPerLetterAfterTheFirst() {
         for (length in 3..8) {
-            assertEquals("Grid length $length", 0.1 * (length - 1), BloomRules.restore(length, false), tolerance)
+            assertEquals("Grid length $length", minOf(1.0, 0.75 + 0.1 * (length - 3)), BloomRules.restore(length, false, 1), tolerance)
         }
     }
 
     @Test fun bonusRestorationIsHalfTheGridRate() {
         for (length in 3..8) {
-            assertEquals("Bonus length $length", 0.05 * (length - 1), BloomRules.restore(length, true), tolerance)
+            assertEquals("Bonus length $length", minOf(0.5, 0.375 + 0.05 * (length - 3)), BloomRules.restore(length, true, 1), tolerance)
         }
     }
 
@@ -59,8 +59,8 @@ class BloomV2Test {
         assertEquals(setOf(0), afterGrid.solved)
         assertEquals(0, gridEvent.points)
         assertEquals(afterBonus.score, afterGrid.score)
-        assertEquals("Previously bonused four-letter grid word HP gain", 0.3, afterGrid.hp - afterBonus.hp, tolerance)
-        assertEquals("Four-letter bonus HP gain", 0.15, afterBonus.hp - 0.2, tolerance)
+        assertEquals("Previously bonused four-letter grid word HP gain", 0.375, afterGrid.hp - afterBonus.hp, tolerance)
+        assertEquals("Four-letter bonus HP gain", 0.425, afterBonus.hp - 0.2, tolerance)
     }
 
     @Test fun bloomV2KeepsThePrereleaseGeneratorVersion() {

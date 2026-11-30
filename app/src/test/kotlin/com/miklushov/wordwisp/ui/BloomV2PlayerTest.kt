@@ -59,7 +59,7 @@ class BloomV2PlayerTest {
             prefs.getString("bloom-run", null) != snapshot
         }
 
-        val gain = "+${10 * (word.length - 1)}%"
+        val gain = "+50%"
         val widths = mutableListOf<Int>()
         var jointlyVisible = false
         repeat(8) {

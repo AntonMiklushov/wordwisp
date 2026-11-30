@@ -23,10 +23,10 @@ class BloomRunTest {
 
     @Test
     fun restorationIsPerLetterAndHalvedForBonus() {
-        assertEquals(0.2, BloomRules.restore(3, bonus = false), tolerance)
-        assertEquals(0.7, BloomRules.restore(8, bonus = false), tolerance)
-        assertEquals(0.1, BloomRules.restore(3, bonus = true), tolerance)
-        assertEquals(0.35, BloomRules.restore(8, bonus = true), tolerance)
+        assertEquals(0.75, BloomRules.restore(3, bonus = false, stage = 1), tolerance)
+        assertEquals(1.0, BloomRules.restore(8, bonus = false, stage = 1), tolerance)
+        assertEquals(0.375, BloomRules.restore(3, bonus = true, stage = 1), tolerance)
+        assertEquals(0.5, BloomRules.restore(8, bonus = true, stage = 1), tolerance)
     }
 
     @Test
@@ -116,14 +116,14 @@ class BloomRunTest {
 
     @Test
     fun gridWordScoresWithDecayedFlowBeforeAddingItsOwnFlow() {
-        val run = freshRun().copy(hp = 0.65, flow = 0.6, bestFlow = 0.6)
+        val run = freshRun().copy(hp = 0.1, flow = 0.6, bestFlow = 0.6)
         val (after, event) = run.submit(engine, "LIVE", start + 10_000)
         // Seed 0's common four-letter grid word rounds to 30 before the increment and 35 after it.
         assertEquals(BloomEvent(Trace.Grid(0), 30, false), event)
         assertEquals(30, after.score)
         assertEquals(setOf("live"), after.found)
         assertEquals(setOf(0), after.solved)
-        assertEquals(run.hp - 10 * BloomRules.drainPerSecond(run.stage.stage) + 0.3, after.hp, tolerance)
+        assertEquals(run.hp - 10 * BloomRules.drainPerSecond(1) + BloomRules.restore(4, bonus = false, stage = 1), after.hp, tolerance)
         assertEquals(0.6 * exp(-1.0) + 0.105, after.flow, tolerance)
     }
 
@@ -145,13 +145,13 @@ class BloomRunTest {
         val initial = freshRun(8)
         val fourth = (1..3).fold(initial.stage) { stage, _ -> engine.bloomNext(initial.seed, stage) }
         // The wheel gains an "a" so the hidden word is spellable regardless of the generated board.
-        val run = initial.copy(stage = fourth.copy(wheel = fourth.wheel + "a"), hp = 0.8, flow = 0.4)
+        val run = initial.copy(stage = fourth.copy(wheel = fourth.wheel + "a"), hp = 0.5, flow = 0.4)
         val (after, event) = run.submit(engine, "arse", start)
         assertEquals(BloomEvent(Trace.Hidden, 25, false), event)
         assertEquals(25, after.score)
         assertEquals(setOf("arse"), after.found)
         assertEquals(run.solved, after.solved)
-        assertEquals(0.95, after.hp, tolerance)
+        assertEquals(0.5 + BloomRules.restore(4, bonus = true, stage = 4), after.hp, tolerance)
         assertEquals(0.4525, after.flow, tolerance)
     }
 
@@ -170,19 +170,19 @@ class BloomRunTest {
         assertEquals(BloomEvent(Trace.Grid(0), 25, false), firstEvent)
         assertEquals(run.stage, first.stage)
         val (next, lastEvent) = first.submit(engine, "lie", start + 60_000)
-        // The final word scores 10 and restores HP from 0.6 to 0.8, giving 15 clear points.
-        assertEquals(BloomEvent(Trace.Grid(1), 25, true), lastEvent)
-        assertEquals(50, next.score)
-        assertEquals(0.8, next.hp, tolerance)
+        // The final word scores 10 and restores HP from 0.8 to 1.0, giving 20 clear points.
+        assertEquals(BloomEvent(Trace.Grid(1), 30, true), lastEvent)
+        assertEquals(55, next.score)
+        assertEquals(1.0, next.hp, tolerance)
         assertEquals(engine.bloomNext(run.seed, run.stage), next.stage)
         assertEquals(setOf("live", "lie"), next.found)
     }
 
     @Test
     fun bonusWordScoresOnlyOnceAcrossStages() {
-        val (withBonus, first) = freshRun().copy(hp = 0.8).submit(engine, "evil", start)
+        val (withBonus, first) = freshRun().copy(hp = 0.3).submit(engine, "evil", start)
         assertEquals(BloomEvent(Trace.Bonus, 15, false), first)
-        assertEquals(0.95, withBonus.hp, tolerance)
+        assertEquals(0.3 + BloomRules.restore(4, bonus = true, stage = 1), withBonus.hp, tolerance)
         assertEquals(0.0525, withBonus.flow, tolerance)
         val (firstGrid, _) = withBonus.submit(engine, "live", start + 1_000)
         val (nextStage, clear) = firstGrid.submit(engine, "lie", start + 2_000)
