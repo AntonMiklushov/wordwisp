@@ -147,6 +147,11 @@ def obvious(lex, t, w):
     return len(w) >= t["min_len"] and lex.rank[w] > 0 and lex.ok(w, t, cap)
 
 
+def obvious_coverage(lex, t, lv):
+    common = {w for w in lex.spell(lv["wheel"], t["min_len"]) if obvious(lex, t, w)}
+    return sum(w in common for w, *_ in lv["words"]) / len(common) if common else 1.0
+
+
 def effort(lex, lv):
     def order(w):
         return (lex.rank[w] or 1 << 24, w)
@@ -636,7 +641,8 @@ def endless(lex, tier, index, rl=None, off=()):
         if index == 0:
             return probe
         ramped = seeded_level(lex, tier, root, index, off, target, probe=True)
-        best = ramped if ramped["difficulty"] <= probe["difficulty"] else probe
+        best = ramped if (ramped["difficulty"] <= probe["difficulty"]
+                          and obvious_coverage(lex, TIERS[tier], ramped) == 1.0) else probe
         return dict(best, ops=probe["ops"] + ramped["ops"])
     return seeded_level(lex, tier, root, index, off, target)
 
@@ -644,21 +650,47 @@ def endless(lex, tier, index, rl=None, off=()):
 DAILY_SALT = 0x4441494C59
 
 
-def daily_draw(lex, day, rl=None):
+WEEKDAYS = ("easy", "easy", "medium", "medium", "hard", "hard", "expert")
+DAILY_MIN_GAP = 60
+
+
+def daily_schedule(rl, previous=(), end=3650):
+    priority = sorted(rl, key=lambda t: len(rl[t]) - WEEKDAYS.count(t) * end // 7)
+    owner = {}
+    for t in priority:
+        for w in rl[t]:
+            owner.setdefault(key(w), t)
+    order = {}
+    for t, roots in rl.items():
+        salt = mix(TIERS[t]["id"], 0, DAILY_SALT)
+        shuffled = [roots[perm_index(len(roots), i, salt)] for i in range(len(roots))]
+        order[t] = [(w, key(w)) for w in shuffled]
+    last = {key(w): i for i, w in enumerate(previous)}
+    roots = []
+    for day in range(len(previous), end):
+        t = WEEKDAYS[day % 7]
+        # Pair ordering can move either occurrence by one day.
+        w, k = min(((w, k) for w, k in order[t] if k not in last or day - last[k] >= DAILY_MIN_GAP + 2),
+                   key=lambda wk: (last.get(wk[1], -1), owner[wk[1]] != t))
+        roots.append(w)
+        last[k] = day
+    return roots
+
+
+def daily_draw(lex, day, root):
     weekday = day % 7
-    tier = ("easy", "easy", "medium", "medium", "hard", "hard", "expert")[weekday]
-    rl = rl if rl is not None else viable(tier)
+    tier = WEEKDAYS[weekday]
     index = day // 7 if weekday == 6 else 2 * (day // 7) + weekday % 2
-    p = perm_index(len(rl), index % len(rl), mix(TIERS[tier]["id"], index // len(rl), DAILY_SALT))
-    return seeded_level(lex, tier, rl[p], mix(DAILY_SALT, index) & 0x7FFFFFFF)
+    return seeded_level(lex, tier, root, mix(DAILY_SALT, index) & 0x7FFFFFFF)
 
 
-def daily(lex, day):
-    if day % 7 == 6:
-        return daily_draw(lex, day)
+def daily(lex, day, schedule=None):
+    if schedule is None:
+        schedule = daily_schedule({t: viable(t) for t in TIERS})
     first = day - day % 7 % 2
-    pair = [daily_draw(lex, first), daily_draw(lex, first + 1)]
-    return sorted(pair, key=lambda lv: lv["difficulty"])[day - first]
+    end = first + (1 if first % 7 == 6 else 2)
+    draws = [daily_draw(lex, i, schedule[i]) for i in range(first, min(end, len(schedule)))]
+    return sorted(draws, key=lambda lv: lv["difficulty"])[day - first]
 
 
 def seeded_level(lex, tier, root, index, off=(), target=None, probe=False):

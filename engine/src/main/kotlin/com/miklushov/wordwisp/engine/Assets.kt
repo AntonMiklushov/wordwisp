@@ -56,6 +56,7 @@ internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<IntArray> {
 private const val DAILY_HEADER = "WWDL\u0001\u0001"
 private val weekdays = listOf(Tier.EASY, Tier.EASY, Tier.MEDIUM, Tier.MEDIUM, Tier.HARD, Tier.HARD, Tier.EXPERT)
 private const val DAILY_SALT = 0x4441494c59L
+private const val DAILY_MIN_GAP = 60
 
 // Header, u16 day count, u24 offsets (including end), unchanged day records,
 // then a word table: u24 count followed by (u24 ID, u8 length, ASCII word).
@@ -135,6 +136,8 @@ class DailyAssetBuilder(private val existing: ByteArray? = null) {
     private val old = existing?.let(::DailyRecords)
     val count: Int get() = old?.count ?: 0
 
+    fun wheels(): List<String> = List(count) { checkNotNull(old).decode(it).wheel }
+
     fun append(levels: List<Level>): ByteArray {
         if (levels.isEmpty() && existing != null) return existing.copyOf()
         require(count + levels.size in 1..0xffff)
@@ -196,19 +199,50 @@ class AssetBuilder(lexicon: ByteArray) {
 
     data class RootFit(val id: Int, val effort: Int, val coverage: Double)
 
-    fun dailyPair(day: Int, certified: List<IntArray>): List<Level> {
-        val weekday = day % 7
-        require(weekday in listOf(0, 2, 4, 6) && day >= 0)
-        val first = dailyDraw(day, certified)
-        if (weekday == 6) return listOf(first)
-        val second = dailyDraw(day + 1, certified)
-        return if (first.difficulty > second.difficulty) listOf(second, first) else listOf(first, second)
+    fun dailySchedule(certified: List<IntArray>, previousWheels: List<String>, end: Int): IntArray {
+        val owner = HashMap<String, Tier>()
+        val priority = Tier.entries.sortedBy { tier ->
+            certified[tier.ordinal].size - weekdays.count { it == tier } * end / 7
+        }
+        for (tier in priority) for (root in certified[tier.ordinal]) owner.putIfAbsent(lex.keys[root], tier)
+        val order = Tier.entries.map { tier ->
+            val roots = certified[tier.ordinal]
+            val salt = mix(tier.id, 0, DAILY_SALT)
+            IntArray(roots.size) { roots[permIndex(roots.size, it, salt)] }
+        }
+        val last = HashMap<String, Int>()
+        for ((day, wheel) in previousWheels.withIndex()) last[letterKey(wheel)] = day
+        return IntArray(end - previousWheels.size) { offset ->
+            val day = previousWheels.size + offset
+            val tier = weekdays[day % 7]
+            var root = -1
+            var earliest = day
+            for (candidate in order[tier.ordinal]) {
+                val key = lex.keys[candidate]
+                val seen = last[key] ?: -1
+                // Pair ordering can move either occurrence by one day.
+                if (seen >= 0 && day - seen < DAILY_MIN_GAP + 2) continue
+                if (seen < earliest || (seen == earliest && owner[key] == tier && owner[lex.keys[root]] != tier)) {
+                    root = candidate
+                    earliest = seen
+                }
+            }
+            check(root >= 0) { "Daily $day has no $tier wheel outside the repeat window" }
+            last[lex.keys[root]] = day
+            root
+        }
     }
 
-    private fun dailyDraw(day: Int, certified: List<IntArray>): Level {
+    fun dailyPair(day: Int, root: Int, second: Int?): List<Level> {
+        val first = dailyDraw(day, root)
+        if (second == null) return listOf(first)
+        return listOf(first, dailyDraw(day + 1, second)).sortedBy { it.difficulty }
+    }
+
+    private fun dailyDraw(day: Int, root: Int): Level {
         val tier = weekdays[day % 7]
         val index = if (tier == Tier.EXPERT) day / 7 else 2 * (day / 7) + (day % 7) % 2
-        val level = generate(lex, tier, certified[tier.ordinal], index, DAILY_SALT)
+        val level = generate(lex, tier, root, mix(DAILY_SALT, index.toLong()) and 0x7fffffff)
         val words = level.words
         val pairs = words.indices.sumOf { i ->
             (i + 1 until words.size).count { j -> nearDuplicate(words[i].word, words[j].word) }

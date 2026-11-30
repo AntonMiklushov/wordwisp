@@ -1,0 +1,717 @@
+word	rank	scowl	previous_flags	shortlist	in_S3_sheet	decision
+and	2	10	AB	literary	0	no override
+that	3	10	AB	literary,poetic	0	no override
+for	4	10	AB	literary	1	no override
+this	8	10	ABG	literary	0	no override
+but	14	10	AB	literary,poetic	1	no override
+all	19	10	AB	poetic	0	no override
+will	24	10	AB	literary	0	no override
+may	30	10	AB	poetic	0	no override
+more	31	10	ABG	poetic	1	no override
+she	38	10	AB	poetic	1	no override
+should	55	10	AB	literary	0	no override
+very	65	10	AB	literary	0	no override
+work	71	10	AB	poetic	0	no override
+before	84	10	AB	poetic	0	no override
+use	86	10	AB	literary	1	no override
+even	93	10	ABG	poetic	0	no override
+number	100	10	AB	literary	0	no override
+great	103	10	ABG	literary,poetic	0	no override
+water	113	10	ABG	poetic	0	no override
+without	114	10	AB	literary	0	no override
+still	153	10	AB	poetic	0	no override
+thus	179	10	ABG	literary	0	no override
+among	202	10	AB	obsolete	0	no override
+yet	230	10	AB	poetic	0	no override
+next	288	10	AB	poetic	0	no override
+economic	298	10	AB	obsolete	0	no override
+why	301	10	AB	literary	0	no override
+away	305	10	AB	poetic	0	no override
+note	412	10	ABG	obsolete	1	no override
+nor	434	10	AB	literary	0	no override
+main	477	10	ABG	poetic	1	no override
+blood	572	20	AB	poetic	0	no override
+list	626	10	ABG	poetic	0	no override
+heat	754	10	ABG	obsolete	0	no override
+hour	757	10	ABG	poetic	0	no override
+big	766	10	AB	archaic	0	no override
+cell	769	10	AB	literary	1	no override
+deep	786	10	ABG	literary	1	no override
+steel	791	20	ABG	literary,poetic	1	no override
+sec	876	99	B	clipping	1	no override
+fair	891	10	ABG	literary	1	no override
+sum	930	10	AB	literary	1	no override
+summer	941	10	AB	poetic	0	no override
+motor	1045	20	AB	poetic	0	no override
+sun	1051	10	AB	literary	1	no override
+brother	1097	10	ABG	poetic	0	no override
+winter	1144	10	ABG	poetic	0	no override
+valley	1215	20	AB	poetic	0	no override
+rose	1252	20	ABG	poetic	1	no override
+depth	1387	10	AB	literary	0	no override
+brief	1405	10	AB	poetic	0	no override
+salt	1409	20	ABG	obsolete	0	no override
+arm	1415	10	AB	obsolete	0	no override
+profit	1426	20	AB	literary	0	no override
+battle	1432	20	ABG	obsolete	0	no override
+sub	1464	35	AB	clipping	1	no override
+gross	1469	10	AB	poetic	0	no override
+passing	1508	10	ABG	literary	0	no override
+train	1510	10	ABG	poetic	0	no override
+wave	1543	20	ABG	poetic	0	no override
+zone	1547	20	AB	literary,poetic	0	no override
+cast	1589	20	ABG	literary	0	no override
+mere	1593	10	ABG	literary	1	no override
+sentence	1650	10	AB	poetic	0	no override
+plain	1667	10	ABG	poetic	1	no override
+fellow	1721	20	AB	poetic	0	no override
+beauty	1765	20	AB	poetic	0	no override
+heaven	1810	20	AB	poetic	0	no override
+gray	1813	10	AB	archaic	0	no override
+achieve	1912	10	ABG	literary	0	no override
+bright	1913	10	AB	literary	0	no override
+sweet	1963	20	ABG	poetic	0	no override
+vast	2000	10	AB	poetic	0	no override
+pro	2021	20	AB	clipping	1	no override
+quick	2097	10	AB	poetic	0	no override
+climate	2103	20	ABG	poetic	0	no override
+snow	2105	20	ABG	poetic	0	no override
+res	2152	99	B	clipping	1	no override
+depend	2155	10	AB	literary	0	no override
+shore	2185	35	ABG	archaic	0	no override
+tel	2191	99	B	clipping	1	no override
+strain	2207	20	ABG	literary	0	no override
+beam	2263	20	ABG	literary	0	no override
+sky	2296	20	AB	literary,poetic	0	no override
+dust	2308	20	AB	poetic	0	no override
+moon	2379	20	AB	literary	1	no override
+sudden	2396	10	ABG	poetic	0	no override
+broke	2490	10	AB	poetic	0	no override
+beside	2519	20	AB	literary,poetic	0	no override
+rear	2543	20	AB	literary	1	no override
+latest	2557	10	ABG	poetic	0	no override
+pub	2582	20	AB	clipping	0	no override
+fly	2591	10	AB	literary,poetic	0	no override
+shaft	2593	35	AB	literary	1	no override
+glory	2598	20	AB	poetic	0	no override
+possess	2614	20	AB	literary,poetic	0	no override
+med	2627	99	B	clipping	0	no override
+fleet	2634	20	AB	literary	0	no override
+storm	2640	20	ABG	poetic	0	no override
+decade	2696	10	ABG	literary	0	no override
+instant	2702	10	ABG	poetic	0	no override
+whilst	2703	10	ABG	literary	0	no override
+thereto	2760	50	AB	poetic	0	no override
+flower	2820	20	AB	poetic	0	no override
+satisfy	2860	10	AB	literary	0	no override
+pull	2889	10	AB	poetic	0	no override
+pulse	2910	20	ABG	literary	0	no override
+retain	2952	10	ABG	obsolete	0	no override
+lime	3040	35	ABG	poetic	0	no override
+shadow	3132	20	AB	poetic	0	no override
+pen	3149	10	AB	poetic	0	no override
+tour	3178	20	ABG	obsolete	0	no override
+brand	3253	10	AB	poetic	0	no override
+forever	3341	10	AB	poetic	0	no override
+lab	3381	20	AB	clipping	1	no override
+sing	3387	20	ABG	literary	1	no override
+knight	3478	20	AB	literary	0	no override
+stroke	3549	20	ABG	poetic	0	no override
+hitherto	3587	20	AB	literary	0	no override
+throne	3654	35	ABG	archaic	0	no override
+fold	3673	20	AB	poetic	0	no override
+immense	3697	20	AB	poetic	0	no override
+gaze	3707	35	AB	poetic	0	no override
+cheap	3711	10	ABG	obsolete	0	no override
+midst	3776	35	AB	literary	0	no override
+ref	3793	40	AB	clipping	1	no override
+rev	3802	35	AB	clipping	1	no override
+shade	3804	20	ABG	literary	0	no override
+wake	3809	20	AB	poetic	0	no override
+reed	3905	35	ABG	poetic	1	no override
+mobility	3951	35	AB	literary	0	no override
+kent	3966	70	B	dialectal	1	no override
+outlook	3978	20	AB	literary	0	no override
+blade	4114	20	ABG	poetic	0	no override
+depths	4192	20	AB	literary	0	no override
+swift	4261	35	AB	poetic	0	no override
+bark	4270	20	ABG	poetic	0	no override
+eve	4297	35	AB	poetic	1	no override
+rid	4382	10	AB	archaic,obsolete	1	no override
+pregnant	4423	20	AB	poetic	0	no override
+ghost	4451	20	ABG	literary,poetic	0	no override
+reg	4455	99	B	clipping	1	no override
+secular	4580	20	ABG	literary	0	no override
+brethren	4582	20	AB	poetic	0	no override
+savage	4605	35	ABG	offensive	0	no override
+gen	4609	99	B	clipping	1	no override
+scarce	4631	20	ABG	literary	0	no override
+midnight	4670	10	AB	poetic	0	no override
+ether	4701	35	ABG	literary,poetic	0	no override
+cope	4720	10	ABG	literary	1	no override
+doc	4767	50	AB	clipping	0	no override
+mask	4810	20	AB	poetic	0	no override
+lest	4820	20	ABG	literary	1	no override
+avail	4839	35	AB	poetic	0	no override
+treasure	4987	20	ABG	literary	0	no override
+sermon	5096	20	ABG	obsolete,poetic	0	no override
+wax	5133	35	AB	literary	0	no override
+utter	5141	20	ABG	literary,obsolete,poetic	0	no override
+gang	5166	20	ABG	dialectal	1	no override
+pac	5177	99	B	clipping	0	no override
+maid	5182	35	ABG	poetic	0	no override
+manure	5209	35	ABG	literary	0	no override
+mac	5213	55	B	clipping	0	no override
+aerial	5284	20	AB	literary	0	no override
+moist	5363	35	AB	poetic	0	no override
+refs	5371	40	ABG	clipping	1	no override
+shepherd	5428	35	AB	poetic	0	no override
+dwell	5470	35	AB	literary	0	no override
+ware	5471	40	ABG	poetic	0	no override
+var	5606	99	B	clipping	1	no override
+strand	5622	35	AB	poetic	0	no override
+tab	5665	20	AB	clipping	1	no override
+violate	5672	20	ABG	poetic	0	no override
+fantasy	5833	20	AB	literary	0	no override
+worm	5889	20	AB	poetic	0	no override
+nos	5941	99	B	clipping	0	no override
+buck	5951	20	AB	archaic	0	no override
+ken	5979	20	AB	dialectal	1	no override
+carol	5991	35	ABG	literary	0	no override
+rep	6018	40	AB	clipping	1	no override
+stats	6030	40	ABG	clipping	0	no override
+dome	6035	35	ABG	poetic	0	no override
+halt	6086	20	AB	obsolete	0	no override
+fairness	6114	20	ABG	literary	0	no override
+ally	6142	20	ABG	obsolete	0	no override
+pollen	6145	35	AB	poetic	0	no override
+silly	6150	10	AB	literary	0	no override
+wrath	6213	20	ABG	obsolete	0	no override
+tort	6252	40	ABG	obsolete	0	no override
+maiden	6327	35	AB	literary	0	no override
+hesitate	6366	20	ABG	poetic	0	no override
+stark	6406	20	ABG	literary,poetic	0	no override
+hale	6438	35	ABG	dialectal	0	no override
+lang	6450	99	B	dialectal	1	no override
+foam	6537	20	AB	poetic	0	no override
+boot	6548	10	ABG	archaic	1	no override
+rec	6626	99	B	clipping	1	reject
+lymph	6658	35	AB	literary	0	no override
+gal	6671	35	AB	clipping	1	no override
+laden	6714	35	ABG	poetic	0	no override
+glimpse	6740	35	AB	poetic	0	no override
+beaver	6803	35	ABG	obsolete	0	no override
+meridian	6812	35	ABG	literary	0	no override
+warden	6817	35	ABG	literary	0	no override
+hail	6843	20	AB	literary	1	no override
+drake	6844	40	ABG	poetic	0	no override
+confine	6888	20	ABG	poetic	1	no override
+gale	6984	35	ABG	literary	0	no override
+lone	7047	35	ABG	archaic,poetic	1	no override
+sublime	7054	35	ABG	poetic	0	no override
+mag	7081	99	B	clipping	0	no override
+clad	7089	35	AB	literary	0	no override
+iris	7103	35	AB	literary,poetic	0	no override
+descend	7191	20	ABG	poetic	0	no override
+divers	7238	35	ABG	archaic,literary	0	no override
+abrupt	7295	35	AB	poetic	0	no override
+bot	7330	99	B	clipping	1	no override
+rash	7352	20	ABG	archaic,obsolete	0	no override
+shew	7374	60	B	archaic	1	archaic
+ruby	7376	35	AB	poetic	0	no override
+mead	7382	50	ABG	poetic	0	no override
+ardent	7434	35	ABG	literary	0	no override
+orient	7454	20	ABG	poetic	0	no override
+info	7485	10	AB	clipping	1	no override
+spec	7508	50	ABG	clipping	0	no override
+memo	7529	35	AB	clipping	1	no override
+syllable	7644	35	AB	poetic	0	no override
+converse	7695	20	ABG	literary	0	no override
+serpent	7702	35	ABG	literary	0	no override
+rib	7747	35	AB	literary	0	no override
+terribly	7762	10	ABG	literary	0	no override
+parasite	7767	35	ABG	literary,poetic	0	no override
+crescent	7785	35	ABG	literary	0	no override
+dow	7809	70	B	clipping	1	no override
+isolate	7820	10	ABG	literary	0	no override
+repose	7847	35	ABG	literary,poetic	0	no override
+twilight	7897	35	AB	poetic	0	no override
+epistle	7902	40	ABG	literary	0	no override
+amber	7904	20	ABG	literary,poetic	0	no override
+slag	7931	20	ABG	offensive	1	no override
+fetch	7945	20	AB	literary	0	no override
+cos	7969	99	B	clipping	0	no override
+opaque	8019	35	AB	poetic	0	no override
+wee	8142	20	AB	dialectal	1	no override
+pol	8174	50	AB	clipping	1	no override
+labs	8331	20	ABG	clipping	1	no override
+muddy	8350	35	AB	literary,poetic	0	no override
+anew	8389	35	AB	literary,poetic	0	no override
+pilgrim	8405	35	AB	literary	0	no override
+vet	8464	20	AB	clipping	1	no override
+dev	8521	99	B	clipping	1	reject
+greet	8527	35	ABG	dialectal	0	no override
+bio	8581	99	B	clipping	0	no override
+stead	8669	50	ABG	literary	0	no override
+vale	8771	50	AB	archaic,poetic	0	no override
+ling	8785	99	B	clipping	1	no override
+abs	8833	99	B	clipping	1	no override
+lowe	8858	99	B	dialectal	0	no override
+terra	8889	70	B	literary	0	no override
+dee	8952	99	B	clipping	1	no override
+stigma	9063	35	AB	poetic	0	no override
+whither	9098	50	AB	archaic,literary,poetic	0	archaic
+levin	9160	70	B	archaic,poetic	0	archaic
+mono	9268	40	AB	clipping	1	no override
+tempest	9365	35	AB	poetic	0	no override
+gorge	9396	35	AB	literary	0	no override
+environ	9417	70	B	obsolete	0	no override
+twain	9443	50	AB	archaic	0	archaic
+helm	9470	35	AB	poetic	0	no override
+idiot	9519	20	AB	offensive	0	no override
+blaze	9665	35	AB	poetic	0	no override
+chariot	9739	35	ABG	poetic	0	no override
+warp	9778	20	AB	poetic	0	no override
+nominate	9834	20	ABG	obsolete	0	no override
+serene	9849	35	ABG	poetic	0	no override
+sims	9885	50	AB	clipping	0	no override
+plume	9995	35	ABG	literary,poetic	0	no override
+lunatic	10043	20	ABG	literary	0	no override
+babe	10051	35	AB	literary,poetic	0	no override
+sae	10117	99	B	dialectal	1	no override
+rouse	10177	35	AB	archaic,obsolete,poetic	0	no override
+laird	10196	55	B	dialectal	0	no override
+ache	10286	35	ABG	literary	0	no override
+pros	10309	35	AB	clipping	1	no override
+tyre	10326	99	B	obsolete	0	no override
+yonder	10348	35	AB	archaic,literary	0	no override
+docs	10369	50	AB	clipping	0	no override
+gauze	10436	35	AB	literary	0	no override
+ors	10470	99	B	clipping	1	no override
+prep	10507	40	AB	clipping	1	no override
+sis	10533	50	AB	clipping	1	no override
+tabs	10548	20	AB	clipping	0	no override
+gym	10630	35	AB	clipping	0	no override
+verily	10642	50	AB	archaic	0	archaic
+carnival	10667	35	ABG	literary	0	no override
+sentinel	10669	50	ABG	literary	0	no override
+enjoin	10767	50	AB	literary	0	no override
+emerald	10789	35	ABG	poetic	0	no override
+bonnie	10860	99	B	dialectal	0	no override
+rift	10868	35	AB	obsolete	1	no override
+shewn	10895	60	B	archaic	0	archaic
+wight	10922	50	AB	archaic,poetic	0	no override
+bower	10965	50	AB	literary	0	no override
+mourn	11034	35	AB	literary	0	no override
+rad	11072	99	B	clipping	1	no override
+dusky	11095	35	AB	literary	0	no override
+sans	11117	50	AB	literary	1	no override
+atop	11118	50	AB	literary	0	no override
+sim	11127	50	AB	clipping	1	no override
+ars	11171	99	B	clipping	1	no override
+pall	11178	35	AB	poetic	0	no override
+fraught	11225	35	AB	obsolete	0	no override
+randy	11226	50	AB	obsolete	0	no override
+sickle	11236	35	ABG	poetic	0	no override
+perverse	11363	20	ABG	archaic	0	no override
+trance	11382	35	ABG	obsolete	0	no override
+morn	11393	35	ABG	archaic,poetic	0	no override
+ole	11441	99	B	clipping	1	no override
+abigail	11452	70	B	obsolete	0	no override
+secs	11453	40	AB	clipping	0	no override
+pic	11522	55	B	clipping	1	reject
+aero	11557	70	B	clipping	0	no override
+loo	11614	55	B	clipping	1	no override
+aspire	11697	35	ABG	literary	0	no override
+ane	11716	70	B	dialectal	1	no override
+errand	11828	35	ABG	literary	0	no override
+abate	11893	35	AB	obsolete	0	no override
+sanguine	11917	50	ABG	literary	0	no override
+spade	11926	35	AB	offensive	1	no override
+grad	12078	40	ABG	clipping	0	no override
+grieved	12130	35	ABG	literary	0	no override
+fray	12215	35	AB	archaic,obsolete,poetic	0	no override
+distract	12394	20	ABG	obsolete	0	no override
+oar	12398	20	AB	literary	1	no override
+slay	12439	35	AB	literary	0	no override
+sickly	12482	35	AB	literary	0	no override
+sable	12504	50	ABG	literary	0	no override
+ain	12520	70	B	dialectal	1	no override
+hyaline	12547	70	B	poetic	0	no override
+moan	12570	20	AB	poetic	0	no override
+shewed	12729	60	B	archaic	0	archaic
+brim	12768	35	AB	archaic,poetic	0	no override
+tain	12846	70	B	dialectal	1	no override
+breech	12959	50	AB	poetic	0	no override
+fling	12975	35	AB	literary	1	no override
+lass	12985	35	AB	archaic,poetic	1	no override
+azure	13022	35	AB	poetic	0	no override
+mot	13094	60	B	clipping	1	no override
+slant	13125	35	AB	offensive	0	no override
+regs	13197	99	B	clipping	0	no override
+levant	13301	70	B	poetic	0	no override
+mellow	13322	35	AB	poetic	0	no override
+anthem	13354	35	AB	poetic	0	no override
+asunder	13384	50	ABG	archaic,literary	0	no override
+heaving	13456	35	AB	literary	0	no override
+snows	13555	35	AB	poetic	0	no override
+abject	13556	35	AB	archaic	0	no override
+casket	13577	35	ABG	poetic	0	no override
+groin	13642	35	AB	literary	0	no override
+pubs	13734	40	AB	clipping	0	no override
+shews	13736	60	B	archaic	0	archaic
+envious	13765	35	ABG	poetic	0	no override
+bod	13872	55	B	clipping	1	no override
+croft	13877	55	B	archaic	0	no override
+alight	13906	35	ABG	archaic	0	no override
+hap	13910	60	B	archaic,literary	0	no override
+intro	13917	99	B	clipping	0	no override
+tele	13930	99	B	clipping	1	reject
+darkly	14079	35	AB	poetic	0	no override
+sheen	14091	35	AB	poetic	0	no override
+culver	14102	70	B	archaic,poetic	0	no override
+thwart	14156	35	AB	poetic	0	no override
+fret	14176	35	AB	poetic	0	no override
+twa	14181	99	B	dialectal	0	no override
+tart	14320	35	AB	offensive	0	no override
+subs	14364	35	AB	clipping	0	no override
+fridge	14377	40	ABG	clipping	0	no override
+crave	14440	35	AB	literary	0	no override
+amity	14500	50	AB	literary	0	no override
+temps	14519	40	AB	clipping	0	no override
+bane	14542	40	AB	poetic	0	no override
+demo	14618	40	ABG	clipping	0	no override
+orb	14727	50	AB	poetic	1	no override
+minstrel	14737	35	ABG	poetic	0	no override
+adamant	14846	35	AB	poetic	0	no override
+wad	14959	35	AB	dialectal	0	no override
+supine	15043	50	AB	poetic	0	no override
+annoy	15049	10	AB	literary	0	no override
+giddy	15117	35	AB	archaic	0	no override
+merle	15223	70	B	poetic	0	no override
+clarion	15247	50	ABG	poetic	0	no override
+navel	15276	35	AB	literary,poetic	0	no override
+acclaim	15303	35	AB	poetic	0	no override
+luster	15348	35	ABG	literary	0	no override
+rancho	15353	70	B	archaic	0	no override
+baffle	15433	20	AB	obsolete	0	no override
+bough	15457	35	AB	poetic	0	no override
+prim	15490	35	AB	archaic	1	no override
+succinct	15612	35	AB	poetic	0	no override
+ringed	15657	20	AB	literary	0	no override
+aback	15664	35	AB	archaic	0	no override
+hectic	15694	35	AB	obsolete	0	no override
+dawning	15843	35	AB	poetic	0	no override
+mightily	15886	50	AB	literary	0	no override
+quicken	16003	35	AB	literary	0	no override
+grail	16067	50	AB	poetic	0	no override
+argent	16167	60	B	archaic,poetic	0	no override
+gals	16265	35	ABG	clipping	0	no override
+hoar	16285	70	B	archaic,poetic	0	no override
+retract	16431	20	ABG	obsolete	0	no override
+tas	16439	99	B	clipping	1	no override
+derelict	16557	35	ABG	obsolete	0	no override
+wane	16579	35	AB	literary	0	no override
+tae	16589	99	B	dialectal	0	no override
+vac	16842	55	B	clipping	0	reject
+pom	16981	55	B	clipping	0	no override
+mimeo	16991	99	B	clipping	1	reject
+sib	17018	70	B	obsolete	0	no override
+vernal	17067	50	AB	literary	0	no override
+reps	17133	40	AB	clipping	0	no override
+felon	17271	35	AB	poetic	0	no override
+mony	17405	99	B	dialectal	1	no override
+deli	17411	35	ABG	clipping	0	no override
+obsidian	17415	50	AB	poetic	0	no override
+mew	17426	35	AB	poetic	0	no override
+dorm	17444	40	AB	clipping	0	no override
+frith	17445	70	B	archaic,poetic	0	no override
+comely	17509	35	AB	literary,poetic	0	no override
+wast	17548	60	B	archaic	0	archaic
+mair	17588	99	B	dialectal	0	no override
+neath	17592	50	AB	archaic,poetic	0	archaic
+digger	17638	50	AB	offensive	0	no override
+collide	17653	35	ABG	poetic	0	no override
+tarn	17682	55	B	dialectal	0	no override
+gens	17700	55	B	clipping	0	no override
+loon	17706	35	AB	dialectal	1	no override
+anathema	17753	35	AB	literary	0	no override
+specs	17769	50	AB	clipping	0	no override
+eld	17870	70	B	archaic,poetic	0	archaic
+blocker	17894	60	B	obsolete	0	no override
+bonny	17958	50	AB	dialectal	0	no override
+sot	18042	50	AB	obsolete	1	no override
+memos	18126	35	AB	clipping	0	no override
+neuter	18150	35	ABG	literary	0	no override
+scrubber	18238	50	AB	offensive	0	no override
+battled	18271	35	AB	poetic	0	no override
+delve	18372	35	AB	literary	0	no override
+nae	18448	55	B	dialectal	1	no override
+ped	18477	99	B	clipping	1	no override
+ope	18579	60	B	archaic,poetic	1	archaic
+specular	18669	70	B	poetic	0	no override
+yearn	18678	35	AB	poetic	0	no override
+lave	18700	60	B	archaic,literary,obsolete,poetic	0	no override
+vert	18754	99	B	literary	0	no override
+beget	18836	50	AB	literary	0	no override
+violator	18851	50	AB	literary	0	no override
+forgo	18884	35	AB	literary	0	no override
+saturate	18957	35	ABG	poetic	0	no override
+rebus	18974	50	AB	obsolete	0	no override
+dilate	19006	35	ABG	obsolete	0	no override
+wha	19013	99	B	dialectal	0	no override
+glebe	19037	70	B	poetic	0	no override
+quire	19061	50	AB	poetic	0	no override
+hep	19075	50	AB	clipping	1	no override
+whoso	19129	60	B	archaic	1	archaic
+imbecile	19151	35	AB	offensive	0	no override
+recluse	19176	35	ABG	archaic	0	no override
+wench	19223	50	AB	offensive	0	no override
+sooty	19415	35	AB	literary	0	no override
+demos	19436	40	ABG	clipping	0	no override
+slags	19466	50	AB	offensive	0	no override
+awa	19470	99	B	dialectal	0	no override
+thrall	19770	50	AB	literary	0	no override
+spate	19793	35	ABG	archaic	0	no override
+gainst	19806	99	B	archaic,poetic	0	archaic
+tiff	19888	35	AB	archaic,obsolete	1	no override
+bios	20087	60	B	clipping	0	no override
+dews	20150	70	B	poetic	0	no override
+meed	20231	60	B	archaic,literary	0	archaic
+revs	20255	35	AB	clipping	0	no override
+mayhem	20383	35	AB	archaic	0	no override
+shriver	20384	99	B	obsolete	0	no override
+limo	20497	40	AB	clipping	0	no override
+gat	20538	70	B	dialectal	0	no override
+twixt	20590	55	B	archaic,literary,poetic	0	archaic
+snapper	20614	50	ABG	obsolete	0	no override
+riverine	20711	70	B	literary	0	no override
+mavis	20714	70	B	archaic,poetic	0	no override
+rambler	20775	35	ABG	poetic	0	no override
+flashy	20795	35	AB	poetic	0	no override
+ravel	20850	35	AB	literary	0	no override
+oes	20914	99	B	literary,poetic	0	no override
+personae	20942	40	ABG	archaic	0	no override
+drouth	21087	99	B	archaic,poetic	0	archaic
+lav	21111	99	B	clipping	0	reject
+deform	21113	35	AB	poetic	0	no override
+weel	21133	99	B	dialectal	1	no override
+cadaver	21219	40	AB	literary	0	no override
+amaze	21260	20	AB	poetic	0	no override
+wreak	21280	35	AB	literary	0	no override
+loos	21298	55	B	obsolete	1	no override
+zephyr	21366	50	AB	poetic	0	no override
+flit	21526	35	ABG	poetic	0	no override
+yean	21645	70	B	dialectal	1	no override
+woof	21665	35	AB	poetic	0	no override
+canny	21669	35	AB	dialectal	0	no override
+apprise	21675	40	ABG	archaic	0	no override
+betook	21685	50	AB	archaic	1	archaic
+daft	21716	20	AB	dialectal	0	no override
+veg	21847	55	B	clipping	0	no override
+rads	21901	60	B	clipping	0	no override
+haply	22046	60	B	archaic,literary	0	archaic
+blithe	22060	35	AB	literary	0	no override
+rede	22076	70	B	archaic	1	archaic
+rheum	22146	50	AB	archaic,poetic	0	no override
+anneal	22211	50	AB	poetic	0	no override
+vets	22264	35	ABG	clipping	0	no override
+wain	22349	60	B	archaic,literary	0	archaic
+mikado	22350	60	B	literary	0	no override
+penury	22353	50	AB	poetic	0	no override
+whereat	22400	50	ABG	archaic	0	archaic
+builded	22472	99	B	archaic,poetic	0	archaic
+redd	22606	70	B	dialectal,obsolete	0	no override
+trad	22653	55	B	clipping	0	no override
+barque	22693	99	B	poetic	0	no override
+fere	22728	99	B	archaic,obsolete	1	archaic
+moron	22754	20	AB	offensive	0	no override
+tarts	22852	35	ABG	offensive	0	no override
+rune	22890	35	AB	poetic	0	no override
+repo	22909	99	B	clipping	1	no override
+halcyon	23043	50	AB	poetic	0	no override
+cumbrous	23048	60	B	literary	0	no override
+reek	23130	35	AB	dialectal	0	no override
+fey	23275	50	AB	poetic	0	no override
+yup	23598	50	AB	clipping	0	no override
+murry	23676	99	B	obsolete	0	no override
+mags	23682	55	B	clipping	0	no override
+vesper	23979	50	AB	archaic,poetic	0	no override
+dorms	24062	40	AB	clipping	0	no override
+bombard	24068	35	AB	poetic	0	no override
+chide	24111	35	AB	literary	0	no override
+milliner	24436	35	AB	archaic	0	no override
+macs	24573	55	B	clipping	0	no override
+frae	24666	70	B	dialectal	0	no override
+vibe	24745	40	AB	clipping	0	no override
+noo	24760	99	B	dialectal	0	no override
+oot	24818	99	B	dialectal	1	no override
+stanch	24902	35	AB	poetic	0	no override
+academe	24935	55	B	poetic	0	no override
+wilding	24998	70	B	poetic	0	no override
+abed	25018	50	AB	archaic	1	archaic
+paramour	25051	50	AB	obsolete	0	no override
+douce	25157	70	B	dialectal	0	no override
+erst	25353	60	B	archaic,poetic	0	archaic
+brae	25509	55	B	dialectal	0	no override
+amaranth	25644	50	AB	poetic	0	no override
+grads	25675	40	AB	clipping	0	no override
+beached	25680	35	AB	literary	0	no override
+demerit	25684	35	ABG	archaic	0	no override
+mortmain	25746	70	B	literary	0	no override
+flaunt	25788	35	AB	literary	0	no override
+drear	25872	55	B	archaic,literary,poetic	0	no override
+cirque	25910	60	B	literary	0	no override
+outgo	25987	50	AB	poetic	0	no override
+iterate	26122	35	AB	obsolete	0	no override
+thresh	26124	35	AB	literary	0	no override
+pellucid	26265	50	AB	literary	0	no override
+noisome	26466	50	AB	archaic,literary	0	no override
+nonce	26908	50	AB	archaic,offensive	1	no override
+umbra	26956	60	B	literary	0	no override
+gie	27035	70	B	dialectal	0	no override
+sicker	27078	35	AB	obsolete	0	no override
+palliate	27100	50	AB	obsolete	0	no override
+freshet	27244	50	AB	poetic	0	no override
+bots	27316	60	B	clipping	0	no override
+pics	27329	55	B	clipping	0	reject
+aland	27353	99	B	poetic	0	no override
+thraldom	27456	99	B	archaic,literary	0	archaic
+betide	27481	50	AB	archaic,literary	0	archaic
+erne	27521	70	B	archaic,poetic	1	archaic
+diapason	27534	60	B	literary	0	no override
+peds	27540	99	B	clipping	0	no override
+whin	27661	70	B	dialectal	0	no override
+coz	27726	70	B	clipping	0	reject
+throe	27746	50	ABG	obsolete	0	no override
+sark	27780	99	B	dialectal	0	no override
+burd	27799	99	B	archaic,obsolete	0	archaic
+gies	27848	99	B	dialectal	0	no override
+obit	27851	50	AB	clipping	0	no override
+ablution	27945	50	ABG	literary	0	no override
+scram	28011	35	AB	archaic	0	no override
+vars	28038	60	B	clipping	0	no override
+repine	28299	60	B	archaic,literary	0	archaic
+bairn	28326	55	B	dialectal	0	no override
+darkling	28444	70	B	poetic	0	no override
+noontide	28586	60	B	archaic,literary	0	archaic
+huntress	28826	50	ABG	literary	0	no override
+gyre	28847	70	B	literary,poetic	0	no override
+postern	28969	70	B	archaic,obsolete	0	no override
+puissant	28987	70	B	archaic,literary	0	archaic
+wham	28991	40	AB	dialectal	0	no override
+muckle	29022	99	B	dialectal	0	no override
+ravish	29040	35	AB	literary	0	no override
+descry	29048	50	AB	archaic,literary	0	archaic
+vibes	29056	40	AB	clipping	0	no override
+wrack	29075	50	AB	literary	0	no override
+recs	29105	99	B	clipping	0	reject
+tels	29127	70	B	clipping	0	no override
+anabasis	29357	70	B	literary	0	no override
+frat	29387	40	AB	clipping	1	no override
+hern	29450	70	B	archaic,poetic	0	archaic
+unco	29457	99	B	dialectal	0	no override
+recreant	29527	50	ABG	archaic,literary,poetic	0	no override
+repos	29843	99	B	clipping	0	no override
+bairns	30014	55	B	dialectal	0	no override
+dows	30102	99	B	clipping	0	no override
+amort	30191	99	B	archaic,literary	0	archaic
+wenches	30315	50	AB	offensive	0	no override
+cognomen	30349	50	AB	literary	0	no override
+pard	30429	70	B	archaic,literary	0	archaic
+gyms	30553	35	AB	clipping	0	no override
+exemplum	30796	70	B	literary	0	no override
+ceil	30843	70	B	poetic	0	no override
+froward	30890	70	B	archaic,literary	0	archaic
+gae	30891	99	B	dialectal	0	no override
+poms	30932	55	B	clipping	0	no override
+guerdon	31068	70	B	archaic,literary	0	archaic
+braes	31255	60	B	dialectal	0	no override
+outshine	31256	35	ABG	literary	0	no override
+drivel	31396	20	AB	obsolete	0	no override
+rase	31499	99	B	obsolete	0	no override
+amain	31731	70	B	archaic,literary,obsolete	0	archaic
+lairds	31824	55	B	dialectal	0	no override
+ebon	31877	70	B	archaic,literary,poetic	1	archaic
+stygian	32085	99	B	literary	0	no override
+snark	32095	99	B	literary	0	no override
+fash	32237	70	B	dialectal	1	no override
+embroil	32243	40	AB	obsolete	0	no override
+gimp	32251	60	B	offensive	0	no override
+redneck	32255	40	AB	offensive	0	no override
+betaken	32327	50	AB	archaic	0	archaic
+darksome	32615	70	B	archaic,literary,poetic	0	archaic
+burnish	32774	35	AB	obsolete	0	no override
+brede	32854	70	B	archaic,obsolete	0	archaic
+bint	32857	99	B	offensive	0	block
+bimbo	32931	40	AB	offensive	0	block
+stane	32932	70	B	dialectal,obsolete	0	no override
+attune	32994	40	AB	poetic	0	no override
+grot	33037	70	B	archaic,poetic	0	no override
+brach	33143	70	B	archaic	0	archaic
+blent	33154	99	B	archaic,poetic	0	archaic
+fellah	33161	70	B	offensive	0	no override
+aspic	33278	50	AB	poetic	0	no override
+decimate	33767	35	ABG	obsolete	0	no override
+sapient	33769	50	AB	poetic	0	no override
+ofter	33780	99	B	poetic	0	no override
+semis	33844	50	AB	clipping	0	no override
+shat	33845	99	B	offensive	1	block
+kens	33953	50	AB	dialectal	0	no override
+winnow	34175	50	AB	literary	0	no override
+ilka	34392	99	B	dialectal	0	no override
+philomel	34540	70	B	archaic,poetic	0	archaic
+ingrate	34594	50	ABG	poetic	0	no override
+hols	34640	55	B	clipping	0	reject
+starlet	34948	50	ABG	poetic	0	no override
+murrain	35031	60	B	archaic,obsolete	0	no override
+entrain	35045	70	B	literary,poetic	0	no override
+sightly	35164	60	B	archaic	0	no override
+viewless	35184	70	B	archaic,poetic	0	no override
+knap	35238	70	B	dialectal,obsolete	0	no override
+aslant	35242	50	AB	archaic,literary	0	no override
+pols	35248	50	AB	clipping	0	no override
+purblind	35296	50	AB	archaic,literary	0	no override
+pree	35326	99	B	dialectal	1	no override
+hurtle	35513	35	AB	literary,poetic	0	no override
+pennon	35520	50	AB	archaic,poetic	0	no override
+wite	35530	70	B	archaic,poetic	0	archaic
+visaged	35755	70	B	archaic,literary	0	no override
+whilom	35856	60	B	archaic,literary	0	archaic
+preps	35884	40	AB	clipping	0	no override
+grandam	36045	60	B	archaic	0	archaic
+agonize	36066	35	AB	literary	0	no override
+bods	36345	55	B	clipping	0	no override
+braw	36356	70	B	dialectal	0	no override
+palabra	36390	99	B	poetic	0	no override
+prez	36535	99	B	clipping	0	reject
+alts	36542	99	B	clipping	0	no override
+luteous	36845	70	B	literary	0	no override
+rathe	36867	70	B	archaic,poetic	0	archaic
+tiding	36923	35	AB	archaic,literary	0	no override
+ravin	37499	70	B	archaic,literary	0	no override
+nuzzle	37533	35	AB	literary,obsolete	0	no override
+cleek	37588	70	B	dialectal	0	no override
+devs	37830	99	B	clipping	0	reject
+sheathe	37877	35	AB	literary,poetic	0	no override
+erewhile	37951	70	B	archaic,poetic	0	archaic
+benison	37959	70	B	archaic,literary	0	archaic
+lude	38077	99	B	clipping	0	no override
+delis	38179	35	ABG	clipping	0	no override
+fridges	38266	40	AB	clipping	0	no override
+toper	38632	70	B	archaic,literary	0	archaic
+slipt	38635	99	B	archaic,poetic	0	archaic
+barm	38660	70	B	archaic,obsolete	0	no override
+grue	38697	99	B	dialectal	0	no override
+lavs	39063	55	B	clipping	0	reject
+obits	39173	50	AB	clipping	0	no override
+teles	39222	99	B	clipping	0	reject
+gyve	39318	60	B	archaic,literary	0	archaic
+emboss	39365	35	AB	obsolete	0	no override
+limos	39409	40	AB	clipping	0	no override
+ichor	39430	70	B	poetic	0	no override
+enthrall	39693	35	AB	literary	0	no override
+cholo	39745	99	B	offensive	0	no override
+gaed	39885	99	B	dialectal	0	no override
+bints	55009	99	B	offensive	0	block
+bimboes	76427	99	B	offensive	0	block

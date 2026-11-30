@@ -52,6 +52,6 @@ class RampTest {
         }
         val actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(snapshot.toByteArray()))
         // Re-pinned before launch for v5 obvious words, optional loops and Daily effort ordering.
-        assertEquals("Daily days 0–59", "2fa8252eb21c2b35b8657570269f23ef7cc6408c09c77c837f9afeb26a6dd403", actual)
+        assertEquals("Daily days 0–59", "cceb844254dbc80a99dd0fc29c77ab870b2c5dc29223bb2aa3993f4a866902f8", actual)
     }
 }

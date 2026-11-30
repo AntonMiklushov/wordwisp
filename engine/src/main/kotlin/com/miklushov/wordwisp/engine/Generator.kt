@@ -58,40 +58,38 @@ internal fun probe(lex: Lexicon, tier: Tier, rootId: Int): AssetBuilder.RootFit?
     val root = lex.words[rootId]
     val rng = levelRng(tier, root, PROBE_SEED)
     val (state) = search(lex, rules, rootId, rng, Ops()) ?: return null
-    val total = lex.spell(root, rules.minLen).count { rules.isObvious(lex, it) }
-    val placed = state.words.count { rules.isObvious(lex, it.word.id) }
     val effort = assemble(lex, tier, root, state, rng, 0, 0).difficulty.toInt()
-    return AssetBuilder.RootFit(rootId, effort, if (total == 0) 1.0 else placed.toDouble() / total)
+    return AssetBuilder.RootFit(rootId, effort, obviousCoverage(lex, rules, root, state))
 }
 
-internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int, salt: Long = 0): Level {
+private fun obviousCoverage(lex: Lexicon, rules: Rules, root: String, state: State): Double {
+    val total = lex.spell(root, rules.minLen).count { rules.isObvious(lex, it) }
+    return if (total == 0) 1.0 else state.words.count { rules.isObvious(lex, it.word.id) }.toDouble() / total
+}
+
+internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int): Level {
     require(index >= 0)
-    val onboarding = salt == 0L && index < minOf(10, certified.size)
+    val onboarding = index < minOf(10, certified.size)
     val phase = if (onboarding) minOf(index / 2, 2) else index % 5
-    val rootId = when {
-        onboarding -> certified[index]
-        salt == 0L -> {
-            val phaseSize = certified.size / 5
-            val cycle = index / certified.size
-            fun rootIndex(i: Int): Int {
-                val p = i % 5
-                val slot = (i / 5 % phaseSize + cycle) % phaseSize
-                return p * phaseSize + permIndex(phaseSize, slot, mix(tier.id, p.toLong()))
-            }
-            var j = rootIndex(index)
-            // Reassign the early slots' displaced roots to keep the first cycle a permutation.
-            while (cycle == 0 && j < 10) j = rootIndex(j)
-            certified[j]
-        }
-        else -> {
-            val permutation = mix(tier.id, (index / certified.size).toLong(), salt)
-            certified[permIndex(certified.size, index % certified.size, permutation)]
-        }
+    val phaseSize = certified.size / 5
+    val cycle = index / certified.size
+    fun rootIndex(i: Int): Int {
+        val p = i % 5
+        val slot = (i / 5 % phaseSize + cycle) % phaseSize
+        return p * phaseSize + permIndex(phaseSize, slot, mix(tier.id, p.toLong()))
     }
+    var j = if (onboarding) index else rootIndex(index)
+    // Reassign the early slots' displaced roots to keep the first cycle a permutation.
+    while (!onboarding && cycle == 0 && j < 10) j = rootIndex(j)
+    val range = tier.rules.effective
+    val target = range.first + (range.last - range.first) * (phase / 4.0)
+    return generate(lex, tier, certified[j], index.toLong(), target, onboarding)
+}
+
+internal fun generate(
+    lex: Lexicon, tier: Tier, rootId: Int, seedIndex: Long, target: Double? = null, onboarding: Boolean = false,
+): Level {
     val rules = tier.rules
-    val progress = phase / 4.0
-    val range = rules.effective
-    val target = if (salt == 0L) range.first + (range.last - range.first) * progress else null
     val root = lex.words[rootId]
     var total = 0
     fun deliver(seed: Long, goal: Double?, step: Int): Level? {
@@ -99,15 +97,16 @@ internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int,
         val rng = levelRng(tier, root, seed)
         val best = search(lex, rules, rootId, rng, ops, goal)
         total += ops.count
-        return best?.let { assemble(lex, tier, root, it.first, rng, step, total) }
+        val (state) = best ?: return null
+        if (onboarding && goal != null && obviousCoverage(lex, rules, root, state) < 1.0) return null
+        return assemble(lex, tier, root, state, rng, step, total)
     }
     if (onboarding) {
         val probe = checkNotNull(deliver(PROBE_SEED, null, 0))
-        if (index == 0) return probe
+        if (seedIndex == 0L) return probe
         val ramped = deliver(PROBE_SEED, target, 0)
         return ramped?.takeIf { it.difficulty <= probe.difficulty } ?: probe.copy(ops = total)
     }
-    val seedIndex = if (salt == 0L) index.toLong() else mix(salt, index.toLong()) and 0x7fffffff
     val seeds = longArrayOf(seedIndex + 1, mix(seedIndex, 1) and 0x7fffffff, mix(seedIndex, 2) and 0x7fffffff, PROBE_SEED)
     for ((step, seed) in seeds.withIndex()) {
         deliver(seed, target, step)?.let { return it }

@@ -33,19 +33,31 @@ fun main(args: Array<String>) {
             val fits = results.mapNotNull { it.get() }.sortedByDescending { it.coverage }
             val count = fits.size / 5 * 5
             check(count >= 5) { "$tier needs a certified root for each ramp phase" }
-            val roots = fits.take(count).sortedWith(compareBy(AssetBuilder.RootFit::effort, AssetBuilder.RootFit::id))
-                .map { it.id }.toIntArray()
+            val ordered = fits.take(count).sortedWith(compareBy(AssetBuilder.RootFit::effort, AssetBuilder.RootFit::id))
+            val opening = ordered.filter { it.coverage == 1.0 }.take(10)
+            check(opening.size == 10) { "$tier needs ten fully covered opening levels" }
+            val roots = (opening + ordered.filterNot { it in opening }).map { it.id }.toIntArray()
             println("$tier: ${roots.size}/${candidates.size} roots certified")
             roots
         }
         val words = rows.associateBy { it.word }
-        val missing = (DAYS - dailies.count).coerceAtLeast(0)
-        // Resume from the original draw when the archive ends halfway through a pair.
-        val firstDraw = if (missing == 0) dailies.count else dailies.count - dailies.count % 7 % 2
-        val days = jobs.invokeAll((firstDraw until DAYS).filter { it % 7 % 2 == 0 }.map { day ->
-            Callable { builder.dailyPair(day, certified) }
-        }).flatMap { it.get() }.drop(dailies.count - firstDraw).take(missing)
-        for ((index, level) in days.withIndex()) verifyDaily(dailies.count + index, level, words)
+        val previous = if (dailies.count < DAYS) dailies.wheels() else emptyList()
+        val days = if (dailies.count >= DAYS) emptyList() else {
+            val schedule = builder.dailySchedule(certified, previous, DAYS)
+            jobs.invokeAll((dailies.count until DAYS).filter { it == dailies.count || it % 7 % 2 == 0 }.map { day ->
+                val index = day - dailies.count
+                val second = if (day % 7 in listOf(0, 2, 4)) schedule.getOrNull(index + 1) else null
+                Callable { builder.dailyPair(day, schedule[index], second) }
+            }).flatMap { it.get() }
+        }
+        val last = HashMap<String, Int>()
+        for ((day, wheel) in previous.withIndex()) last[letterKey(wheel)] = day
+        for ((index, level) in days.withIndex()) {
+            val day = dailies.count + index
+            verifyDaily(day, level, words)
+            val seen = last.put(letterKey(level.wheel), day)
+            check(seen == null || day - seen >= 60) { "Daily $day repeats wheel from day $seen" }
+        }
         val roots = AssetBuilder.certified(certified)
         val archiveBytes = dailies.append(days)
         val start = System.nanoTime()
