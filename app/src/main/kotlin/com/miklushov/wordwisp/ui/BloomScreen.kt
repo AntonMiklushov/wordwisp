@@ -130,8 +130,7 @@ private fun BloomContent(
             }
         }
     } else {
-        val leave = { store.clearBloom(); home() }
-        BackHandler(onBack = leave)
+        BackHandler(onBack = home)
         Page("bloom-result", p) {
             val scores = remember(run) { store.bloomScores() }
             Label("Bloom", 30, p.ink, bold = true)
@@ -151,7 +150,7 @@ private fun BloomContent(
             Label("Time ${seconds.minutesSeconds()}", 17, p.ink)
             ShareMenu(p, "Wordwisp Bloom · ${run.score}\nStage ${run.stage.stage} · ${run.words} words")
             Menu("bloom-again", "Play again", p, onClick = again)
-            Menu("home", "Home", p, onClick = leave)
+            Menu("home", "Home", p, onClick = home)
             if (scores.isNotEmpty()) Label("Top scores", 21, p.ink, bold = true)
             scores.forEachIndexed { i, entry ->
                 Label("${entry.score} · ${entry.date}", 16, p.ink, Modifier.testTag("bloom-top:$i"))

@@ -3,6 +3,7 @@ package com.miklushov.wordwisp
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -30,10 +31,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             val loaded by load(assets, Dispatchers.IO) {
                 fun read(name: String) = assets.open(name).use { it.readBytes() }
-                Engine(read("lexicon.bin"), read("certified.bin"), read("dailies.bin"))
+                val engine = Engine(read("lexicon.bin"), read("certified.bin"), read("dailies.bin"))
+                engine to Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
             }
-            val engine = loaded?.getOrNull()
-            if (engine != null) App(engine, prefs, LocalDate::now)
+            val startup = loaded?.getOrNull()
+            if (startup != null) App(startup.first, prefs, LocalDate::now, deviceId = startup.second)
             else Loading(if (loaded == null) "Loading" else "Puzzles unavailable")
         }
     }
@@ -167,7 +169,11 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
     suspend fun bloom() = bloomWrites.withLock {
         array("bloom-confirmed", JSONArray::bloomSave) ?: array("bloom-run", JSONArray::bloomSave)
     }
-    fun clearBloom() = prefs.edit().remove("bloom-run").remove("bloom-confirmed").apply()
+    fun clearBloom(closeBoard: Boolean = false) {
+        prefs.edit().remove("bloom-run").remove("bloom-confirmed").apply {
+            if (closeBoard) remove("active-board")
+        }.apply()
+    }
     fun bloomScores() = array("bloom-top") {
         items { with(getJSONArray(it)) { BloomScore(getInt(0), getString(1)) } }
     }.orEmpty()

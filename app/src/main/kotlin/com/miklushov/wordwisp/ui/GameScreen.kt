@@ -58,6 +58,7 @@ fun App(
     bootCount: () -> Int = LocalContext.current.contentResolver.let { resolver ->
         { Settings.Global.getInt(resolver, Settings.Global.BOOT_COUNT, -1) }
     },
+    deviceId: String? = null,
 ) {
     val store = remember(prefs) { ProgressStore(prefs) }
     var settings by remember(store) { mutableStateOf(store.settings()) }
@@ -85,9 +86,10 @@ fun App(
     val notices by produceState<String?>(null, assets) {
         value = withContext(Dispatchers.IO) { assets.open("NOTICES.txt").bufferedReader().use { it.readText() } }
     }
-    fun open(page: String) {
+    fun open(page: String, dismissBloom: Boolean = false) {
         if (page == "home" || page == "archive" || page == "stats") date = today()
-        if (page == "home") store.closeBoard()
+        if (dismissBloom) store.clearBloom(closeBoard = true)
+        else if (page == "home") store.closeBoard()
         if (page == "bloom") store.openBoard(page)
         screen = page
     }
@@ -136,10 +138,14 @@ fun App(
                 }
                 "bloom" -> {
                     val boot = remember(bootCount) { bootCount() }
-                    val deviceId = remember(context) {
-                        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+                    val bloomDeviceId by produceState(deviceId, context, deviceId) {
+                        value = deviceId ?: withContext(Dispatchers.IO) {
+                            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+                        }
                     }
-                    BloomScreen(engine, store, now, monotonic, boot, deviceId, home)
+                    val id = bloomDeviceId
+                    if (id == null) Loading("Loading")
+                    else BloomScreen(engine, store, now, monotonic, boot, id) { open("home", dismissBloom = true) }
                 }
                 "custom" -> CustomScreen(engine, onPlay = { level, code ->
                     val route = "custom:$code"
@@ -189,7 +195,7 @@ fun App(
                 "notices" -> Page("notices", palette, home = home) {
                     Label(notices ?: "Loading", 14, palette.ink, multiline = true)
                 }
-                else -> key(screen) { PuzzleScreen(engine, store, screen, today, palette, home, ::open) }
+                else -> key(screen) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
             }
         }
     }
@@ -696,7 +702,8 @@ private fun Crossword(
                     if (solved) p.onAccent else p.ink, Modifier.matchParentSize()
                         .then(if (live) Modifier.testTag("cell:${cell.r}:${cell.c}").semantics {
                             stateDescription = if (solved) "Found" else if (hinted) "Revealed" else "Empty"
-                            contentDescription = "Row ${cell.r - firstRow + 1}, column ${cell.c - firstColumn + 1}"
+                            val position = "Row ${cell.r - firstRow + 1}, column ${cell.c - firstColumn + 1}"
+                            contentDescription = if (shown) "$letter, $position" else position
                         } else Modifier.clearAndSetSemantics {})
                         .wrapContentSize(Alignment.Center).graphicsLayer {
                             uniformScale(glyphScale * bump.value)

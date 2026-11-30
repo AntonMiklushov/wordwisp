@@ -68,17 +68,21 @@ class F7PlayerTest {
 
     @Test fun revealedLettersKeepTheirPositionsForTalkBack() = withApp { session ->
         open("daily", "game")
-        val cells = session.engine.daily(0).words.flatMap { it.cells() }.toSet()
+        val words = session.engine.daily(0).words
+        val cells = words.flatMap { it.cells() }.toSet()
         tag("hint").performClick()
         val revealed = cells.filter { cell ->
             tag("cell:${cell.r}:${cell.c}").fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "Revealed"
         }
         assertTrue(revealed.isNotEmpty())
         val cell = revealed.first()
-        val expected = "Row ${cell.r - cells.minOf { it.r } + 1}, column ${cell.c - cells.minOf { it.c } + 1}"
+        val word = words.first { cell in it.cells() }
+        val letter = word.word[word.cells().indexOf(cell)].uppercaseChar()
+        val position = "Row ${cell.r - cells.minOf { it.r } + 1}, column ${cell.c - cells.minOf { it.c } + 1}"
         val description = tag("cell:${cell.r}:${cell.c}").fetchSemanticsNode().config
-            .getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-        assertTrue("A revealed letter lost its position: expected $expected, got $description", expected in description)
+            .getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString()
+        assertTrue("Expected the revealed letter $letter and $position, got [$description]",
+            position in description && Regex("\\b$letter\\b").containsMatchIn(description))
     }
 
     private class Session(val engine: Engine, var prefs: SharedPreferences) {
