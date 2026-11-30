@@ -51,7 +51,7 @@ class RampTest {
             ).joinToString("|")
         }
         val actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(snapshot.toByteArray()))
-        // Derived by independently decoding the shipped dailies.bin at d038064.
-        assertEquals("Daily days 0–59", "5535095e7b3566ba38ea8b6e5747ffd6290ba6da5030c816373b728f8ab69793", actual)
+        // Re-pinned before launch after expanding the common-word certified root pools.
+        assertEquals("Daily days 0–59", "4f5fffbe16d259bd2a60156585fd71cb08806e398c1a182a1ee7153430752e14", actual)
     }
 }

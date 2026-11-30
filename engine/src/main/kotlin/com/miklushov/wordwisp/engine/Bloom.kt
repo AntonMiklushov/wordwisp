@@ -12,8 +12,8 @@ private val growthChain = listOf(GROW to GROW, BRIDGE to BRIDGE, SWAP to SWAP,
 private val swapChain = listOf(SWAP8 to SWAP)
 
 private val bloomRules = Rules(
-    4..8, 0..99, ranks[0], 2_000, 0, 99, 0, 0, 20_000,
-    width = 10, height = 8, full = 99, scowl = 50, family = 2, moves = 1,
+    4..8, 0..99, ranks[0], 2_000, 99, 0, 0, 20_000,
+    width = 10, height = 8, full = 99, scowl = 50, family = 2, beam = 1, moves = 1,
     restarts = 1, loops = -99, fixed = true, elbow = 1.0, lengthWeight = 1.0, growthPenalty = 2.0,
 )
 

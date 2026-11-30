@@ -31,12 +31,13 @@ private val childOrder = compareByDescending<Child> { it.score }.thenBy { it.key
 
 internal fun search(lex: Lexicon, rules: Rules, rootId: Int, rng: Rng, ops: Ops, target: Double? = null): Pair<State, Metrics>? {
     val root = lex.words[rootId]
-    return search(lex, rules, root, listOf(Placed(root, 0, 0, 0)), rng, ops, target = target)
+    return search(lex, rules, root, listOf(Placed(root, 0, 0, 0)), rng, ops, target = target, coverCommon = true)
 }
 
 internal fun search(
     lex: Lexicon, rules: Rules, wheel: String, frozen: List<Placed>, rng: Rng, ops: Ops,
     must: Char? = null, ban: Set<String> = emptySet(), maxWords: Int = rules.maxWords, target: Double? = null,
+    coverCommon: Boolean = false,
 ): Pair<State, Metrics>? {
     val first = lex.id(frozen.first().word)
     val ids = lex.spell(wheel).filter { it != first && rules.allows(lex, it) && lex.words[it] !in ban }
@@ -49,14 +50,26 @@ internal fun search(
         words[j].duplicates[i] = duplicate
     }
     val candidates = words.take(ids.size)
+    val common = IntArray(words.size) { i ->
+        val w = words[i]
+        if (coverCommon && rules.isCommon(lex, w.id)) {
+            if (w.text.length >= 5) 2 else 1
+        } else 0
+    }
+    val commonCount = common.count { it > 0 }
+    if (3 * maxWords < 2 * commonCount) return null
+    val longs = words.filter { common[it.order] == 2 }
+    if (longs.groupingBy { it.key }.eachCount().values.any { it > rules.family } ||
+        longs.indices.sumOf { i -> (0 until i).count { longs[i].duplicates[longs[it].order] } } > rules.duplicates) return null
     val pool = candidates.associateBy { it.text }
     val inflected = candidates.map { lex.inflected(it.text) }
     val start = rebuild(frozen.mapIndexed { i, w -> Placement(words[ids.size + i], ORIGIN + w.r * STRIDE + w.c, w.dir) })
     var best: Pair<State, Metrics>? = null
     var bestScore = Double.NEGATIVE_INFINITY
-    repeat(rules.restarts) {
+    for (restart in 0 until rules.restarts) {
+        if (ops.count >= rules.budget) break
         val order = candidates.map { w ->
-            Preference(w, (w.text.length - 2) - 0.015 * w.log + 1.5 * rng.unit() - if (inflected[w.order]) 1.0 else 0.0)
+            Preference(w, (w.text.length - 2) - 0.015 * w.log + 1.5 * rng.unit() + 3 * common[w.order] - if (inflected[w.order]) 1.0 else 0.0)
         }.sortedWith(compareByDescending<Preference> { it.score }.thenBy { it.word.id })
         var beam = listOf(start)
         val seen = HashSet<LayoutKey>()
@@ -84,13 +97,17 @@ internal fun search(
                 val stripped = if (metrics.hanging > 0) stripHangs(child) else child
                 val gated = if (stripped === child) metrics else stripped.metrics()
                 val neff = gated.effective
-                val pick = gated.score() + if (target == null) neff.toDouble() else -abs(neff - target)
+                val coverage = stripped.words.count { common[it.word.order] > 0 }
+                val pick = gated.score() + 1.5 * coverage +
+                    if (target == null) neff.toDouble() else -1.75 * abs(neff - target)
                 if (pick > bestScore && gated.passes(rules) &&
+                    3 * coverage >= 2 * commonCount &&
+                    stripped.words.count { common[it.word.order] == 2 } == longs.size &&
                     (must == null || stripped.words.drop(frozen.size).any { must in it.word.text })) {
                     best = stripped to gated
                     bestScore = pick
                 }
-                next.add(Child(child, key, score + 0.5 * metrics.n + 0.5 * rng.unit()))
+                next.add(Child(child, key, score + child.words.sumOf { common[it.word.order] } + 0.5 * metrics.n + 0.5 * rng.unit()))
             }
             next.sortWith(childOrder)
             beam = next.take(rules.beam).map { it.state }

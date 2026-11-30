@@ -68,13 +68,13 @@ Controls besides tracing:
 
 - The player picks a tier: Easy, Medium, Hard, or Expert.
 - Each tier is an unbounded numbered ladder: level 1, 2, 3, and so on.
-- Roots do not repeat until the tier's certified roots are used up.
-- Within a tier, difficulty ramps with a sawtooth. The generator's final
-  pick ranks gated candidates by `score − |neff − target(i)|`, where
-  `neff` is the level's effective word count and `target(i)` climbs
-  through the tier's range. Every fifth level is a harder peak, and the
-  next level drops back. The pick draws no randomness and chooses only
-  among candidates that passed every gate.
+- Roots do not repeat until the tier's certified roots are used up. Each new
+  cycle rotates the root order within each ramp phase and uses the absolute
+  level number to seed its layout search.
+- Within a tier, difficulty ramps with a sawtooth. Certified roots are
+  grouped by the size of their probe grids. The final pick rewards
+  common-word coverage and proximity to the target effective word count.
+  Every fifth level is a harder peak, and the next level drops back.
 - Endless play never affects the daily streak.
 
 ### Bloom (timed)
@@ -253,7 +253,11 @@ Pure Kotlin. No Android imports.
 3. **Choose grid words** from the candidates within the tier's rarity cap.
    The root word is always included. Words that are offensive, archaic
    or literary (reviewed list), proper nouns, or abbreviations are
-   excluded. A word whose every letter is a crossing is found
+   excluded. A Daily or Endless grid must include all eligible common
+   words of five letters or more and at least two thirds of all eligible
+   common words. A common word meets the tier's root frequency cap,
+   answer spelling-list cap, and minimum chosen length.
+   A word whose every letter is a crossing is found
    automatically when its last cell fills; it earns no Bloom points.
 4. **Lay out the crossword.** Place the longest word first. For each next
    word, try every legal crossing with placed letters. A crossing is legal
@@ -308,7 +312,8 @@ never depends on hash-map iteration order or on `java.util.Random`.
   words and are not shown as bonus words. Slurs are rejected; other
   filtered words are accepted and scored as bonus words but never listed.
   Archaic or literary words (reviewed list) are never grid words but are
-  listed bonus words.
+  listed bonus words. Reviewed abbreviations and informal clippings are
+  rejected even as bonus words.
 - Archaic or literary words are our own hand-reviewed selection, recorded
   in the reviewed in-repo list. Wiktionary and an OpenSubtitles frequency
   list were used only as shortlisting aids; neither is read by the build

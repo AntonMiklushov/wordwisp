@@ -6,6 +6,7 @@ a digest over every delivered level (determinism check)."""
 import hashlib, json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen, oracle
+from statistics import mean
 from multiprocessing import Pool
 
 LEX = None
@@ -29,15 +30,20 @@ def one(a):
     ms = (time.perf_counter() - t0) * 1000
     if lv is None:
         return tier, i, None, ms, ["EMPTY"], ""
-    errs = oracle.check(lv, LEX, gen.TIERS[tier])
+    t = gen.TIERS[tier]
+    errs = oracle.check(lv, LEX, t)
+    grid = {w[0] for w in lv["words"]}
+    common = {w for w in LEX.spell(lv["wheel"], t["min_len"]) if LEX.ok(w, t, t["root_rank"])}
+    bonus = set(LEX.spell(lv["wheel"], 3, LEX.bonus_key)) - grid
     if i < 50:   # bonus set by full scan (slow), first 50 levels per tier
-        bonus = [w for w in LEX.spell(lv["root"], 3, LEX.bonus_key) if w not in {x[0] for x in lv["words"]}]
         if not oracle.bonus_ok(lv, LEX, bonus):
             errs.append("bonus set")
     if lv["ops"] > 4 * (gen.TIERS[tier]["budget"] + 5000):
         errs.append("op bound")
     rec = dict(i=i, root=lv["root"], wheel=lv["wheel"], grid=lv["grid"], words=lv["words"], reveal=lv["reveal"],
-               step=lv["step"], ops=lv["ops"], m=lv["metrics"], D=round(lv["difficulty"], 3))
+               step=lv["step"], ops=lv["ops"], m=lv["metrics"], D=round(lv["difficulty"], 3),
+               coverage=len(common & grid) / len(common), bonus=len(bonus),
+               missed_long=any(len(w) >= 5 for w in common - grid))
     dig = json.dumps([lv["wheel"], lv["grid"], lv["words"], lv["reveal"]], sort_keys=True)
     return tier, i, rec, ms, errs, dig
 
@@ -84,6 +90,9 @@ if __name__ == "__main__":
         ops = [x["ops"] for x in recs]
         ms = [r[3] for r in rr]
         print(f"== {tier} N={len(rr)} delivered={len(recs)} empty={len(rr) - len(recs)} oracle-errors={errs} digest={dig}")
+        print(f"  common coverage {mean(x['coverage'] for x in recs):.2%}, "
+              f"bonus {mean(x['bonus'] for x in recs):.2f}, "
+              f"missed common 5+ {sum(x['missed_long'] for x in recs)}/{len(recs)}")
         print("  fallback step: " + " ".join(f"{s}:{steps.count(s)}" for s in range(gen.RETRY_SEEDS + 2))
               + f"  (0 = first seed, {gen.RETRY_SEEDS + 1} = certified probe seed)")
         print(f"  ops p50/p95/max {q(ops, .5)}/{q(ops, .95)}/{max(ops)}   python ms p50/p95/max {q(ms, .5):.0f}/{q(ms, .95):.0f}/{max(ms):.0f}")

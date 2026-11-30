@@ -192,7 +192,9 @@ class AssetBuilder(lexicon: ByteArray) {
     private val lex = Lexicon(lexicon)
 
     fun roots(tier: Tier): List<Int> = roots(lex, tier)
-    fun certifies(tier: Tier, root: Int): Boolean = certifies(lex, tier, root)
+    fun probe(tier: Tier, root: Int): RootFit? = probe(lex, tier, root)
+
+    data class RootFit(val id: Int, val effective: Int, val coverage: Double)
 
     fun daily(day: Int, certified: List<IntArray>): Level {
         require(day >= 0)

@@ -17,7 +17,7 @@ private val vowelGroups = Regex("[aeiouy]+")
 private val endings = listOf("s", "x", "z", "ch", "sh", "o")
 private const val VOWELS = "aeiou"
 
-private enum class Policy { BLOCK, SLUR, ALLOW, ARCHAIC }
+private enum class Policy { BLOCK, SLUR, ALLOW, ARCHAIC, REJECT }
 private data class Filter(val policy: Policy, val origin: String)
 
 private fun forms(base: String): Set<String> = buildSet {
@@ -80,7 +80,7 @@ internal fun buildWords(data: File, audit: File): List<Row> {
         }
     }
     for ((word, policy) in reviewed) when (policy) {
-        Policy.BLOCK, Policy.SLUR -> if (word in vocabulary) blocked[word] = Filter(policy, "reviewed")
+        Policy.BLOCK, Policy.SLUR, Policy.REJECT -> if (word in vocabulary) blocked[word] = Filter(policy, "reviewed")
         Policy.ALLOW -> blocked.remove(word)
         Policy.ARCHAIC -> Unit
     }
@@ -92,7 +92,7 @@ internal fun buildWords(data: File, audit: File): List<Row> {
 
     val rows = enable.sorted().mapNotNull { word ->
         val policy = blocked[word]?.policy
-        if (policy == Policy.SLUR) return@mapNotNull null
+        if (policy == Policy.SLUR || policy == Policy.REJECT) return@mapNotNull null
         val frequency = rank.getOrDefault(word, 0)
         val size = scowl.getOrDefault(word, 99)
         val answer = policy == null && reviewed[word] != Policy.ARCHAIC && size <= 50 && frequency > 0

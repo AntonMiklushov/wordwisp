@@ -4,6 +4,7 @@
 #   block  never an answer (profanity, sexual terms, excretion, drug slang,
 #          sexual violence); accepted and scored as a bonus word, never
 #          listed (lexicon flag H)
+#   reject  never accepted, including as a bonus word (exact match only)
 #   allow  exempt from the automatic list matches and inflection expansion
 #          (false positives found by reviewing build_report.txt)
 #   archaic  never a grid answer, still a listed bonus word; not expanded.
@@ -334,7 +335,6 @@ thee	archaic
 thence	archaic
 thine	archaic
 thither	archaic
-tho	archaic
 thou	archaic
 thrice	archaic
 thy	archaic
@@ -364,3 +364,12 @@ aery	archaic
 bate	archaic
 petard	archaic
 weer	archaic
+
+# --- reviewed clippings and abbreviations
+nother	reject
+prof	reject
+tho	reject
+thro	reject
+thru	reject
+tis	reject
+twas	reject

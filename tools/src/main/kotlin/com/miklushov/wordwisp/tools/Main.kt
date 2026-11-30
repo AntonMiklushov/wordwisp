@@ -29,8 +29,12 @@ fun main(args: Array<String>) {
     try {
         val certified = Tier.entries.map { tier ->
             val candidates = builder.roots(tier)
-            val results = jobs.invokeAll(candidates.map { id -> Callable { builder.certifies(tier, id) } })
-            val roots = candidates.filterIndexed { i, _ -> results[i].get() }.toIntArray()
+            val results = jobs.invokeAll(candidates.map { id -> Callable { builder.probe(tier, id) } })
+            val fits = results.mapNotNull { it.get() }.sortedByDescending { it.coverage }
+            val count = fits.size / 5 * 5
+            check(count >= 5) { "$tier needs a certified root for each ramp phase" }
+            val roots = fits.take(count).sortedWith(compareBy(AssetBuilder.RootFit::effective, AssetBuilder.RootFit::id))
+                .map { it.id }.toIntArray()
             println("$tier: ${roots.size}/${candidates.size} roots certified")
             roots
         }

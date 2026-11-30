@@ -48,16 +48,16 @@ def mix(*parts):
 # Dense tiers with min_len 4 place 3-letter words only as incidental runs.
 TIERS = {
     "easy":   dict(id=1, dense=False, box=BOX, wheel=(5, 5), n=(4, 7), min_len=3, rank=12000, scowl=35, scowl3=35,
-                   root_rank=12000, minc=6, s3=4, family=1, ndup=1, reveal=15, beam=1, moves=3, restarts=16,
+                   root_rank=12000, s3=4, family=1, ndup=1, reveal=15, beam=8, moves=6, restarts=192,
                    budget=90_000, gate=dict(loops=1, elbow=0.5, fullx=0)),
     "medium": dict(id=2, dense=False, box=BOX, wheel=(6, 6), n=(6, 9), min_len=3, rank=15000, scowl=35, scowl3=35,
-                   root_rank=8000, minc=9, s3=3, family=1, ndup=1, reveal=5, beam=1, moves=3, restarts=16,
+                   root_rank=8000, s3=3, family=1, ndup=1, reveal=5, beam=8, moves=6, restarts=192,
                    budget=120_000, gate=dict(loops=1, elbow=0.5, fullx=0)),
     "hard":   dict(id=3, dense=True, box=BOX, wheel=(6, 7), n=(8, 11), min_len=3, rank=25000, scowl=50, scowl3=35,
-                   root_rank=12000, minc=12, s3=3, family=2, ndup=1, reveal=0, beam=8, moves=6, restarts=2,
+                   root_rank=12000, s3=3, family=2, ndup=1, reveal=0, beam=8, moves=6, restarts=192,
                    budget=450_000, gate=dict(loops=2, blocks=1, fullx=2)),
     "expert": dict(id=4, dense=True, box=(10, 8), wheel=(7, 8), n=(10, 14), min_len=4, rank=40000, scowl=50, scowl3=35,
-                   root_rank=20000, minc=14, s3=0, family=2, ndup=0, reveal=0, beam=8, moves=6, restarts=2,
+                   root_rank=20000, s3=0, family=2, ndup=0, reveal=0, beam=8, moves=6, restarts=192,
                    budget=600_000, gate=dict(loops=2, blocks=1, fullx=3)),
 }
 # ndup counts every inflection pair (plural pairs included), so there is no
@@ -377,9 +377,8 @@ def gate_fails(m, t, off=()):
 
 
 # ------------------------------------------------------------------ search core
-def search(lex, t, root, rng, ops, off=(), start=None, must=None, target=None):
-    """Beam over placements. Open tiers: beam 1 + randomized top-k = greedy
-    with restarts. Dense tiers: beam 8. Returns the best gated candidate as
+def search(lex, t, root, rng, ops, off=(), start=None, must=None, target=None, cover_common=False):
+    """Beam over placements with restarts. Returns the best gated candidate as
     (score, metrics, words) or None, plus a log of gate-failure vectors.
     Bloom passes its frozen grid as `start` (root = the wheel letters) and
     the new letter as `must`: the first added word contains it, and so must
@@ -391,11 +390,20 @@ def search(lex, t, root, rng, ops, off=(), start=None, must=None, target=None):
     glue = t["dense"] and min_len > 3
     ban = t.get("ban", ())               # Bloom: words dissolved in this stage
     cands = [w for w in lex.spell(root, 3) if lex.ok(w, t) and w != first and w not in ban]
+    common = {w: 2 if len(w) >= 5 else 1 for w in [first] + cands
+              if cover_common and len(w) >= min_len and lex.rank[w] <= t["root_rank"]}
+    longs = [w for w in common if len(w) >= 5]
+    if (3 * max_words < 2 * len(common)
+            or any(sum(key(w) == key(x) for x in longs) > t["family"] for w in longs)
+            or sum(near_dup(w, x) for i, w in enumerate(longs) for x in longs[:i]) > t["ndup"]):
+        return None, []
     pool = {w: 1 for w in cands}
     infl = {w: lex.inflected(w) for w in cands}
     best, log = None, []
     for _restart in range(t["restarts"]):
-        pref = {w: (len(w) - 2) - 0.015 * log_rank(lex.rank[w]) + 1.5 * rng.unit() - 1.0 * infl[w] for w in cands}
+        if ops[0] >= t["budget"]:
+            break
+        pref = {w: (len(w) - 2) - 0.015 * log_rank(lex.rank[w]) + 1.5 * rng.unit() + 3 * common.get(w, 0) - 1.0 * infl[w] for w in cands}
         order = sorted(cands, key=lambda w: (-pref[w], w))
         beam = [start.copy()]
         seen = {}
@@ -475,10 +483,12 @@ def search(lex, t, root, rng, ops, off=(), start=None, must=None, target=None):
                     fails = gate_fails(mm, t, off)
                     log.append((mm["neff"], fails))
                     neff = mm["neff"]
-                    sc2 = score(mm) + (neff if target is None else -abs(neff - target))
-                    if not fails and (best is None or sc2 > best[0]):
+                    coverage = sum(w in common for w, *_ in ws)
+                    sc2 = score(mm) + 1.5 * coverage + (neff if target is None else -1.75 * abs(neff - target))
+                    if (not fails and (best is None or sc2 > best[0]) and 3 * coverage >= 2 * len(common)
+                            and sum(common.get(w, 0) == 2 for w, *_ in ws) == len(longs)):
                         best = (sc2, mm, list(ws))
-                nxt.append((sc + 0.5 * m["n"] + 0.5 * rng.unit(), k, ch))
+                nxt.append((sc + sum(common.get(w, 0) for w, *_ in ch.words) + 0.5 * m["n"] + 0.5 * rng.unit(), k, ch))
             nxt.sort(key=lambda z: (-z[0], z[1]))
             beam = [z[2] for z in nxt[: t["beam"]]]
     return best, log
@@ -490,7 +500,7 @@ _ROOTS = {}
 
 def roots(lex, tier):
     """Root list of a tier: answer words of a wheel length within the root
-    cap, one per anagram class, no plural roots, at most one S. Build time."""
+    cap and at most one per anagram class. Build time."""
     if tier in _ROOTS:
         return _ROOTS[tier]
     t = TIERS[tier]
@@ -499,8 +509,7 @@ def roots(lex, tier):
     for w in lex.words:
         if (t["wheel"][0] <= len(w) <= t["wheel"][1] and lex.rank[w] and key(w) in lex.by_key
                 and w in lex.by_key[key(w)] and lex.ok(w, t, t["root_rank"]) and key(w) not in seen
-                and w.count("s") <= 1 and not (w.endswith("s") and lex.inflected(w))
-                and len({key(x): 1 for x in lex.spell(w, t["min_len"]) if lex.ok(x, t)}) >= t["minc"]):
+                and len({key(x): 1 for x in lex.spell(w, t["min_len"]) if lex.ok(x, t)}) >= t["n"][0]):
             seen[key(w)] = 1
             out.append(w)
     _ROOTS[tier] = out
@@ -558,7 +567,7 @@ def generate(lex, tier, root, seed, off=(), target=None):
     t = dict(TIERS[tier], **{g: 99 for g in off if g in ("family", "ndup", "s3")})
     rng = Rng(mix(GEN_VERSION, t["id"], seed, sum(ord(ch) << (5 * i) for i, ch in enumerate(root))))
     ops = [0]
-    best, log = search(lex, t, root, rng, ops, off, target=target)
+    best, log = search(lex, t, root, rng, ops, off, target=target, cover_common=True)
     if best is None:
         return None, ops[0], log
     sc, m, words = best
@@ -577,16 +586,18 @@ def viable(tier):
 
 
 def endless(lex, tier, index, rl=None, off=()):
-    """Endless level `index` of a tier. Root = index-th entry of a seeded
-    permutation of the tier's certified roots (no repeat until the list is
-    exhausted). Fallback chain: seed index+1, then RETRY_SEEDS derived seeds,
+    """Endless level `index` of a tier. Each ramp phase permutes its own
+    fifth of the size-ordered certified list and rotates it each cycle.
+    Fallback chain: seed index+1, then RETRY_SEEDS derived seeds,
     then PROBE_SEED, which the build certified for this root and therefore
     always passes. A failure there means a broken build: it raises."""
     rl = rl if rl is not None else viable(tier)
-    root = rl[perm_index(len(rl), index % len(rl), mix(TIERS[tier]["id"], index // len(rl)))]
-    lo, hi = TIERS[tier]["n"]
     phase = index % 5
-    target = lo + (hi - lo) * (1.0 if phase == 4 else phase / 8.0)
+    phase_size = len(rl) // 5
+    slot = (index // 5 % phase_size + index // len(rl)) % phase_size
+    root = rl[phase * phase_size + perm_index(phase_size, slot, mix(TIERS[tier]["id"], phase))]
+    lo, hi = TIERS[tier]["n"]
+    target = lo + (hi - lo) * (1.0 if phase == 4 else (phase + 1) / 8.0)
     seeds = [index + 1] + [mix(index, k) & 0x7FFFFFFF for k in range(1, RETRY_SEEDS + 1)] + [PROBE_SEED]
     total = 0
     for step, sd in enumerate(seeds):

@@ -4,16 +4,19 @@ internal const val DICT_VERSION = 1
 internal const val PROBE_SEED = 0L
 
 internal data class Rules(
-    val wheel: IntRange, val effective: IntRange, val rank: Int, val rootRank: Int, val richness: Int,
+    val wheel: IntRange, val effective: IntRange, val rank: Int, val rootRank: Int,
     val short: Int, val duplicates: Int, val reveal: Int, val budget: Int, val dense: Boolean = false,
     val width: Int = 9, val height: Int = 7, val minLen: Int = 3, val full: Int = 0,
     val scowl: Int = if (dense) 50 else 35, val family: Int = if (dense) 2 else 1,
-    val beam: Int = if (dense) 8 else 1, val moves: Int = if (dense) 6 else 3,
-    val restarts: Int = if (dense) 2 else 16, val loops: Int = if (dense) 2 else 1,
+    val beam: Int = 8, val moves: Int = 6,
+    val restarts: Int = 192, val loops: Int = if (dense) 2 else 1,
     val fixed: Boolean = false, val elbow: Double = if (dense) 1.0 else 0.5,
     val lengthWeight: Double = 1.5, val growthPenalty: Double = 0.6,
 ) {
     val maxWords = effective.last + full
+
+    fun isCommon(lex: Lexicon, id: Int): Boolean =
+        lex.words[id].length >= minLen && lex.rank[id] <= rootRank
 
     fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean =
         lex.rank[id] in 1..rankCap && lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl)
@@ -23,10 +26,10 @@ internal val Tier.rules: Rules get() = tiers[ordinal]
 internal val Tier.id: Long get() = ordinal + 1L
 
 private val tiers = listOf(
-    Rules(5..5, 4..7, 12_000, 12_000, 6, 4, 1, 15, 90_000),
-    Rules(6..6, 6..9, 15_000, 8_000, 9, 3, 1, 5, 120_000),
-    Rules(6..7, 8..11, 25_000, 12_000, 12, 3, 1, 0, 450_000, dense = true, full = 2),
-    Rules(7..8, 10..14, 40_000, 20_000, 14, 0, 0, 0, 600_000, dense = true, width = 10, height = 8, minLen = 4, full = 3),
+    Rules(5..5, 4..7, 12_000, 12_000, 4, 1, 15, 90_000),
+    Rules(6..6, 6..9, 15_000, 8_000, 3, 1, 5, 120_000),
+    Rules(6..7, 8..11, 25_000, 12_000, 3, 1, 0, 450_000, dense = true, full = 2),
+    Rules(7..8, 10..14, 40_000, 20_000, 0, 0, 0, 600_000, dense = true, width = 10, height = 8, minLen = 4, full = 3),
 )
 
 internal fun roots(lex: Lexicon, tier: Tier): List<Int> {
@@ -36,8 +39,7 @@ internal fun roots(lex: Lexicon, tier: Tier): List<Int> {
         val word = lex.words[id]
         val key = lex.keys[id]
         lex.has(id, ANSWER) && word.length in t.wheel && t.allows(lex, id, t.rootRank) && key !in seen &&
-            word.count { it == 's' } <= 1 && !(word.endsWith('s') && lex.inflected(word)) &&
-            lex.spell(word, t.minLen).filter { t.allows(lex, it) }.distinctBy { lex.keys[it] }.size >= t.richness &&
+            lex.spell(word, t.minLen).filter { t.allows(lex, it) }.distinctBy { lex.keys[it] }.size >= t.effective.first &&
             seen.add(key)
     }
 }
@@ -49,19 +51,31 @@ private fun levelRng(tier: Tier, root: String, seed: Long): Rng {
     return Rng(mix(GEN_VERSION.toLong(), tier.id, seed, packedRoot))
 }
 
-internal fun certifies(lex: Lexicon, tier: Tier, rootId: Int): Boolean =
-    search(lex, tier.rules, rootId, levelRng(tier, lex.words[rootId], PROBE_SEED), Ops()) != null
+internal fun probe(lex: Lexicon, tier: Tier, rootId: Int): AssetBuilder.RootFit? {
+    val rules = tier.rules
+    val root = lex.words[rootId]
+    val (state, metrics) = search(lex, rules, rootId, levelRng(tier, root, PROBE_SEED), Ops()) ?: return null
+    val total = lex.spell(root, rules.minLen).count { rules.allows(lex, it, rules.rootRank) }
+    val placed = state.words.count { rules.isCommon(lex, it.word.id) }
+    return AssetBuilder.RootFit(rootId, metrics.effective, placed.toDouble() / total)
+}
 
 internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int, salt: Long = 0): Level {
     require(index >= 0)
-    val cycle = (index / certified.size).toLong()
-    val permutation = if (salt == 0L) mix(tier.id, cycle) else mix(tier.id, cycle, salt)
-    val rootId = certified[permIndex(certified.size, index % certified.size, permutation)]
+    val phase = index % 5
+    val rootId = if (salt == 0L) {
+        // Each fifth of the certified list serves one phase, with the largest probe grids last.
+        val phaseSize = certified.size / 5
+        val slot = (index / 5 % phaseSize + index / certified.size) % phaseSize
+        certified[phase * phaseSize + permIndex(phaseSize, slot, mix(tier.id, phase.toLong()))]
+    } else {
+        val permutation = mix(tier.id, (index / certified.size).toLong(), salt)
+        certified[permIndex(certified.size, index % certified.size, permutation)]
+    }
     val seedIndex = if (salt == 0L) index.toLong() else mix(salt, index.toLong()) and 0x7fffffff
     val seeds = longArrayOf(seedIndex + 1, mix(seedIndex, 1) and 0x7fffffff, mix(seedIndex, 2) and 0x7fffffff, PROBE_SEED)
     val rules = tier.rules
-    val phase = index % 5
-    val progress = if (phase == 4) 1.0 else phase / 8.0
+    val progress = if (phase == 4) 1.0 else (phase + 1) / 8.0
     val range = rules.effective
     val target = if (salt == 0L) range.first + (range.last - range.first) * progress else null
     var total = 0

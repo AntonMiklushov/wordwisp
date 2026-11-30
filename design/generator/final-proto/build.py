@@ -14,7 +14,7 @@ Outputs (data/built/):
                  frequency rank (1-based over the vocabulary by count; 0 = no count),
                  flags: A answer; B bonus, listed; H hidden (accepted and scored
                  as a bonus word, never listed); G growable key (Bloom).
-                 Slurs are omitted: a word that is not in the file is rejected.
+                 Slurs and reviewed clippings are omitted: a word that is not in the file is rejected.
   blocked.tsv    every filtered word with class and origin (audit trail)
   build_report.txt  counts, reviewed expansion-only hits, sizes
 The build FAILS when an expansion-only hit in ENABLE has no data/reviewed.tsv
@@ -122,7 +122,7 @@ def main():
     rows = {}
     for w in sorted(voc):
         cls = blocked.get(w, ("", ""))[0]
-        if cls == "slur" or w not in arank and w not in enable:
+        if cls in ("slur", "reject") or w not in arank and w not in enable:
             continue
         flags = ("A" if w in arank else "") + ("" if w not in enable else "H" if cls else "B")
         rows[w] = [w, str(scowl.get(w, 99)), str(count.get(w, 0)), str(frank.get(w, 0)), flags]
