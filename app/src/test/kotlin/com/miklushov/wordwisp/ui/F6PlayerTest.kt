@@ -2,7 +2,6 @@ package com.miklushov.wordwisp.ui
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.content.pm.ApplicationInfo
 import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -31,10 +30,12 @@ import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.ShareCode
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
+import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
@@ -43,8 +44,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.util.ReflectionHelpers
-import org.xmlpull.v1.XmlPullParser
+import org.w3c.dom.Element
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -233,18 +233,31 @@ class F6PlayerTest {
     }
 
     @Test fun cloudBackupIsExcludedAndDeviceTransferCanCarryGameSaves() {
-        val context = RuntimeEnvironment.getApplication()
-        val app = context.applicationInfo
-        val legacy = ReflectionHelpers.getField<Int>(app, "fullBackupContent")
-        val modern = ReflectionHelpers.getField<Int>(app, "dataExtractionRulesRes")
-        assertTrue("App must declare cloud and device-transfer rules for both Android backup formats",
-            legacy > 0 && modern > 0)
-        assertTrue("Device transfer must be allowed", app.flags and ApplicationInfo.FLAG_ALLOW_BACKUP != 0)
+        val source = listOf(File("src/main"), File("app/src/main")).first { it.resolve("AndroidManifest.xml").isFile }
+        val xml = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder()
+        val manifest = xml.parse(source.resolve("AndroidManifest.xml")).documentElement
+        val app = manifest.getElementsByTagName("application").item(0) as Element
+        val android = "http://schemas.android.com/apk/res/android"
+        fun resource(attribute: String): String {
+            val reference = app.getAttributeNS(android, attribute)
+            assertTrue("android:$attribute must reference an XML rules resource", reference.matches(Regex("@xml/[a-z0-9_]+")))
+            return reference.removePrefix("@xml/") + ".xml"
+        }
+        assertTrue("Device transfer must be allowed", app.getAttributeNS(android, "allowBackup") in listOf("", "true"))
 
-        val legacyRules = backupRules(context, legacy, "full-backup-content")
-        val cloudRules = backupRules(context, modern, "cloud-backup")
-        val deviceRules = backupRules(context, modern, "device-transfer")
-        assertEquals("Android 11 and earlier permit cloud backup", emptySet<String>(), backupLocations(legacyRules, cloud = true))
+        val legacyName = resource("fullBackupContent")
+        val legacyBase = source.resolve("res/xml/$legacyName")
+        val legacyV28 = source.resolve("res/xml-v28/$legacyName")
+        val baseRules = backupRules(xml.parse(legacyBase).documentElement)
+        val legacyRules = backupRules(xml.parse(legacyV28.takeIf(File::isFile) ?: legacyBase).documentElement)
+        val modernRules = xml.parse(source.resolve("res/xml/${resource("dataExtractionRules")}")).documentElement
+        assertEquals("data-extraction-rules", modernRules.tagName)
+        val cloud = modernRules.getElementsByTagName("cloud-backup").item(0) as? Element
+        val transfer = modernRules.getElementsByTagName("device-transfer").item(0) as? Element
+        val cloudRules = backupRules(cloud)
+        val deviceRules = backupRules(transfer)
+        assertEquals("Android 8 and 8.1 permit cloud backup", emptySet<String>(), backupLocations(baseRules, cloud = false))
+        assertEquals("Android 9 through 11 permit cloud backup", emptySet<String>(), backupLocations(legacyRules, cloud = true))
         assertEquals("Android 12 and later permit cloud backup", emptySet<String>(), backupLocations(cloudRules, cloud = true))
         for (rules in listOf(legacyRules, deviceRules)) {
             val locations = backupLocations(rules, cloud = false)
@@ -256,23 +269,16 @@ class F6PlayerTest {
 
     private data class BackupRule(val include: Boolean, val location: String, val deviceOnly: Boolean)
 
-    private fun backupRules(context: Context, id: Int, section: String): List<BackupRule> = buildList {
-        context.resources.getXml(id).use { xml ->
-            var sectionDepth = 0
-            while (xml.next() != XmlPullParser.END_DOCUMENT) {
-                if (xml.eventType == XmlPullParser.END_TAG && xml.depth == sectionDepth) sectionDepth = 0
-                if (xml.eventType != XmlPullParser.START_TAG) continue
-                if (xml.name == section) sectionDepth = xml.depth
-                if (sectionDepth == 0 || xml.depth != sectionDepth + 1 || xml.name !in listOf("include", "exclude")) continue
-                val domain = backupDomains.getValue(xml.getAttributeValue(null, "domain"))
-                val path = xml.getAttributeValue(null, "path").orEmpty().split('/').filter { it.isNotEmpty() && it != "." }
+    private fun backupRules(section: Element?): List<BackupRule> =
+        generateSequence(section?.firstChild) { it.nextSibling }.filterIsInstance<Element>()
+            .filter { it.tagName == "include" || it.tagName == "exclude" }.map { rule ->
+                val domain = backupDomains.getValue(rule.getAttribute("domain"))
+                val path = rule.getAttribute("path").split('/').filter { it.isNotEmpty() && it != "." }
                 val location = (listOf(domain).filter(String::isNotEmpty) + path).joinToString("/")
-                val flags = xml.getAttributeValue(null, "requireFlags").orEmpty().split('|')
-                val deviceOnly = section == "full-backup-content" && "deviceToDeviceTransfer" in flags
-                add(BackupRule(xml.name == "include", location, deviceOnly))
-            }
-        }
-    }
+                val flags = rule.getAttribute("requireFlags").split('|')
+                val deviceOnly = section?.tagName == "full-backup-content" && "deviceToDeviceTransfer" in flags
+                BackupRule(rule.tagName == "include", location, deviceOnly)
+            }.toList()
 
     private fun backupLocations(rules: List<BackupRule>, cloud: Boolean): Set<String> {
         val includes = rules.filter { it.include }

@@ -2,6 +2,7 @@ package com.miklushov.wordwisp.ui
 
 import android.content.*
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.*
@@ -12,6 +13,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,10 +55,11 @@ fun App(engine: Engine, prefs: SharedPreferences, today: () -> LocalDate, now: (
 fun App(
     engine: Engine, prefs: SharedPreferences, today: () -> LocalDate,
     now: () -> Long = { System.currentTimeMillis() }, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
+    bootCount: (() -> Int)? = null,
 ) {
     val store = remember(prefs) { ProgressStore(prefs) }
     var settings by remember(store) { mutableStateOf(store.settings()) }
-    var screen by rememberSaveable { mutableStateOf("home") }
+    var screen by rememberSaveable { mutableStateOf(store.activeRoute() ?: "home") }
     var date by remember { mutableStateOf(today()) }
     val observedToday = today()
     LaunchedEffect(observedToday) { date = observedToday }
@@ -77,11 +80,13 @@ fun App(
         }
     }
     val assets = context.assets
+    val rareWords = remember(assets) { lazy { assets.rareWords() } }
     val notices by produceState<String?>(null, assets) {
         value = withContext(Dispatchers.IO) { assets.open("NOTICES.txt").bufferedReader().use { it.readText() } }
     }
     fun open(page: String) {
         if (page == "home" || page == "archive" || page == "stats") date = today()
+        if (page == "home") store.closeBoard()
         screen = page
     }
     val home = { open("home") }
@@ -109,10 +114,11 @@ fun App(
                     val day = date.dailyIndex()
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Label("Wordwisp", 30, palette.ink, bold = true)
-                        Label("Streak ${store.stats(date).current}", 16, palette.ink, Modifier.testTag("streak"))
+                        Label("Streak ${store.streak(date)}", 16, palette.ink, Modifier.testTag("streak"))
                     }
                     Menu("daily", "Daily ${dailyTitle(day)}", palette, accent = true) {
-                        open("daily:${today().dailyIndex()}")
+                        val launch = today()
+                        open(if (launch < launchDate) "preview:0" else "daily:${launch.dailyIndex()}")
                     }
                     Label("Endless", 22, palette.ink, bold = true)
                     for (tier in Tier.entries) {
@@ -126,12 +132,16 @@ fun App(
                     Menu("stats", "Stats", palette) { open("stats") }
                     Menu("settings", "Settings", palette) { open("settings") }
                 }
-                "bloom" -> BloomScreen(engine, store, now, monotonic, home)
+                "bloom" -> {
+                    val boot = remember(context, bootCount) { bootCount?.invoke()
+                        ?: Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }
+                    BloomScreen(engine, store, now, monotonic, boot, home) { it in rareWords.value }
+                }
                 "custom" -> CustomScreen(engine, onPlay = { level, code ->
                     val route = "custom:$code"
                     store.rememberLevel(route, level)
                     open(route)
-                }, Modifier.testTag("custom-screen"))
+                }, Modifier.testTag("custom-screen"), previewFill = true)
                 "archive" -> LazyColumn(Modifier.widthIn(max = 540.dp).fillMaxSize().testTag("archive-screen"),
                     contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Label("Archive", 27, palette.ink, bold = true) }
@@ -143,18 +153,23 @@ fun App(
                     }
                     item { Menu("home", "Home", palette, onClick = home) }
                 }
-                "stats" -> Page("stats-screen", palette, "Stats", home) {
-                    val stats = store.stats(date)
-                    for (text in listOf("Played: ${stats.played}", "Completed: ${stats.completed}",
-                        "Current streak: ${stats.current}", "Max streak: ${stats.longest}",
-                        "Current clean streak: ${stats.clean}", "Max clean streak: ${stats.longestClean}")) {
-                        Label(text, 17, palette.ink)
+                "stats" -> {
+                    val history by produceState<Pair<DailyStats, List<Long>>?>(null, store, date) {
+                        value = withContext(Dispatchers.Default) { store.history(date) }
                     }
-                    Label("Solve times", 17, palette.ink, bold = true)
-                    val times = store.solveTimes()
-                    Label("Under 1 min: ${times.count { it < 60 }}", 16, palette.ink)
-                    Label("1–4 min: ${times.count { it in 60L..<300L }}", 16, palette.ink)
-                    Label("5 min or more: ${times.count { it >= 300 }}", 16, palette.ink)
+                    val loaded = history
+                    if (loaded == null) Loading("Loading") else Page("stats-screen", palette, "Stats", home) {
+                        val (stats, times) = loaded
+                        for (text in listOf("Played: ${stats.played}", "Completed: ${stats.completed}",
+                            "Current streak: ${stats.current}", "Max streak: ${stats.longest}",
+                            "Current clean streak: ${stats.clean}", "Max clean streak: ${stats.longestClean}")) {
+                            Label(text, 17, palette.ink)
+                        }
+                        Label("Solve times", 17, palette.ink, bold = true)
+                        Label("Under 1 min: ${times.count { it < 60 }}", 16, palette.ink)
+                        Label("1–4 min: ${times.count { it in 60L..<300L }}", 16, palette.ink)
+                        Label("5 min or more: ${times.count { it >= 300 }}", 16, palette.ink)
+                    }
                 }
                 "settings" -> Page("settings-screen", palette, "Settings", home) {
                     Toggle("tapMode", "Tap mode", settings.tapMode, palette) { update(settings.copy(tapMode = it)) }
@@ -185,13 +200,14 @@ private fun PuzzleScreen(
     val code = route.substringAfter(':').takeIf { kind == "custom" }
     val index = if (code == null) route.substringAfterLast(':').toInt() else 0
     val tier = if (kind == "endless") Tier.valueOf(route.split(':')[1]) else null
-    val daily = index.takeIf { kind == "daily" }
+    val day = index.takeIf { kind == "daily" || kind == "archive" }
     val calendar = code == null && tier == null
-    val progressKey = if (calendar) "daily:$index" else route
-    val loaded by load(engine, Dispatchers.Default, onLoaded = { level ->
-        if (calendar) store.restoreArchive(index)
-        if (tier != null) store.rememberLevel(progressKey, level)
-        if (daily != null) store.markPlayed(daily)
+    val progressKey = if (day != null) "daily:$index" else route
+    val cached = remember { store.level(progressKey) }
+    val loaded by load(engine, Dispatchers.Default, initial = cached, onLoaded = { level ->
+        if (day != null) store.restoreArchive(index)
+        store.rememberLevel(progressKey, level, route)
+        if (day != null) store.markPlayed(day)
     }) {
         if (calendar) engine.daily(index)
         else store.level(progressKey) ?: engine.endless(checkNotNull(tier), index)
@@ -227,10 +243,14 @@ private fun PuzzleScreen(
             }
         }
         PlayGame(level, Modifier.testTag("game"), progressState, subtitle,
-            onProgress = { store.saveProgress(progressKey, it) },
+            onProgress = {
+                val stamped = it.copy(inputDate = today())
+                progressState.value = stamped
+                store.saveProgress(progressKey, stamped, route)
+            },
             onSolved = {
                 pause()
-                result = store.finish(progressKey, daily, today(), progress, elapsed)
+                result = store.finish(progressKey, day.takeIf { kind == "daily" }, progress.inputDate ?: today(), progress, elapsed)
             }) { word, found, respond -> respond(engine.classify(level, word.lowercase(), found)) }
     } else Page("result", palette, home = home) {
         Label("Solved", 30, palette.ink, bold = true)
@@ -248,15 +268,16 @@ private fun PuzzleScreen(
             ShareMenu(palette, share)
         } else if (tier != null) Menu("next", "Next", palette, accent = true) {
             store.advance(tier, index, route)
+            store.closeBoard()
             navigate("endless:${tier.name}:${index + 1}")
         }
     }
 }
 
 @Composable
-internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, onLoaded: (T) -> Unit = {}, read: () -> T) =
-    produceState<Result<T>?>(null, key) {
-        val result = withContext(dispatcher) { runCatching(read) }
+internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = null, onLoaded: (T) -> Unit = {}, read: () -> T) =
+    produceState<Result<T>?>(initial?.let { Result.success(it) }, key) {
+        val result = if (initial != null) Result.success(initial) else withContext(dispatcher) { runCatching(read) }
         result.onSuccess(onLoaded)
         value = result
     }
@@ -431,7 +452,8 @@ internal fun PlayGame(
             val stackHeader = if (timed) maxOf(desiredHeader, minOf(height, 48.dp)) else desiredHeader
             val stackHeight = height - stackHeader
             val stackRoom = if (belowHinge != null) height - belowHinge else
-                (stackHeight - minGridHeight).coerceAtLeast(minOf(minimumWheel + minWord, stackHeight))
+                (stackHeight - minGridHeight).coerceAtLeast(minimumWheel + minWord)
+                    .coerceAtMost((stackHeight - (12 + 5 * rows).dp).coerceAtLeast(0.dp))
             val stackCap = if (horizontal != null) 440.dp else
                 floor(stackHeight.value * .42f).dp.coerceIn(minimumWheel, 420.dp)
             val stackPlay = measurePlay(width, stackRoom, stackCap, minWord)
@@ -591,7 +613,7 @@ private fun measureGrid(width: Dp, height: Dp, cols: Int, rows: Int): GridFit {
     val gap = maxOf(4, (minOf(w, h) / 70).roundToInt())
     fun fit(space: Float, count: Int) = (space - gap * (count - 1)) / count
     val cell = floor(minOf(84f, fit(w, cols), fit(h, rows)))
-    return GridFit(cell.coerceAtLeast(0f).dp, gap.dp, cols, rows)
+    return GridFit(cell.coerceAtLeast(1f).dp, gap.dp, cols, rows)
 }
 
 private val minimumWheel = 188.dp
@@ -616,6 +638,8 @@ private fun Crossword(
     timed: Boolean, modifier: Modifier,
 ) {
     val side = grid.cell
+    val firstRow = remember(cells) { cells.keys.minOfOrNull(Cell::r) ?: 0 }
+    val firstColumn = remember(cells) { cells.keys.minOfOrNull(Cell::c) ?: 0 }
     val visible = if (timed) {
         var drawn by remember { mutableStateOf(cells) }
         LaunchedEffect(cells) {
@@ -666,6 +690,7 @@ private fun Crossword(
                     if (solved) p.onAccent else p.ink, Modifier.matchParentSize()
                         .then(if (live) Modifier.testTag("cell:${cell.r}:${cell.c}").semantics {
                             stateDescription = if (solved) "Found" else if (hinted) "Revealed" else "Empty"
+                            if (!shown) contentDescription = "Row ${cell.r - firstRow + 1}, column ${cell.c - firstColumn + 1}"
                         } else Modifier.clearAndSetSemantics {})
                         .wrapContentSize(Alignment.Center).graphicsLayer {
                             uniformScale(glyphScale * bump.value)
@@ -691,7 +716,7 @@ internal fun rememberPalette(tier: Int): Palette {
             Color(l, c * cos(hue).toFloat(), c * sin(hue).toFloat(), colorSpace = ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
         if (dark) Palette(color(.17f, .009f), color(.215f, .011f), color(.51f, .013f), color(.94f, .006f),
             color(.68f, .01f), color(.8f, .065f), color(.76f, .075f), color(.2f, .02f))
-        else Palette(color(.985f, .004f), color(.955f, .007f), color(.86f, .01f), color(.24f, .014f),
+        else Palette(color(.985f, .004f), color(.955f, .007f), color(.64f, .01f), color(.24f, .014f),
             color(.54f, .012f), color(.86f, .065f), color(.62f, .085f), color(.27f, .03f))
     }
 }
@@ -703,12 +728,13 @@ private val lexend = FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold).m
 @Composable
 internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = Modifier,
                    bold: Boolean = false, spaced: Boolean = false, fixed: Boolean = false,
-                   multiline: Boolean = false) {
+                   multiline: Boolean = false, autoSize: TextAutoSize? = null) {
     val style = TextStyle(color = color, fontFamily = lexend,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
         fontSize = if (fixed) with(LocalDensity.current) { size.dp.toSp() } else size.sp,
         letterSpacing = if (spaced) (size * .1f).sp else 0.sp)
-    if (fixed) BasicText(remember(text) { AnnotatedString(text) }, modifier, style, maxLines = 1, softWrap = false)
+    if (fixed || autoSize != null) BasicText(remember(text) { AnnotatedString(text) }, modifier, style,
+        maxLines = 1, softWrap = false, autoSize = autoSize)
     else BasicText(text, modifier, style, maxLines = if (multiline) Int.MAX_VALUE else 1, softWrap = multiline)
 }
 

@@ -16,6 +16,8 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -40,16 +42,18 @@ class MainActivity : ComponentActivity() {
 internal data class GameProgress(
     val revealed: Set<Cell>, val hinted: Set<Cell> = emptySet(),
     val bonus: List<String> = emptyList(), val hidden: List<String> = emptyList(),
+    val inputDate: LocalDate? = null,
 ) {
     val bonusCount get() = bonus.size + hidden.size
 
     fun encode() = JSONObject().put("revealed", revealed.packCells()).put("hinted", hinted.packCells())
-        .put("bonus", JSONArray(bonus)).put("hidden", JSONArray(hidden)).toString()
+        .put("bonus", JSONArray(bonus)).put("hidden", JSONArray(hidden)).put("date", inputDate?.toString()).toString()
 
     companion object {
         fun decode(text: String) = with(JSONObject(text)) {
             GameProgress(getJSONArray("revealed").cells().toSet(), getJSONArray("hinted").cells().toSet(),
-                getJSONArray("bonus").strings(), getJSONArray("hidden").strings())
+                getJSONArray("bonus").strings(), getJSONArray("hidden").strings(),
+                optString("date").takeIf(String::isNotEmpty)?.let(LocalDate::parse))
         }
     }
 }
@@ -70,23 +74,28 @@ internal data class GameResult(val seconds: Long, val streak: Int) {
     fun encode() = json(seconds, streak).toString()
 }
 
-internal data class Stamp(val wall: Long, val mono: Long)
+internal data class Stamp(val wall: Long, val mono: Long, val boot: Int = -1) {
+    fun continues(previous: Stamp) = mono >= previous.mono && (boot < 0 || previous.boot < 0 || boot == previous.boot)
+}
 
-internal data class BloomSave(val run: BloomRun, val stamp: Stamp, val retired: Set<String> = emptySet()) {
+internal data class BloomSave(
+    val run: BloomRun, val stamp: Stamp, val retired: Set<String> = emptySet(), val personalBest: Boolean = false,
+) {
     fun time(now: Stamp): Long {
-        val elapsed = if (now.mono >= stamp.mono) now.mono - stamp.mono
+        val elapsed = if (now.continues(stamp)) now.mono - stamp.mono
             else (now.wall - stamp.wall).coerceAtLeast(0)
         return if (run.at > Long.MAX_VALUE - elapsed) Long.MAX_VALUE else run.at + elapsed
     }
 
     fun update(next: BloomRun, now: Stamp): BloomSave {
-        if (next == run && (now.mono >= stamp.mono || run.ended != null)) return this
+        if (next == run && (run.ended != null || (now.continues(stamp) && now.boot == stamp.boot))) return this
         val previous = run.stage.used
-        return BloomSave(next, now, if (next.stage.used.size < previous.size) retired + previous else retired)
+        return copy(run = next, stamp = now, retired = if (next.stage.used.size < previous.size) retired + previous else retired)
     }
 }
 
 internal data class BloomScore(val score: Int, val date: String)
+private val bloomWrites = Mutex()
 
 internal class ProgressStore(private val prefs: SharedPreferences) {
     fun settings() = GameSettings(prefs.getBoolean("tapMode", false), prefs.getBoolean("sound", true),
@@ -102,15 +111,21 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
         .remove("level:$key").remove("progress:$key").remove("elapsed:$key").remove("result:$key").apply()
 
     fun level(key: String) = array("level:$key", JSONArray::level)
+    fun activeRoute() = read("active-board") { it }
+    fun closeBoard() = prefs.edit().remove("active-board").apply()
 
-    fun rememberLevel(key: String, level: Level) {
-        if (level(key) == null) prefs.edit().putString("level:$key", level.encode()).apply()
+    fun rememberLevel(key: String, level: Level, route: String? = null) {
+        prefs.edit().apply {
+            if (level(key) == null) putString("level:$key", level.encode())
+            if (route != null && !prefs.contains("progress:$key") && !prefs.contains("result:$key"))
+                putString("active-board", route)
+        }.apply()
     }
 
     private fun savedProgress(key: String) = read("progress:$key", GameProgress::decode)
     fun progress(key: String, level: Level) = savedProgress(key) ?: GameProgress(level.reveal.toSet())
-    fun saveProgress(key: String, progress: GameProgress) =
-        prefs.edit().putString("progress:$key", progress.encode()).apply()
+    fun saveProgress(key: String, progress: GameProgress, route: String) =
+        prefs.edit().putString("progress:$key", progress.encode()).putString("active-board", route).apply()
 
     fun markPlayed(day: Int) = prefs.edit().putDays("played", days("played") + day).apply()
     fun result(key: String) = array("result:$key") { GameResult(getLong(0), getInt(1)) }
@@ -131,45 +146,73 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
     fun elapsed(key: String) = runCatching { prefs.getLong("elapsed:$key", 0) }.getOrDefault(0)
     fun saveElapsed(key: String, millis: Long) = prefs.edit().putLong("elapsed:$key", millis).apply()
 
-    fun finish(key: String, daily: Int?, now: LocalDate, progress: GameProgress, millis: Long): GameResult {
+    fun finish(key: String, day: Int?, now: LocalDate, progress: GameProgress, millis: Long): GameResult {
         result(key)?.let { return it }
         val edit = prefs.edit()
         val completed = days("completed")
-        if (daily != null && now == dailyDate(daily) && completed.add(daily)) {
+        if (day != null && now == dailyDate(day) && completed.add(day)) {
             edit.putDays("completed", completed)
-            if (progress.hinted.isEmpty()) edit.putDays("clean", days("clean") + daily)
+            if (progress.hinted.isEmpty()) edit.putDays("clean", days("clean") + day)
         }
         val result = GameResult(millis / 1000, currentRun(completed, streakEnd(now, completed)))
         edit.putString("result:$key", result.encode()).remove("elapsed:$key").apply()
         return result
     }
 
-    fun stats(today: LocalDate): DailyStats {
+    fun streak(today: LocalDate) = days("completed").let { currentRun(it, streakEnd(today, it)) }
+
+    fun history(today: LocalDate): Pair<DailyStats, List<Long>> {
+        val played = days("played")
         val completed = days("completed")
         val clean = days("clean")
+        val saved = mutableMapOf<Int, String>()
+        for (key in prefs.all.keys) {
+            val (record, kind, index) = calendarRecord.matchEntire(key)?.destructured ?: continue
+            val day = index.toIntOrNull() ?: continue
+            played.add(day)
+            if (record == "result" && (kind == "daily" || day !in saved)) saved[day] = "$kind:$day"
+        }
+        val results = saved.mapNotNull { (day, key) -> result(key)?.let { day to it.seconds } }.toMap()
         val end = streakEnd(today, completed)
-        return DailyStats(days("played").size, completed.size, currentRun(completed, end), maxRun(completed),
-            currentRun(clean, end), maxRun(clean))
+        return DailyStats((played + completed).size, (completed + results.keys).size, currentRun(completed, end),
+            maxRun(completed), currentRun(clean, end), maxRun(clean)) to results.values.toList()
     }
 
-    fun solveTimes() = days("completed").mapNotNull { result("daily:$it")?.seconds }
-
-    fun bloom() = array("bloom-run", JSONArray::bloomSave)
-    fun clearBloom() = prefs.edit().remove("bloom-run").apply()
+    suspend fun bloom() = bloomWrites.withLock {
+        array("bloom-confirmed", JSONArray::bloomSave) ?: array("bloom-run", JSONArray::bloomSave)
+    }
+    fun clearBloom() = prefs.edit().remove("bloom-run").remove("bloom-confirmed").apply()
     fun bloomScores() = array("bloom-top") {
         items { with(getJSONArray(it)) { BloomScore(getInt(0), getString(1)) } }
     }.orEmpty()
 
-    suspend fun saveBloom(state: BloomSave, record: Boolean) = withContext(Dispatchers.Default) {
-        val edit = prefs.edit().putString("bloom-run", state.pack().toString())
-        if (record) {
-            val date = Instant.ofEpochMilli(checkNotNull(state.run.ended)).atZone(ZoneId.systemDefault()).toLocalDate()
-            val top = (bloomScores() + BloomScore(state.run.score, date.toString())).sortedByDescending { it.score }.take(10)
-            edit.putString("bloom-top", JSONArray(top.map { json(it.score, it.date) }).toString())
+    suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
+        bloomWrites.withLock {
+            withContext(NonCancellable) {
+                val (save, payload, top) = withContext(Dispatchers.IO) {
+                    val top = if (record) bloomScores() else emptyList()
+                    val save = state.copy(personalBest = state.personalBest ||
+                        (record && state.run.score > (top.firstOrNull()?.score ?: 0)))
+                    Triple(save, save.pack().toString(), top)
+                }
+                // Keep the confirmed word recoverable until the run snapshot replaces it.
+                if (confirmed != null) {
+                    if (!withContext(Dispatchers.IO) { prefs.edit().putString("bloom-confirmed", payload).commit() })
+                        return@withContext null
+                    confirmed(save)
+                }
+                withContext(Dispatchers.IO) {
+                    val edit = prefs.edit().putString("bloom-run", payload).remove("bloom-confirmed")
+                    if (record) {
+                        val date = Instant.ofEpochMilli(checkNotNull(save.run.ended)).atZone(ZoneId.systemDefault()).toLocalDate()
+                        val scores = (top + BloomScore(save.run.score, date.toString())).sortedByDescending { it.score }.take(10)
+                        edit.putString("bloom-top", JSONArray(scores.map { json(it.score, it.date) }).toString())
+                    }
+                    edit.apply()
+                }
+                save
+            }
         }
-        ensureActive()
-        edit.apply()
-    }
 
     private fun <T> read(key: String, decode: (String) -> T) =
         runCatching { prefs.getString(key, null)?.let(decode) }.getOrNull()
@@ -188,6 +231,8 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
     private fun SharedPreferences.Editor.putDays(name: String, days: Set<Int>) =
         putStringSet("daily:$name", days.mapTo(mutableSetOf(), Int::toString))
 }
+
+private val calendarRecord = Regex("""(result|progress):(daily|archive):(\d+)""")
 
 private fun currentRun(days: Set<Int>, end: Int): Int {
     var count = 0
@@ -226,7 +271,7 @@ private fun Level.encode() = json(tier.name, wheel, root, words.packWords(), rev
 
 private fun BloomSave.pack() = with(run) {
     json(seed, stage.pack(), startedAt, hp, flow, at, score, JSONArray(found), JSONArray(solved),
-        words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired))
+        words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest)
 }
 
 private fun JSONArray.bloomSave(): BloomSave {
@@ -246,9 +291,9 @@ private fun JSONArray.bloomSave(): BloomSave {
     require(run.score >= 0 && run.words == run.found.size && run.found.all { it.isWord(3) })
     require(run.longest in run.found || (run.longest.isEmpty() && run.found.isEmpty()))
     require(run.ended?.let { it == run.at && run.hp == 0.0 } ?: (run.hp > 0.0))
-    val stamp = if (length() == 13) Stamp(run.at, Long.MAX_VALUE) else Stamp(getLong(13), getLong(14))
+    val stamp = if (length() == 13) Stamp(run.at, Long.MAX_VALUE) else Stamp(getLong(13), getLong(14), optInt(16, -1))
     require(stamp.mono >= 0)
-    return BloomSave(run, stamp, if (length() > 15) getJSONArray(15).strings().toSet() else emptySet())
+    return BloomSave(run, stamp, if (length() > 15) getJSONArray(15).strings().toSet() else emptySet(), optBoolean(17))
 }
 
 private fun String.isWord(min: Int) = length in min..8 && all { it in 'a'..'z' }

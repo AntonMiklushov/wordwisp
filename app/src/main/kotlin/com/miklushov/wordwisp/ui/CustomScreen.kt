@@ -36,13 +36,17 @@ private val editorShapeSaver = listSaver<Set<Cell>, Int>(
 )
 
 @Composable
-fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, modifier: Modifier = Modifier) {
+fun CustomScreen(
+    engine: Engine, onPlay: (level: Level, code: String) -> Unit, modifier: Modifier = Modifier,
+    previewFill: Boolean = false,
+) {
     var shape by rememberSaveable(stateSaver = editorShapeSaver) { mutableStateOf(emptySet()) }
     val code = rememberTextFieldState()
     val input = code.text.toString()
     var codeError by remember(input) { mutableStateOf<String?>(null) }
     var constrained by remember { mutableStateOf<Set<Cell>?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var filled by remember { mutableStateOf<Pair<Level, String>?>(null) }
     val errors = remember(engine, shape) { engine.shapeErrors(shape) }
     val errorCells = remember(errors) { errors.flatMapTo(mutableSetOf()) { it.cells } }
     val palette = rememberPalette(Tier.HARD.ordinal)
@@ -53,6 +57,7 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
     fun edit(cell: Cell, fill: Boolean) {
         if (busy || (cell in shape) == fill) return
         shape = if (fill) shape + cell else shape - cell
+        filled = null
         constrained = null
         feedback(if (fill) Beat.Select else Beat.Back, 0)
     }
@@ -60,12 +65,17 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
     fun fill(cells: Set<Cell>, seed: Int, importedCode: String? = null) {
         if (busy) return
         busy = true
+        filled = null
         constrained = null
         codeError = null
         scope.launch {
             try {
                 when (val result = withContext(Dispatchers.Default) { engine.custom(cells, seed) }) {
-                    is CustomResult.Filled -> play(result.level, importedCode ?: ShareCode.encode(cells, seed))
+                    is CustomResult.Filled -> {
+                        val canonical = importedCode ?: ShareCode.encode(cells, seed)
+                        if (previewFill && importedCode == null) filled = result.level to canonical
+                        else play(result.level, canonical)
+                    }
                     is CustomResult.Invalid -> codeError = result.errors.joinToString("\n") { it.message }
                     is CustomResult.NoFill -> {
                         val top = cells.minOf { it.r }
@@ -138,6 +148,10 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
             enabled = !busy && shape.isNotEmpty() && errors.isEmpty(), alignment = Alignment.Center) {
             fill(shape, Random.nextInt(1 shl 24))
         }
+        filled?.let { (level, canonical) ->
+            Menu("play-custom", "Play", palette, accent = true) { play(level, canonical) }
+            ShareMenu(palette, canonical)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(code, Modifier.weight(1f).testTag("code-input")
                 .semantics { contentDescription = "Share code" }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
@@ -151,8 +165,15 @@ fun CustomScreen(engine: Engine, onPlay: (level: Level, code: String) -> Unit, m
                 })
             Menu("import", "Import", palette, accent = true, enabled = !busy,
                 modifier = Modifier, alignment = Alignment.Center) {
-                val decoded = try { ShareCode.decode(input) } catch (_: IllegalArgumentException) { null }
-                if (decoded == null) codeError = "Invalid share code." else fill(decoded.cells, decoded.seed, input)
+                val decoded = runCatching { ShareCode.decode(input) }.getOrNull()
+                if (decoded == null || decoded.cells.isEmpty()) codeError = "Invalid share code."
+                else {
+                    val canonical = ShareCode.encode(decoded.cells, decoded.seed)
+                    val current = ShareCode.decode(canonical)
+                    if (decoded.genVersion != current.genVersion || decoded.dictVersion != current.dictVersion)
+                        codeError = "This code uses a different generator or dictionary version."
+                    else fill(decoded.cells, decoded.seed, canonical)
+                }
             }
         }
         codeError?.let { EditorMessage("code-error", it, palette) }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -132,7 +133,8 @@ internal fun PlayArea(
                     if (!tracing) translationX = (sin(dismiss.value * PI * 6) * dismiss.value * 8.dp.toPx()).toFloat()
                 }.background(p.accent, CircleShape)
                     .padding(horizontal = 18.dp, vertical = if (wordHeight < 44.dp) 2.dp else 5.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite }.wrapContentSize(Alignment.TopStart), spaced = true)
+                    .semantics { liveRegion = LiveRegionMode.Polite }.wrapContentSize(), spaced = true,
+                    autoSize = remember { TextAutoSize.StepBased(1.sp, 24.sp) })
             }
         }
 
