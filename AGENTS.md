@@ -16,6 +16,10 @@ Read `docs/CONCEPT.md` before changing behavior.
   `java.util.Random`, hash-map iteration order, or wall-clock budgets.
 - FOSS dependencies only. No network code; the app has no `INTERNET`
   permission.
+- Every transition and every player action has motion, sound and haptic
+  feedback: at least a short, simple animation (screen changes, presses,
+  found and bonus words, wins, stage changes). Nothing appears, disappears
+  or counts silently in a single frame. Motion is finite and short.
 - All visual and audio assets are generated in code. No bitmaps, no audio
   files. The only bundled asset besides data is the Lexend font.
 
