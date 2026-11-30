@@ -4,7 +4,6 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.security.MessageDigest
 
 internal fun DataInputStream.ascii(length: Int): String =
     ByteArray(length).also { readFully(it) }.toString(Charsets.US_ASCII)
@@ -63,7 +62,7 @@ private const val DAILY_SALT = 0x4441494c59L
 private class DailyRecords(private val bytes: ByteArray) {
     val offsets: IntArray
     val count: Int get() = offsets.lastIndex
-    val words: Map<Int, String>?
+    val words: Map<Int, String>
     private val start: Int
 
     init {
@@ -76,8 +75,8 @@ private class DailyRecords(private val bytes: ByteArray) {
         require(offsets.first() == 0 && offsets.last() <= input.available())
         for (i in 0 until days) require(offsets[i] < offsets[i + 1])
         input.skipBytes(offsets.last())
-        words = if (input.available() == 0) null else buildMap {
-            require(input.available() >= 3)
+        require(input.available() >= 3) { "WWDL is missing its word table" }
+        words = buildMap {
             val size = input.u24()
             require(size in 1..(input.available() / 7))
             repeat(size) {
@@ -93,7 +92,7 @@ private class DailyRecords(private val bytes: ByteArray) {
 
     fun copyRecords(to: ByteArrayOutputStream) = to.write(bytes, start, offsets.last())
 
-    fun decode(day: Int, wordAt: (Int) -> String): Level {
+    fun decode(day: Int): Level {
         require(day in 0 until count) { "Daily index out of range: $day" }
         val input = DataInputStream(ByteArrayInputStream(bytes, start + offsets[day], offsets[day + 1] - offsets[day]))
         val header = input.readUnsignedByte()
@@ -109,7 +108,8 @@ private class DailyRecords(private val bytes: ByteArray) {
             }
         }
         val words = List(count) {
-            val word = wordAt(input.u24())
+            val id = input.u24()
+            val word = requireNotNull(words[id]) { "Unknown Daily word ID: $id" }
             val p = input.readUnsignedByte()
             Placed(word, p ushr 5, (p ushr 1) and 15, p and 1)
         }
@@ -126,20 +126,19 @@ private class DailyRecords(private val bytes: ByteArray) {
 
 internal class DailyArchive(bytes: ByteArray) {
     private val records = DailyRecords(bytes.copyOf())
-    private val words = requireNotNull(records.words) { "WWDL is missing its word table" }
 
-    operator fun get(day: Int): Level = records.decode(day) { id -> requireNotNull(words[id]) { "Unknown Daily word ID: $id" } }
+    operator fun get(day: Int): Level = records.decode(day)
 }
 
 /** Copies existing day records and adds consecutive new days with archive-local word IDs. */
-class DailyAssetBuilder(private val existing: ByteArray? = null, private val legacyLexicon: (() -> ByteArray)? = null) {
+class DailyAssetBuilder(private val existing: ByteArray? = null) {
     private val old = existing?.let(::DailyRecords)
     val count: Int get() = old?.count ?: 0
 
     fun append(levels: List<Level>): ByteArray {
-        if (levels.isEmpty() && old?.words != null) return checkNotNull(existing).copyOf()
+        if (levels.isEmpty() && existing != null) return existing.copyOf()
         require(count + levels.size in 1..0xffff)
-        val words = old?.words?.toMutableMap() ?: legacyWords()
+        val words = old?.words?.toMutableMap() ?: mutableMapOf()
         val ids = words.entries.associateTo(HashMap()) { (id, word) -> word to id }
         var nextId = (words.keys.maxOrNull() ?: -1) + 1
         val records = ByteArrayOutputStream()
@@ -185,24 +184,6 @@ class DailyAssetBuilder(private val existing: ByteArray? = null, private val leg
             }
         }
         return bytes.toByteArray()
-    }
-
-    private fun legacyWords(): MutableMap<Int, String> {
-        val words = HashMap<Int, String>()
-        val archive = old ?: return words
-        val asset = requireNotNull(legacyLexicon) { "Legacy WWDL requires its original lexicon" }()
-        val digest = MessageDigest.getInstance("SHA-256").digest(asset).joinToString("") { "%02x".format(it) }
-        require(digest == "9e0972c8788f66cb29203681363da55e7055735dff21704b5511922fef08d762") {
-            "Legacy WWDL requires the original Wordwisp v1 lexicon"
-        }
-        val lex = Lexicon(asset)
-        for (day in 0 until count) archive.decode(day) { id ->
-            words.getOrPut(id) {
-                require(lex.has(id, ANSWER))
-                lex.words[id]
-            }
-        }
-        return words
     }
 }
 

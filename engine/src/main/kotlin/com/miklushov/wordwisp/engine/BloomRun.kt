@@ -76,11 +76,15 @@ data class BloomRun(
         val hp = if (scored) (run.hp + BloomRules.restore(text.length, bonus)).coerceAtMost(1.0) else run.hp
         val increment = 0.035 * (text.length - 1) * if (bonus) 0.5 else 1.0
         val flow = if (scored) (run.flow + increment).coerceAtMost(1.0) else run.flow
-        val solvedHere = if (grid == null) solved else solved + grid.index
+        val solvedHere = if (grid == null) solved else {
+            val filled = (solved + grid.index).flatMapTo(HashSet()) { stage.words[it].cells() }
+            stage.words.indices.filterTo(mutableSetOf()) { filled.containsAll(stage.words[it].cells()) }
+        }
+        val foundHere = if (grid == null) found + text else found + (solvedHere - solved).map { stage.words[it].word }
         val cleared = grid != null && solvedHere.size == stage.words.size
         val next = if (cleared) engine.bloomNext(seed, stage) else stage
         if (cleared) points += BloomRules.stageClear(stage.stage, hp)
-        return run.copy(stage = next, hp = hp, flow = flow, score = score + points, found = found + text,
+        return run.copy(stage = next, hp = hp, flow = flow, score = score + points, found = foundHere,
             solved = if (cleared) next.words.indices.filterTo(HashSet()) { next.words[it].word !in next.added } else solvedHere,
             words = words + if (scored) 1 else 0, longest = if (scored && text.length > longest.length) text else longest,
             bestFlow = maxOf(bestFlow, flow)) to BloomEvent(trace, points, cleared)

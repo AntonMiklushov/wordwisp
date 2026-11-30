@@ -179,7 +179,15 @@ fun App(
                         val next = themes[(themes.indexOf(settings.theme) + 1) % themes.size]
                         update(settings.copy(theme = next))
                     }
+                    Menu("about", "About", palette) { open("about") }
                     Menu("licences", "Licences", palette) { open("notices") }
+                }
+                "about" -> Page("about-screen", palette, "Wordwisp", home) {
+                    @Suppress("DEPRECATION")
+                    val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+                    Label("the clean one", 19, palette.ink)
+                    Label("Version $version · GPL-3.0", 16, palette.ink, multiline = true)
+                    Label("Works offline with no tracking.", 16, palette.ink, multiline = true)
                 }
                 "notices" -> Page("notices", palette, home = home) {
                     Label(notices ?: "Loading", 14, palette.ink, multiline = true)

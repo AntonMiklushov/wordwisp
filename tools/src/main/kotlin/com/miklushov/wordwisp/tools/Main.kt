@@ -21,7 +21,7 @@ fun main(args: Array<String>) {
     val assets = project.resolve("app/src/main/assets")
     val archive = assets.resolve("dailies.bin")
     val existing = archive.takeIf { !regenerate && it.exists() }?.readBytes()
-    val dailies = DailyAssetBuilder(existing) { assets.resolve("lexicon.bin").readBytes() }
+    val dailies = DailyAssetBuilder(existing)
     val rows = buildWords(project.resolve("tools/data"), project.resolve("tools/build/generator"))
     val lexicon = AssetBuilder.lexicon(rows)
     val builder = AssetBuilder(lexicon)
