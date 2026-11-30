@@ -90,10 +90,16 @@ class F25PlayerTest {
         check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("sound", false)
             .putBoolean("haptics", false).commit())
         val shape = (0..3).flatMap { listOf(Cell(0, it), Cell(it, 0)) }.toSet()
-        val code = ShareCode.encode(shape, 0, "ru")
+        val seed = 0
         val english = host.assets.readEngine("en")
         val russian = host.assets.readEngine("ru")
-        val expected = (russian.custom(shape, 0) as CustomResult.Filled).level
+        val code = ShareCode.encode(shape, seed, russian.language)
+        val expected = (russian.custom(shape, seed) as CustomResult.Filled).level
+        fun spellings(left: String, prefix: String = ""): Sequence<String> = sequence {
+            if (prefix.length >= 3) yield(prefix)
+            for (i in left.indices) yieldAll(spellings(left.removeRange(i, i + 1), prefix + left[i]))
+        }
+        val bonus = spellings(expected.wheel).first { russian.classify(expected, it, emptySet()) == Trace.Bonus }
         setContent { App(english, prefs, { LocalDate.of(2026, 11, 30) }) }
         onNodeWithTag("mode:custom", useUnmergedTree = true).performClick()
         onNodeWithTag("code-input", useUnmergedTree = true).performTextReplacement(code)
@@ -105,9 +111,9 @@ class F25PlayerTest {
         val route = runOnIdle { store.activeRoute() }
         assertEquals("The imported share code reconstructs its Russian board", expected, store.level(checkNotNull(route)))
         val hintWasDisplayed = motionTagExists("rule-hint")
-        motionTrace("РАБ")
+        motionTrace(bonus)
         onNodeWithTag("bonus words", useUnmergedTree = true).performClick()
-        onNodeWithText("РАБ", ignoreCase = true, useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText(bonus, ignoreCase = true, useUnmergedTree = true).assertIsDisplayed()
         assertTrue("First Russian board opened without its noun rule before tracing", hintWasDisplayed)
     }
 
