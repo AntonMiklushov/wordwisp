@@ -377,7 +377,7 @@ def gate_fails(m, t, off=()):
 
 
 # ------------------------------------------------------------------ search core
-def search(lex, t, root, rng, ops, off=(), start=None, must=None):
+def search(lex, t, root, rng, ops, off=(), start=None, must=None, target=None):
     """Beam over placements. Open tiers: beam 1 + randomized top-k = greedy
     with restarts. Dense tiers: beam 8. Returns the best gated candidate as
     (score, metrics, words) or None, plus a log of gate-failure vectors.
@@ -474,7 +474,8 @@ def search(lex, t, root, rng, ops, off=(), start=None, must=None):
                 if mm["neff"] >= t["n"][0] and ws[0][0] == first and (not must or any(must in x[0] for x in ws[n0:])):
                     fails = gate_fails(mm, t, off)
                     log.append((mm["neff"], fails))
-                    sc2 = score(mm) + mm["neff"]        # size term: without it the smallest gated grid wins
+                    neff = mm["neff"]
+                    sc2 = score(mm) + (neff if target is None else -abs(neff - target))
                     if not fails and (best is None or sc2 > best[0]):
                         best = (sc2, mm, list(ws))
                 nxt.append((sc + 0.5 * m["n"] + 0.5 * rng.unit(), k, ch))
@@ -552,12 +553,12 @@ def build_level(lex, t, tier, root, words, m, sc, rng, step):
                 reveal=reveal, metrics=m, score=sc, difficulty=D, step=step)
 
 
-def generate(lex, tier, root, seed, off=()):
+def generate(lex, tier, root, seed, off=(), target=None):
     """One attempt: fixed root, seeded search. None if no gated candidate."""
     t = dict(TIERS[tier], **{g: 99 for g in off if g in ("family", "ndup", "s3")})
     rng = Rng(mix(GEN_VERSION, t["id"], seed, sum(ord(ch) << (5 * i) for i, ch in enumerate(root))))
     ops = [0]
-    best, log = search(lex, t, root, rng, ops, off)
+    best, log = search(lex, t, root, rng, ops, off, target=target)
     if best is None:
         return None, ops[0], log
     sc, m, words = best
@@ -583,10 +584,13 @@ def endless(lex, tier, index, rl=None, off=()):
     always passes. A failure there means a broken build: it raises."""
     rl = rl if rl is not None else viable(tier)
     root = rl[perm_index(len(rl), index % len(rl), mix(TIERS[tier]["id"], index // len(rl)))]
+    lo, hi = TIERS[tier]["n"]
+    phase = index % 5
+    target = lo + (hi - lo) * (1.0 if phase == 4 else phase / 8.0)
     seeds = [index + 1] + [mix(index, k) & 0x7FFFFFFF for k in range(1, RETRY_SEEDS + 1)] + [PROBE_SEED]
     total = 0
     for step, sd in enumerate(seeds):
-        lv, ops, _ = generate(lex, tier, root, sd, off)
+        lv, ops, _ = generate(lex, tier, root, sd, off, target=target)
         total += ops
         if lv is not None:
             return dict(lv, step=step, ops=total, index=index, seed=sd)

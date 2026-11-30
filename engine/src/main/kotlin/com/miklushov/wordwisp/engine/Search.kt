@@ -1,5 +1,7 @@
 package com.miklushov.wordwisp.engine
 
+import kotlin.math.abs
+
 private data class Preference(val word: Candidate, val score: Double)
 private data class Move(val placement: Placement, val fit: Fit, val score: Double)
 private data class Child(val state: State, val key: LayoutKey, val score: Double)
@@ -27,14 +29,14 @@ private val moveOrder = compareByDescending<Move> { it.score }
     .thenBy { it.placement.word.id }.thenBy { it.placement.start }.thenBy { it.placement.dir }
 private val childOrder = compareByDescending<Child> { it.score }.thenBy { it.key }
 
-internal fun search(lex: Lexicon, rules: Rules, rootId: Int, rng: Rng, ops: Ops): Pair<State, Metrics>? {
+internal fun search(lex: Lexicon, rules: Rules, rootId: Int, rng: Rng, ops: Ops, target: Double? = null): Pair<State, Metrics>? {
     val root = lex.words[rootId]
-    return search(lex, rules, root, listOf(Placed(root, 0, 0, 0)), rng, ops)
+    return search(lex, rules, root, listOf(Placed(root, 0, 0, 0)), rng, ops, target = target)
 }
 
 internal fun search(
     lex: Lexicon, rules: Rules, wheel: String, frozen: List<Placed>, rng: Rng, ops: Ops,
-    must: Char? = null, ban: Set<String> = emptySet(), maxWords: Int = rules.maxWords,
+    must: Char? = null, ban: Set<String> = emptySet(), maxWords: Int = rules.maxWords, target: Double? = null,
 ): Pair<State, Metrics>? {
     val first = lex.id(frozen.first().word)
     val ids = lex.spell(wheel).filter { it != first && rules.allows(lex, it) && lex.words[it] !in ban }
@@ -81,7 +83,8 @@ internal fun search(
                 val score = metrics.score()
                 val stripped = if (metrics.hanging > 0) stripHangs(child) else child
                 val gated = if (stripped === child) metrics else stripped.metrics()
-                val pick = gated.score() + gated.effective
+                val neff = gated.effective
+                val pick = gated.score() + if (target == null) neff.toDouble() else -abs(neff - target)
                 if (pick > bestScore && gated.passes(rules) &&
                     (must == null || stripped.words.drop(frozen.size).any { must in it.word.text })) {
                     best = stripped to gated

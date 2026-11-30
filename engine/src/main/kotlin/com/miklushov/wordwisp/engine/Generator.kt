@@ -59,12 +59,17 @@ internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int,
     val rootId = certified[permIndex(certified.size, index % certified.size, permutation)]
     val seedIndex = if (salt == 0L) index.toLong() else mix(salt, index.toLong()) and 0x7fffffff
     val seeds = longArrayOf(seedIndex + 1, mix(seedIndex, 1) and 0x7fffffff, mix(seedIndex, 2) and 0x7fffffff, PROBE_SEED)
+    val rules = tier.rules
+    val phase = index % 5
+    val progress = if (phase == 4) 1.0 else phase / 8.0
+    val range = rules.effective
+    val target = if (salt == 0L) range.first + (range.last - range.first) * progress else null
     var total = 0
     for ((step, seed) in seeds.withIndex()) {
         val ops = Ops()
         val root = lex.words[rootId]
         val rng = levelRng(tier, root, seed)
-        val best = search(lex, tier.rules, rootId, rng, ops)
+        val best = search(lex, rules, rootId, rng, ops, target)
         total += ops.count
         if (best != null) return assemble(tier, root, best.first, best.second, rng, step, total)
     }
