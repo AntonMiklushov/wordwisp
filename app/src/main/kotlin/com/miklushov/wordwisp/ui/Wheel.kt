@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.zIndex
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.Trace
 import kotlinx.coroutines.coroutineScope
@@ -57,7 +58,7 @@ internal fun PlayArea(
     val shuffleClearance = ((48.dp + shuffleSize) * .707107f + 2.dp).px()
     val ring = minOf(wheelSize / 2 - target / 2, maxOf(96 * unit, shuffleClearance)).coerceAtLeast(0f)
     val spacing = (2 * ring * sin(PI / pitches.coerceAtLeast(2))).toFloat()
-    val tapHit by rememberUpdatedState(minOf(maxOf(44 * unit, target / 2), spacing / 2))
+    val sampleHit by rememberUpdatedState(minOf(maxOf(44 * unit, target / 2), spacing / 2))
     val dragHit by rememberUpdatedState(.365f * spacing)
     val center = Offset(wheelSize / 2, wheelSize / 2)
     fun position(turn: Float) = center + radial(ring, 2 * PI * turn - PI / 2)
@@ -85,14 +86,14 @@ internal fun PlayArea(
     }
     val departing = remember { mutableStateListOf<WheelGlyph>() }
     fun visibleGlyph(slot: Int) = glyphs[order[slot]].scale.value > 0f
-    fun hitAt(point: Offset, slots: List<Int>, hit: Float): Int? {
+    fun hitAt(point: Offset, slots: List<Int>): Int? {
         if (departing.any { glyph ->
-            val radius = hit * abs(glyph.scale.value)
+            val radius = sampleHit * abs(glyph.scale.value)
             radius > 0f && (currentPosition(glyph.turn.value) - point).getDistanceSquared() <= radius * radius
         }) return null
         val positions = drawnCenters
         val slot = slots.minByOrNull { (positions[it] - point).getDistanceSquared() } ?: return null
-        return slot.takeIf { (positions[it] - point).getDistanceSquared() <= hit * hit }
+        return slot.takeIf { (positions[it] - point).getDistanceSquared() <= sampleHit * sampleHit }
     }
     var miss by remember { mutableStateOf<String?>(null) }
     val bonusFlights = remember { mutableStateListOf<BonusFlight>() }
@@ -168,7 +169,7 @@ internal fun PlayArea(
     val dismiss = eventMotion(miss, 1f, 0f, tween(250), initial = 1f) { miss = null }
 
     Column(modifier.width(width), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.height(wordHeight), contentAlignment = Alignment.Center) {
+        Box(Modifier.height(wordHeight).zIndex(1f), contentAlignment = Alignment.Center) {
             val tracing = selection.isNotEmpty()
             val word = if (tracing) selectedWord() else miss.orEmpty()
             val shown by animateFloatAsState(if (word.isEmpty()) .8f else 1f, spring(.6f, 520f))
@@ -277,14 +278,14 @@ internal fun PlayArea(
                     if (!currentAcceptsInput() || shuffling) return@awaitEachGesture
                     // Letters appearing during this drag should not intercept it.
                     val visibleSlots = order.indices.reversed().filter(::visibleGlyph)
-                    val first = hitAt(down.position, visibleSlots, if (currentTapMode) tapHit else dragHit)
-                        ?: return@awaitEachGesture
+                    val first = hitAt(down.position, visibleSlots) ?: return@awaitEachGesture
                     miss = null
                     finger = down.position
                     var dragging = !currentTapMode
                     if (dragging) startTrace(first)
                     var previousCenters = currentCenters
                     var previousOrigin = wheelOrigin
+                    var previousMove = Offset.Zero
                     val slop = viewConfiguration.touchSlop
                     fun Offset.beyondSlop() = (this - down.position).getDistance() > slop
                     try {
@@ -297,14 +298,31 @@ internal fun PlayArea(
                             }
                             if (dragging && (centers !== previousCenters || origin != previousOrigin)) {
                                 // Avoid sweeping from a pre-resize finger position.
+                                previousMove = Offset.Zero
                                 if (point.position != point.previousPosition)
-                                    hitAt(point.position, visibleSlots, dragHit)?.let { select(it) }
+                                    hitAt(point.position, visibleSlots)?.let { select(it) }
                             } else if (dragging) {
                                 val positions = drawnCenters
                                 point.segments { from, to ->
+                                    val move = to - from
+                                    val dot = previousMove.x * move.x + previousMove.y * move.y
+                                    val cross = previousMove.x * move.y - previousMove.y * move.x
+                                    // A turn confirms the outer hit zone without catching straight grazes.
+                                    if (abs(cross) > .35f * dot)
+                                        hitAt(from, visibleSlots)?.let { select(it) }
                                     sweep(from, to, positions, dragHit) { if (it in visibleSlots) select(it) }
+                                    if (move != Offset.Zero) {
+                                        hitAt(to, visibleSlots)?.let { slot ->
+                                            val toward = positions[slot] - to
+                                            val ahead = move.x * toward.x + move.y * toward.y
+                                            val across = abs(move.x * toward.y - move.y * toward.x)
+                                            if (ahead > across) select(slot)
+                                        }
+                                        previousMove = move
+                                    }
                                 }
                             }
+                            if (dragging && !point.pressed) hitAt(point.position, visibleSlots)?.let { select(it) }
                             previousCenters = centers
                             previousOrigin = origin
                             finger = point.position
