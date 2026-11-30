@@ -922,9 +922,10 @@ internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = M
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
         fontSize = if (fixed) with(LocalDensity.current) { size.dp.toSp() } else size.sp,
         letterSpacing = if (spaced) (size * .1f).sp else 0.sp)
-    if (fixed || autoSize != null) BasicText(remember(text) { AnnotatedString(text) }, modifier, style,
-        maxLines = 1, softWrap = false, autoSize = autoSize)
-    else BasicText(text, modifier, style, maxLines = if (multiline) Int.MAX_VALUE else 1, softWrap = multiline)
+    // Annotated text reports the measured paragraph width for wrapped labels.
+    if (fixed || autoSize != null || multiline) BasicText(remember(text) { AnnotatedString(text) }, modifier, style,
+        maxLines = if (multiline) Int.MAX_VALUE else 1, softWrap = multiline, autoSize = autoSize)
+    else BasicText(text, modifier, style, maxLines = 1, softWrap = false)
 }
 
 @Composable

@@ -18,11 +18,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.miklushov.wordwisp.ProgressStore
@@ -82,13 +84,14 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
         Column(Modifier.widthIn(max = 1080.dp).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = if (wide) 32.dp else 22.dp, vertical = if (wide) 38.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).padding(end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            HomeRow(Modifier.heightIn(min = 48.dp)) {
+                Row(Modifier.padding(end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     HomeGlyph("mark", if (dark) palette.accent else palette.strong, Modifier.size(32.dp))
                     Label("wordwisp", 31, palette.ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, 31.sp))
                 }
                 Label("Streak ${store.streak(date)}", 13, palette.ink, Modifier.testTag("streak")
-                    .background(palette.surface, CircleShape).padding(horizontal = 13.dp, vertical = 8.dp), bold = true)
+                    .background(palette.surface, CircleShape).padding(horizontal = 13.dp, vertical = 8.dp),
+                    bold = true, multiline = true)
             }
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 hero(Modifier.weight(1f))
@@ -107,6 +110,36 @@ private fun Modifier.tileEnter(entrance: Animatable<Float, *>, delay: Float) = g
 }
 
 @Composable
+private fun HomeRow(modifier: Modifier = Modifier, arrangement: Arrangement.Horizontal = Arrangement.SpaceBetween,
+                    content: @Composable () -> Unit) {
+    Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
+        val children = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val width = constraints.maxWidth
+        val gap = 8.dp.roundToPx()
+        val gaps = gap * children.lastIndex
+        val stacked = children.sumOf { it.width } + gaps > width
+        val height = constraints.constrainHeight(if (stacked) children.sumOf { it.height } + gaps
+            else children.maxOf { it.height })
+        layout(width, height) {
+            if (stacked) {
+                var top = 0
+                for (child in children) {
+                    child.placeRelative(0, top)
+                    top += child.height + gap
+                }
+            } else {
+                val widths = IntArray(children.size) { children[it].width }
+                val positions = IntArray(children.size)
+                with(arrangement) { arrange(width, widths, layoutDirection, positions) }
+                children.forEachIndexed { index, child ->
+                    child.place(positions[index], Alignment.CenterVertically.align(child.height, height))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DailyCard(day: Int, tier: Tier, data: DailyPreview?, wide: Boolean, dark: Boolean,
                       solved: (Int) -> Boolean, play: () -> Unit) {
     val p = rememberPalette(tier.ordinal)
@@ -114,8 +147,8 @@ private fun DailyCard(day: Int, tier: Tier, data: DailyPreview?, wide: Boolean, 
     val surface = if (dark) lerp(p.surface, p.accent, .19f) else p.accent
     Column(Modifier.fillMaxWidth().menuClick("daily", onClick = play)
         .background(surface, RoundedCornerShape(28.dp)).padding(20.dp)) {
-        Label("Daily #${day + 1}", 34, ink, bold = true)
-        Label("${weekday(day)} · ${tier.title()}", 15, ink.copy(alpha = .87f))
+        Label("Daily #${day + 1}", 34, ink, bold = true, multiline = true)
+        Label("${weekday(day)} · ${tier.title()}", 15, ink.copy(alpha = .87f), multiline = true)
         val opacity by animateFloatAsState(if (data == null) 0f else 1f, tween(145))
         Canvas(Modifier.fillMaxWidth().height(if (wide) 236.dp else 164.dp).testTag("daily-preview")
             .semantics { contentDescription = "Daily crossword silhouette" }.graphicsLayer { alpha = opacity }) {
@@ -137,7 +170,7 @@ private fun DailyCard(day: Int, tier: Tier, data: DailyPreview?, wide: Boolean, 
                 if (!filled) drawRoundRect(ink.copy(alpha = .55f), at, tile, radius, style = Stroke(1.2.dp.toPx()))
             }
         }
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        HomeRow(Modifier.heightIn(min = 48.dp)) {
             Row(Modifier.testTag("week"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(7) { offset ->
                     val index = day - day % 7 + offset
@@ -165,8 +198,7 @@ private fun DailyCard(day: Int, tier: Tier, data: DailyPreview?, wide: Boolean, 
                 }
             }
             Label(data?.status ?: "Play", 14, surface, Modifier.background(ink, CircleShape)
-                .padding(horizontal = 16.dp, vertical = 10.dp), bold = true,
-                autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp))
+                .padding(horizontal = 16.dp, vertical = 10.dp), bold = true, multiline = true)
         }
     }
 }
@@ -209,23 +241,21 @@ private fun HomeTiles(store: ProgressStore, best: Int?, p: Palette, dark: Boolea
                     .menuClick("mode:$name") { open(name) }.background(surface, RoundedCornerShape(22.dp)).padding(13.dp),
                     Arrangement.spacedBy(4.dp)) {
                     HomeGlyph(name, if (dark) tint.accent else tint.strong, Modifier.size(31.dp))
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Label(label, 16, p.ink, Modifier.weight(1f, fill = false), bold = true,
-                            autoSize = TextAutoSize.StepBased(12.sp, 16.sp))
-                        if (bloom && best != null) Label("best $best", 11, p.ink, Modifier.padding(start = 4.dp),
-                            autoSize = TextAutoSize.StepBased(9.sp, 11.sp))
+                    HomeRow {
+                        Label(label, 16, p.ink, bold = true, multiline = true)
+                        if (bloom && best != null) Label("best $best", 11, p.ink, multiline = true)
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().tileEnter(entrance, .34f), Arrangement.SpaceEvenly) {
+        HomeRow(Modifier.tileEnter(entrance, .34f), Arrangement.SpaceEvenly) {
             for ((name, label) in listOf("archive" to "Archive", "stats" to "Stats", "settings" to "Settings")) {
                 Column(Modifier.menuClick(name) { open(name) }.padding(horizontal = 8.dp),
                     Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally) {
                     Box(Modifier.size(48.dp).background(p.surface, CircleShape), contentAlignment = Alignment.Center) {
                         HomeGlyph(name, p.ink, Modifier.size(24.dp))
                     }
-                    Label(label, 12, p.ink, bold = true)
+                    Label(label, 12, p.ink, bold = true, multiline = true)
                 }
             }
         }

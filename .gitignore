@@ -5,3 +5,4 @@ local.properties
 .idea/
 *.iml
 .tmp/
+design/gameplay/scratch/
