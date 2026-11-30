@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.os.Bundle
@@ -31,15 +32,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val loaded by load(assets, Dispatchers.IO) {
                 fun read(name: String) = assets.open(name).use { it.readBytes() }
-                val engine = Engine(read("lexicon.bin"), read("certified.bin"), read("dailies.bin"))
-                engine to Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+                Engine(read("lexicon.bin"), read("certified.bin"), read("dailies.bin"))
             }
-            val startup = loaded?.getOrNull()
-            if (startup != null) App(startup.first, prefs, LocalDate::now, deviceId = startup.second)
+            val engine = loaded?.getOrNull()
+            if (engine != null) App(engine, prefs, LocalDate::now)
             else Loading(if (loaded == null) "Loading" else "Puzzles unavailable")
         }
     }
 }
+
+/** Blocking read; call off the main thread. Null when the platform does not report it. */
+internal fun Context.bootCount(): Int? =
+    runCatching { Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrNull()?.takeIf { it >= 0 }
 
 internal data class GameProgress(
     val revealed: Set<Cell>, val hinted: Set<Cell> = emptySet(),
@@ -77,16 +81,15 @@ internal data class GameResult(val seconds: Long, val streak: Int) {
     fun encode() = json(seconds, streak).toString()
 }
 
-internal data class Stamp(val wall: Long, val mono: Long, val boot: Int, val deviceId: String) {
-    fun continues(previous: Stamp) =
-        mono >= previous.mono && boot == previous.boot && deviceId == previous.deviceId
+internal data class Stamp(val wall: Long, val mono: Long, val boot: Int?) {
+    fun continues(previous: Stamp) = mono >= previous.mono && boot == previous.boot
 }
 
 internal data class BloomSave(
     val run: BloomRun, val stamp: Stamp, val retired: Set<String> = emptySet(), val personalBest: Boolean = false,
 ) {
     fun time(now: Stamp): Long {
-        val elapsed = if (now.continues(stamp)) now.mono - stamp.mono
+        val elapsed = if (now.boot != null && now.continues(stamp)) now.mono - stamp.mono
             else (now.wall - stamp.wall).coerceAtLeast(0)
         return if (run.at > Long.MAX_VALUE - elapsed) Long.MAX_VALUE else run.at + elapsed
     }
@@ -263,8 +266,7 @@ internal fun Level.encode() = json(tier.name, wheel, root, words.packWords(), re
 
 private fun BloomSave.pack() = with(run) {
     json(seed, stage.pack(), startedAt, hp, flow, at, score, JSONArray(found), JSONArray(solved),
-        words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest,
-        stamp.deviceId)
+        words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest)
 }
 
 private fun JSONArray.bloomSave(): BloomSave {
@@ -284,7 +286,7 @@ private fun JSONArray.bloomSave(): BloomSave {
     require(run.score >= 0 && run.words == run.found.size && run.found.all { it.isWord(3) })
     require(run.longest in run.found || (run.longest.isEmpty() && run.found.isEmpty()))
     require(run.ended?.let { it == run.at && run.hp == 0.0 } ?: (run.hp > 0.0))
-    val stamp = Stamp(getLong(13), getLong(14), getInt(16), optString(18))
+    val stamp = Stamp(getLong(13), getLong(14), if (isNull(16)) null else getInt(16).takeIf { it >= 0 })
     require(stamp.mono >= 0)
     return BloomSave(run, stamp, getJSONArray(15).strings().toSet(), getBoolean(17))
 }

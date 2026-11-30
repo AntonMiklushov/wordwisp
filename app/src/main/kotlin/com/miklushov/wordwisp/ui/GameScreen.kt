@@ -2,7 +2,6 @@ package com.miklushov.wordwisp.ui
 
 import android.content.*
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.*
@@ -26,6 +25,7 @@ import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
@@ -55,10 +55,7 @@ fun App(engine: Engine, prefs: SharedPreferences, today: () -> LocalDate, now: (
 fun App(
     engine: Engine, prefs: SharedPreferences, today: () -> LocalDate,
     now: () -> Long = { System.currentTimeMillis() }, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
-    bootCount: () -> Int = LocalContext.current.contentResolver.let { resolver ->
-        { Settings.Global.getInt(resolver, Settings.Global.BOOT_COUNT, -1) }
-    },
-    deviceId: String? = null,
+    bootCount: () -> Int? = LocalContext.current.let { context -> { context.bootCount() } },
 ) {
     val store = remember(prefs) { ProgressStore(prefs) }
     var settings by remember(store) { mutableStateOf(store.settings()) }
@@ -137,15 +134,7 @@ fun App(
                     Menu("settings", "Settings", palette) { open("settings") }
                 }
                 "bloom" -> {
-                    val boot = remember(bootCount) { bootCount() }
-                    val bloomDeviceId by produceState(deviceId, context, deviceId) {
-                        value = deviceId ?: withContext(Dispatchers.IO) {
-                            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
-                        }
-                    }
-                    val id = bloomDeviceId
-                    if (id == null) Loading("Loading")
-                    else BloomScreen(engine, store, now, monotonic, boot, id) { open("home", dismissBloom = true) }
+                    BloomScreen(engine, store, now, monotonic, bootCount) { open("home", dismissBloom = true) }
                 }
                 "custom" -> CustomScreen(engine, onPlay = { level, code ->
                     val route = "custom:$code"

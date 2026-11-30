@@ -2,7 +2,6 @@ package com.miklushov.wordwisp.ui
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
@@ -41,29 +40,6 @@ class F7PlayerTest {
         session.restart()
         waitUntil(timeoutMillis = 5_000) { exists("hp") || exists("home-screen") }
         assertTrue("Cold launch should reopen live Bloom, but reached Home", exists("hp"))
-    }
-
-    @Test fun deviceTransferCannotTreatMatchingBootCountersAsTheSameBoot() = withApp { session ->
-        val resolver = requireNotNull(activity).contentResolver
-        runOnIdle {
-            Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, 7)
-            Settings.Secure.putString(resolver, Settings.Secure.ANDROID_ID, "1111111111111111")
-        }
-        open("mode:bloom", "hp")
-        session.restart {
-            Settings.Secure.putString(resolver, Settings.Secure.ANDROID_ID, "2222222222222222")
-            val transferred = requireNotNull(activity).getSharedPreferences("F7-transferred", Context.MODE_PRIVATE)
-            transferred.edit().clear().apply {
-                val run = checkNotNull(session.prefs.getString("bloom-run", null))
-                putString("bloom-run", run)
-            }.commit()
-            session.prefs = transferred
-            session.wall += 120_000
-            session.uptime += 1_000
-        }
-        if (exists("home-screen")) tag("mode:bloom").performClick()
-        waitUntil(timeoutMillis = 5_000) { exists("bloom-result") || exists("hp") }
-        assertTrue("A transferred stage-one run was still alive after two minutes", exists("bloom-result"))
     }
 
     @Test fun revealedLettersKeepTheirPositionsForTalkBack() = withApp { session ->
