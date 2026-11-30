@@ -14,9 +14,7 @@ import com.miklushov.wordwisp.ui.*
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,16 +28,35 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         val prefs = getSharedPreferences("wordwisp", MODE_PRIVATE)
         setContent {
-            val loaded by load(assets, Dispatchers.IO) {
-                fun read(name: String) = assets.open(name).use { it.readBytes() }
-                Engine(read("lexicon.bin"), read("certified.bin"), read("dailies.bin"))
+            val engines = remember { mutableMapOf<String, Engine>() }
+            App(prefs, LocalDate::now) { language ->
+                key(language) {
+                    val loaded by load(language, Dispatchers.IO, initial = engines[language],
+                        onLoaded = { engines[language] = it }) {
+                        val directory = assets.engineDirectory(language)
+                        fun read(name: String) = assets.open("$directory$name.bin").use { it.readBytes() }
+                        Engine(read("lexicon"), read("certified"), read("dailies"))
+                    }
+                    loaded
+                }
             }
-            val engine = loaded?.getOrNull()
-            if (engine != null) App(engine, prefs, LocalDate::now)
-            else Loading(if (loaded == null) "Loading" else "Puzzles unavailable")
         }
     }
 }
+
+private fun android.content.res.AssetManager.engineDirectory(language: String): String {
+    if (list(language).orEmpty().isNotEmpty()) return "$language/"
+    if (language == "ru") return engineDirectory("en") // Temporary English fallback until Russian assets land.
+    return ""
+}
+
+internal const val LANGUAGE_KEY = "game-language"
+
+internal fun SharedPreferences.gameLanguage(): String? =
+    getString(LANGUAGE_KEY, null)?.takeIf { it == "en" || it == "ru" }
+        ?: "en".takeIf { all.keys.any { key -> legacyProgress.containsMatchIn(key) } }
+
+private val legacyProgress = Regex("^(active-board$|index:|daily:|level:|progress:|elapsed:|result:|bloom-|custom-editor:)")
 
 /** Blocking read; call off the main thread. Null when the platform does not report it. */
 internal fun Context.bootCount(): Int? =
@@ -70,7 +87,6 @@ private const val DAILY_COUNT = 3_650
 internal fun LocalDate.archiveSize() = ChronoUnit.DAYS.between(launchDate, this).coerceIn(0, DAILY_COUNT.toLong()).toInt()
 internal fun LocalDate.dailyIndex() = archiveSize().coerceAtMost(DAILY_COUNT - 1)
 internal fun dailyDate(index: Int) = launchDate.plusDays(index.toLong())
-internal fun weekday(index: Int) = dailyDate(index).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
 
 internal data class DailyStats(
     val played: Int, val completed: Int, val current: Int, val longest: Int,
@@ -104,7 +120,10 @@ internal data class BloomSave(
 internal data class BloomScore(val score: Int, val date: String)
 private val bloomWrites = Mutex()
 
-internal class ProgressStore(private val prefs: SharedPreferences) {
+internal class ProgressStore(private val prefs: SharedPreferences, language: String = "en") {
+    private val prefix = if (language == "en") "" else "$language:"
+    private fun prefKey(name: String) = prefix + name
+
     fun settings() = GameSettings(prefs.getBoolean("tapMode", false), prefs.getBoolean("sound", true),
         prefs.getBoolean("haptics", true), prefs.getString("theme", "system") ?: "system")
 
@@ -112,34 +131,48 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
         .putBoolean("sound", settings.sound).putBoolean("haptics", settings.haptics)
         .putString("theme", settings.theme).apply()
 
-    fun endlessIndex(tier: Tier) = prefs.getInt("index:${tier.name}", 0)
+    fun editorShape() = array("custom-editor:shape") { cells().toSet() }
+    fun saveEditorShape(shape: Set<Cell>) = prefs.edit()
+        .putString(prefKey("custom-editor:shape"), shape.packCells().toString())
+        .remove(prefKey("custom-editor:fill")).apply()
 
-    fun advance(tier: Tier, index: Int, key: String) = prefs.edit().putInt("index:${tier.name}", index + 1)
-        .remove("level:$key").remove("progress:$key").remove("elapsed:$key").remove("result:$key").apply()
+    fun editorCode() = read("custom-editor:code") { it }.orEmpty()
+    fun saveEditorCode(code: String) = prefs.edit().putString(prefKey("custom-editor:code"), code).apply()
+    fun editorFill() = array("custom-editor:fill") { getJSONArray(0).level() to getString(1) }
+    fun saveEditorFill(fill: Pair<Level, String>?) = prefs.edit().apply {
+        if (fill == null) remove(prefKey("custom-editor:fill"))
+        else putString(prefKey("custom-editor:fill"), json(JSONArray(fill.first.encode()), fill.second).toString())
+    }.apply()
+
+    fun endlessIndex(tier: Tier) = prefs.getInt(prefKey("index:${tier.name}"), 0)
+
+    fun advance(tier: Tier, index: Int, key: String) = prefs.edit().putInt(prefKey("index:${tier.name}"), index + 1)
+        .remove(prefKey("level:$key")).remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key")).apply()
 
     fun level(key: String) = array("level:$key", JSONArray::level)
     fun activeRoute() = read("active-board") { it }
-    fun openBoard(route: String) = prefs.edit().putString("active-board", route).apply()
-    fun closeBoard() = prefs.edit().remove("active-board").apply()
+    fun openBoard(route: String) = prefs.edit().putString(prefKey("active-board"), route).apply()
+    fun closeBoard() = prefs.edit().remove(prefKey("active-board")).apply()
 
     fun rememberLevel(key: String, level: Level, route: String? = null) {
         prefs.edit().apply {
-            if (level(key) == null) putString("level:$key", level.encode())
-            if (route != null) putString("active-board", route)
+            if (level(key) == null) putString(prefKey("level:$key"), level.encode())
+            if (route != null) putString(prefKey("active-board"), route)
         }.apply()
     }
 
     private fun savedProgress(key: String) = read("progress:$key", GameProgress::decode)
     fun progress(key: String, level: Level) = savedProgress(key) ?: GameProgress(level.reveal.toSet())
     fun saveProgress(key: String, progress: GameProgress, route: String, millis: Long) =
-        prefs.edit().putString("progress:$key", progress.encode()).putString("active-board", route)
-            .putLong("elapsed:$key", millis).apply()
+        prefs.edit().putString(prefKey("progress:$key"), progress.encode()).putString(prefKey("active-board"), route)
+            .putLong(prefKey("elapsed:$key"), millis).apply()
 
     fun markPlayed(day: Int) = prefs.edit().putDays("played", days("played") + day).apply()
+    fun hasDailyResult(day: Int) = prefs.contains(prefKey("result:daily:$day"))
     fun result(key: String) = array("result:$key") { GameResult(getLong(0), getInt(1)) }
 
-    fun elapsed(key: String) = runCatching { prefs.getLong("elapsed:$key", 0) }.getOrDefault(0)
-    fun saveElapsed(key: String, millis: Long) = prefs.edit().putLong("elapsed:$key", millis).apply()
+    fun elapsed(key: String) = runCatching { prefs.getLong(prefKey("elapsed:$key"), 0) }.getOrDefault(0)
+    fun saveElapsed(key: String, millis: Long) = prefs.edit().putLong(prefKey("elapsed:$key"), millis).apply()
 
     fun finish(key: String, day: Int?, now: LocalDate, progress: GameProgress, millis: Long): GameResult {
         result(key)?.let { return it }
@@ -150,7 +183,7 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
             if (progress.hinted.isEmpty()) edit.putDays("clean", days("clean") + day)
         }
         val result = GameResult(millis / 1000, currentRun(completed, streakEnd(now, completed)))
-        edit.putString("result:$key", result.encode()).remove("elapsed:$key").apply()
+        edit.putString(prefKey("result:$key"), result.encode()).remove(prefKey("elapsed:$key")).apply()
         return result
     }
 
@@ -161,7 +194,9 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
         val completed = days("completed")
         val clean = days("clean")
         val results = prefs.all.keys.mapNotNull { key ->
-            val day = dailyResult.matchEntire(key)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
+            if (!key.startsWith(prefix)) return@mapNotNull null
+            val day = dailyResult.matchEntire(key.removePrefix(prefix))?.groupValues?.get(1)?.toIntOrNull()
+                ?: return@mapNotNull null
             result("daily:$day")?.let { day to it.seconds }
         }.toMap()
         val end = streakEnd(today, completed)
@@ -173,8 +208,8 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
         array("bloom-confirmed", JSONArray::bloomSave) ?: array("bloom-run", JSONArray::bloomSave)
     }
     fun clearBloom(closeBoard: Boolean = false) {
-        prefs.edit().remove("bloom-run").remove("bloom-confirmed").apply {
-            if (closeBoard) remove("active-board")
+        prefs.edit().remove(prefKey("bloom-run")).remove(prefKey("bloom-confirmed")).apply {
+            if (closeBoard) remove(prefKey("active-board"))
         }.apply()
     }
     fun bloomScores() = array("bloom-top") {
@@ -192,16 +227,16 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
                 }
                 // Keep the confirmed word recoverable until the run snapshot replaces it.
                 if (confirmed != null) {
-                    if (!withContext(Dispatchers.IO) { prefs.edit().putString("bloom-confirmed", payload).commit() })
+                    if (!withContext(Dispatchers.IO) { prefs.edit().putString(prefKey("bloom-confirmed"), payload).commit() })
                         return@withContext null
                     confirmed(save)
                 }
                 withContext(Dispatchers.IO) {
-                    val edit = prefs.edit().putString("bloom-run", payload).remove("bloom-confirmed")
+                    val edit = prefs.edit().putString(prefKey("bloom-run"), payload).remove(prefKey("bloom-confirmed"))
                     if (record) {
                         val date = Instant.ofEpochMilli(checkNotNull(save.run.ended)).atZone(ZoneId.systemDefault()).toLocalDate()
                         val scores = (top + BloomScore(save.run.score, date.toString())).sortedByDescending { it.score }.take(10)
-                        edit.putString("bloom-top", JSONArray(scores.map { json(it.score, it.date) }).toString())
+                        edit.putString(prefKey("bloom-top"), JSONArray(scores.map { json(it.score, it.date) }).toString())
                     }
                     edit.apply()
                 }
@@ -210,7 +245,7 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
         }
 
     private fun <T> read(key: String, decode: (String) -> T) =
-        runCatching { prefs.getString(key, null)?.let(decode) }.getOrNull()
+        runCatching { prefs.getString(prefKey(key), null)?.let(decode) }.getOrNull()
 
     private fun <T> array(key: String, decode: JSONArray.() -> T) = read(key) { JSONArray(it).decode() }
 
@@ -220,11 +255,11 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
         return if (day in completed) day else day - 1
     }
 
-    private fun days(name: String) = prefs.getStringSet("daily:$name", emptySet()).orEmpty()
+    private fun days(name: String) = prefs.getStringSet(prefKey("daily:$name"), emptySet()).orEmpty()
         .mapNotNullTo(mutableSetOf()) { it.toIntOrNull() }
 
     private fun SharedPreferences.Editor.putDays(name: String, days: Set<Int>) =
-        putStringSet("daily:$name", days.mapTo(mutableSetOf(), Int::toString))
+        putStringSet(prefKey("daily:$name"), days.mapTo(mutableSetOf(), Int::toString))
 }
 
 private val dailyResult = Regex("""result:daily:(\d+)""")
@@ -291,7 +326,7 @@ private fun JSONArray.bloomSave(): BloomSave {
     return BloomSave(run, stamp, getJSONArray(15).strings().toSet(), getBoolean(17))
 }
 
-private fun String.isWord(min: Int) = length in min..8 && all { it in 'a'..'z' }
+private fun String.isWord(min: Int) = length in min..8 && all { it in 'a'..'z' || it in 'а'..'я' || it == 'ё' }
 
 private fun BloomStage.pack() = json(stage, kind.name, wheel, words.packWords(), JSONArray(added),
     JSONArray(dissolved), JSONArray(tabu), JSONArray(used), ops, tried)

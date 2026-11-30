@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.core.view.WindowCompat
+import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Cell
 import com.miklushov.wordwisp.engine.CustomResult
@@ -156,7 +157,7 @@ class BloomTest {
             val host = requireNotNull(activity)
             runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
             val prefs = host.getSharedPreferences("bloom-oracle", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().commit())
+            check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").commit())
             fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
             val engine = Engine(asset("lexicon"), asset("certified"), asset("dailies"))
             val mounted = mutableStateOf(true)

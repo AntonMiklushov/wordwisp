@@ -26,6 +26,7 @@ import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.miklushov.wordwisp.MainActivity
+import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.engine.Cell
 import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.Level
@@ -42,6 +43,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -59,6 +61,8 @@ class AppShellTest {
     @Test
     @Config(shadows = [BootEngineShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
     fun activityShowsLoadingWhileBuildingRealEngineOffMainThenOpensHome() {
+        check(RuntimeEnvironment.getApplication().getSharedPreferences("wordwisp", Context.MODE_PRIVATE)
+            .edit().putString(LANGUAGE_KEY, "en").commit())
         val gate = CountDownLatch(1)
         BootEngineShadow.builds.clear()
         BootEngineShadow.gate = gate
@@ -269,7 +273,7 @@ class AppShellTest {
             val host = requireNotNull(activity)
             runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
             val prefs = host.getSharedPreferences("app-shell-oracle", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().commit())
+            check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").commit())
             val assets = engineAssets.map { host.assets.open(it).use(InputStream::readBytes) }
             val engine = Engine(assets[0], assets[1], assets[2])
             val mounted = mutableStateOf(true)

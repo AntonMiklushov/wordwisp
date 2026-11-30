@@ -42,6 +42,7 @@ import com.miklushov.wordwisp.BloomSave
 import com.miklushov.wordwisp.GameProgress
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.Stamp
+import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.Tier
@@ -288,7 +289,7 @@ class HomeTest {
             }
             test(AppFixture(engine, { composeView }) { settings ->
                 val next = host.getSharedPreferences("home-oracle-${++mount}", Context.MODE_PRIVATE)
-                check(next.edit().clear().commit())
+                check(next.edit().clear().putString(LANGUAGE_KEY, "en").commit())
                 ProgressStore(next).saveSettings(settings)
                 runOnIdle {
                     mountedPrefs.value = next

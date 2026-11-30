@@ -1,0 +1,140 @@
+<resources>
+    <string name="wordmark" translatable="false">wordwisp</string>
+    <string name="app_name" translatable="false">Wordwisp</string>
+    <string name="tagline" translatable="false">the clean one</string>
+    <string name="english" translatable="false">English</string>
+    <string name="russian" translatable="false">Русский</string>
+    <string name="language_current">Game language · %1$s</string>
+    <string name="loading">Loading</string>
+    <string name="puzzles_unavailable">Puzzles unavailable</string>
+    <string name="puzzle_unavailable">Puzzle unavailable</string>
+    <string name="bloom_unavailable">Bloom unavailable</string>
+    <string name="daily">Daily %1$s</string>
+    <string name="daily_number">Daily #%1$d</string>
+    <string name="daily_title">#%1$d · %2$s</string>
+    <string name="tier_level">%1$s #%2$d</string>
+    <string name="level_number">#%1$d</string>
+    <string name="endless">Endless</string>
+    <string name="bloom">Bloom</string>
+    <string name="custom_grid">Custom grid</string>
+    <string name="archive">Archive</string>
+    <string name="stats">Stats</string>
+    <string name="settings">Settings</string>
+    <string name="easy">Easy</string>
+    <string name="medium">Medium</string>
+    <string name="hard">Hard</string>
+    <string name="expert">Expert</string>
+    <string name="solved">Solved</string>
+    <string name="solved_time">Solved · %1$s</string>
+    <string name="continue_game">Continue</string>
+    <string name="play">Play</string>
+    <string name="today">today</string>
+    <string name="upcoming">upcoming</string>
+    <string name="solved_state">solved</string>
+    <string name="missed">missed</string>
+    <string name="daily_preview">Daily crossword silhouette</string>
+    <string name="home_best">best %1$d</string>
+    <string name="no_past_dailies">No past dailies</string>
+    <string name="home">Home</string>
+    <string name="played">Played: %1$d</string>
+    <string name="completed">Completed: %1$d</string>
+    <string name="current_streak">Current streak: %1$d</string>
+    <string name="max_streak">Max streak: %1$d</string>
+    <string name="current_clean_streak">Current clean streak: %1$d</string>
+    <string name="max_clean_streak">Max clean streak: %1$d</string>
+    <string name="solve_times">Solve times</string>
+    <string name="under_one_minute">Under 1 min: %1$d</string>
+    <string name="one_to_four_minutes">1–4 min: %1$d</string>
+    <string name="five_minutes_or_more">5 min or more: %1$d</string>
+    <string name="tap_mode">Tap mode</string>
+    <string name="sound">Sound</string>
+    <string name="haptics">Haptics</string>
+    <string name="theme_current">Theme · %1$s</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="about">About</string>
+    <string name="licences">Licences</string>
+    <string name="notices_unavailable">Licence notices unavailable</string>
+    <string name="version">Version %1$s · GPL-3.0</string>
+    <string name="offline">Works offline with no tracking.</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="next">Next</string>
+    <string name="share">Share</string>
+    <string name="count_out_of">%1$d/%2$d</string>
+    <string name="across_row_column">Row %1$d, column %2$d</string>
+    <string name="cell_letter_position">%1$s, %2$s</string>
+    <string name="crossword_grid">Crossword grid</string>
+    <string name="found">Found</string>
+    <string name="revealed">Revealed</string>
+    <string name="empty">Empty</string>
+    <string name="bonus_words">Bonus words</string>
+    <string name="no_bonus_words">No bonus words yet</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="hint">Hint</string>
+    <string name="submit">Submit</string>
+    <string name="submit_word">Submit word</string>
+    <string name="undo_letter">Undo last letter</string>
+    <string name="letter_wheel">Letter wheel</string>
+    <string name="shape_editor">Shape editor</string>
+    <string name="shape_error">error</string>
+    <string name="shape_constrained">constrained</string>
+    <string name="shape_empty">empty shape</string>
+    <string name="shape_too_large">larger than the 9x7 box</string>
+    <string name="shape_run_length">run of %1$d</string>
+    <string name="shape_isolated_cell">cell in no run</string>
+    <string name="shape_disconnected">not connected</string>
+    <string name="shape_invalid">Check the shape.</string>
+    <string name="shape_no_fill">No words fit this shape. Try changing the marked cells.</string>
+    <string name="generating">Generating…</string>
+    <string name="generate">Generate</string>
+    <string name="share_code">Share code</string>
+    <string name="import_code">Import</string>
+    <string name="invalid_code">Invalid share code.</string>
+    <string name="old_code">This code uses a different generator or dictionary version.</string>
+    <string name="bloom_best">Best %1$d</string>
+    <string name="bloom_personal_best">✦ New personal best</string>
+    <string name="bloom_stage">Stage %1$d</string>
+    <string name="bloom_longest">Longest %1$s</string>
+    <string name="bloom_best_flow">Best flow %1$d%%</string>
+    <string name="bloom_time">Time %1$s</string>
+    <string name="bloom_again">Play again</string>
+    <string name="bloom_scores">Top scores</string>
+    <string name="bloom_score_date">%1$d · %2$s</string>
+    <string name="score_date_pattern">uuuu-MM-dd</string>
+    <string name="bloom_points">+%1$d</string>
+    <string name="bloom_rare_points">+%1$d ✦ Rare</string>
+    <string name="daily_share">Wordwisp %1$s\n%2$s\u0020\u0020%3$s\n%4$s · %5$s · %6$s</string>
+    <string name="bloom_share">Wordwisp Bloom · %1$d\n%2$s · %3$s</string>
+    <string name="puzzle_summary">%1$s · %2$s</string>
+    <string name="daily_tier">%1$s · %2$s</string>
+    <plurals name="streak">
+        <item quantity="one">Streak %1$d</item>
+        <item quantity="other">Streak %1$d</item>
+    </plurals>
+    <plurals name="share_streak">
+        <item quantity="one">streak %1$d</item>
+        <item quantity="other">streak %1$d</item>
+    </plurals>
+    <plurals name="hints">
+        <item quantity="one">%1$d hint</item>
+        <item quantity="other">%1$d hints</item>
+    </plurals>
+    <plurals name="words">
+        <item quantity="one">Words: %1$d</item>
+        <item quantity="other">Words: %1$d</item>
+    </plurals>
+    <plurals name="solved_words">
+        <item quantity="one">%1$s word</item>
+        <item quantity="other">%1$s words</item>
+    </plurals>
+    <plurals name="bonus_count">
+        <item quantity="one">+%1$d bonus</item>
+        <item quantity="other">+%1$d bonus</item>
+    </plurals>
+    <plurals name="words_found">
+        <item quantity="one">%1$d of %2$d word found</item>
+        <item quantity="other">%1$d of %2$d words found</item>
+    </plurals>
+</resources>

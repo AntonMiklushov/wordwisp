@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import android.content.res.Resources
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -21,6 +22,9 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.res.stringResource
+import com.miklushov.wordwisp.ProgressStore
+import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.encode
 import com.miklushov.wordwisp.level
 import com.miklushov.wordwisp.pack
@@ -48,14 +52,34 @@ private val editorFillSaver = Saver<Pair<Level, String>?, List<String>>(
 fun CustomScreen(
     engine: Engine, onPlay: (level: Level, code: String) -> Unit, modifier: Modifier = Modifier,
     previewFill: Boolean = false,
+) = CustomScreen(engine, onPlay, modifier, previewFill, store = null)
+
+@Composable
+internal fun CustomScreen(
+    engine: Engine, onPlay: (level: Level, code: String) -> Unit, modifier: Modifier,
+    previewFill: Boolean, store: ProgressStore?,
 ) {
-    var shape by rememberSaveable(stateSaver = editorShapeSaver) { mutableStateOf(emptySet()) }
-    val code = rememberTextFieldState()
+    var shape by rememberSaveable(stateSaver = editorShapeSaver) { mutableStateOf(store?.editorShape().orEmpty()) }
+    val initialCode = remember(store) { store?.editorCode().orEmpty() }
+    val code = rememberTextFieldState(initialText = initialCode)
     val input = code.text.toString()
     var codeError by remember(input) { mutableStateOf<String?>(null) }
     var constrained by remember { mutableStateOf<Set<Cell>?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var filled by rememberSaveable(stateSaver = editorFillSaver) { mutableStateOf<Pair<Level, String>?>(null) }
+    var filled by rememberSaveable(stateSaver = editorFillSaver) { mutableStateOf(store?.editorFill()) }
+    if (store != null) {
+        LaunchedEffect(code, store) {
+            snapshotFlow { code.text.toString() }.collect {
+                if (it != store.editorCode()) store.saveEditorCode(it)
+            }
+        }
+        DisposableEffect(code, store) {
+            onDispose {
+                val text = code.text.toString()
+                if (text != store.editorCode()) store.saveEditorCode(text)
+            }
+        }
+    }
     val errors = remember(engine, shape) { engine.shapeErrors(shape) }
     val errorCells = remember(errors) { errors.flatMapTo(mutableSetOf()) { it.cells } }
     val palette = rememberPalette(Tier.HARD.ordinal)
@@ -63,9 +87,14 @@ fun CustomScreen(
     val play by rememberUpdatedState(onPlay)
     val scope = rememberCoroutineScope()
 
+    val resources = LocalResources.current
+    val editorDescription = stringResource(R.string.shape_editor)
+    val shareCode = stringResource(R.string.share_code)
+
     fun edit(cell: Cell, fill: Boolean) {
         if (busy || (cell in shape) == fill) return
         shape = if (fill) shape + cell else shape - cell
+        store?.saveEditorShape(shape)
         filled = null
         constrained = null
         feedback(if (fill) Beat.Select else Beat.Back, 0)
@@ -75,6 +104,7 @@ fun CustomScreen(
         if (busy) return
         busy = true
         filled = null
+        store?.saveEditorFill(null)
         constrained = null
         codeError = null
         scope.launch {
@@ -82,14 +112,23 @@ fun CustomScreen(
                 when (val result = withContext(Dispatchers.Default) { engine.custom(cells, seed) }) {
                     is CustomResult.Filled -> {
                         val canonical = importedCode ?: ShareCode.encode(cells, seed)
-                        if (previewFill && importedCode == null) filled = result.level to canonical
-                        else play(result.level, canonical)
+                        if (previewFill && importedCode == null) {
+                            val preview = result.level to canonical
+                            filled = preview
+                            store?.saveEditorFill(preview)
+                        } else {
+                            if (importedCode != null) code.edit { replace(0, length, "") }
+                            play(result.level, canonical)
+                        }
                     }
-                    is CustomResult.Invalid -> codeError = result.errors.joinToString("\n") { it.message }
+                    is CustomResult.Invalid -> codeError = result.errors.joinToString("\n") { it.localized(resources) }
                     is CustomResult.NoFill -> {
                         val top = cells.minOf { it.r }
                         val left = cells.minOf { it.c }
-                        if (importedCode != null) shape = cells.mapTo(mutableSetOf()) { Cell(it.r - top, it.c - left) }
+                        if (importedCode != null) {
+                            shape = cells.mapTo(mutableSetOf()) { Cell(it.r - top, it.c - left) }
+                            store?.saveEditorShape(shape)
+                        }
                         constrained = if (importedCode != null) result.region.toSet()
                             else result.region.mapTo(mutableSetOf()) { Cell(it.r + top, it.c + left) }
                     }
@@ -100,7 +139,7 @@ fun CustomScreen(
 
     Column(modifier.widthIn(max = 456.dp).fillMaxSize().background(palette.bg)
         .verticalScroll(rememberScrollState()).padding(12.dp), Arrangement.spacedBy(8.dp)) {
-        Label("Custom grid", 27, palette.ink, bold = true)
+        Label(stringResource(R.string.custom_grid), 27, palette.ink, bold = true)
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val side = with(LocalDensity.current) { (maxWidth.roundToPx() / EDITOR_COLS).toDp() }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -124,26 +163,27 @@ fun CustomScreen(
                         }
                         trackPointer(down) { point -> point.segments { _, to -> trace(to) } }
                     }
-                }.semantics { contentDescription = "Shape editor" }) {
+                }.semantics { contentDescription = editorDescription }) {
                     repeat(EDITOR_ROWS) { r -> Row {
                         repeat(EDITOR_COLS) { c ->
                             val cell = Cell(r, c)
                             val filled = cell in shape
+                            val position = stringResource(R.string.across_row_column, r + 1, c + 1)
                             val status = when (cell) {
-                                in errorCells -> "error"
-                                in constrained.orEmpty() -> "constrained"
+                                in errorCells -> stringResource(R.string.shape_error)
+                                in constrained.orEmpty() -> stringResource(R.string.shape_constrained)
                                 else -> null
                             }
                             Box(Modifier.size(side).testTag("ecell:$r:$c").semantics {
                                 role = Role.Button
-                                contentDescription = "Row ${r + 1}, column ${c + 1}"
+                                contentDescription = position
                                 selected = filled
                                 if (status != null) stateDescription = status
                                 if (busy) disabled() else onClick { edit(cell, cell !in shape); true }
                             }.padding(1.dp).background(if (filled) palette.accent else palette.bg, editorCellOutline)
                                 .border(1.4.dp, if (filled) palette.accent else palette.hairline, editorCellOutline),
                                 contentAlignment = Alignment.Center) {
-                                if (status != null) Label(if (status == "error") "!" else "×", 20,
+                                if (status != null) Label(if (cell in errorCells) "!" else "×", 20,
                                     palette.onAccent, Modifier.clearAndSetSemantics {}, bold = true, fixed = true)
                             }
                         }
@@ -151,39 +191,48 @@ fun CustomScreen(
                 }
             }
         }
-        if (errors.isNotEmpty()) EditorMessage("shape-errors", errors.joinToString("\n") { it.message }, palette)
-        if (constrained != null) EditorMessage("no-fill", "No words fit this shape. Try changing the marked cells.", palette)
-        Menu("generate", if (busy) "Generating…" else "Generate", palette, accent = true,
+        if (errors.isNotEmpty()) EditorMessage("shape-errors", errors.joinToString("\n") { it.localized(resources) }, palette)
+        if (constrained != null) EditorMessage("no-fill", stringResource(R.string.shape_no_fill), palette)
+        Menu("generate", stringResource(if (busy) R.string.generating else R.string.generate), palette, accent = true,
             enabled = !busy && shape.isNotEmpty() && errors.isEmpty(), alignment = Alignment.Center) {
             fill(shape, Random.nextInt(1 shl 24))
         }
         filled?.let { (level, canonical) ->
-            Menu("play-custom", "Play", palette, accent = true) { play(level, canonical) }
+            Menu("play-custom", stringResource(R.string.play), palette, accent = true) { play(level, canonical) }
             ShareMenu(palette, canonical)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(code, Modifier.weight(1f).testTag("code-input")
-                .semantics { contentDescription = "Share code" }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
+                .semantics { contentDescription = shareCode }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = TextStyle(color = palette.ink, fontSize = 16.sp), cursorBrush = SolidColor(palette.ink),
                 decorator = { field ->
                     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.surface, RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                        if (input.isEmpty()) Label("Share code", 16, palette.ink, Modifier.clearAndSetSemantics {})
+                        if (input.isEmpty()) Label(shareCode, 16, palette.ink, Modifier.clearAndSetSemantics {})
                         field()
                     }
                 })
-            Menu("import", "Import", palette, accent = true, enabled = !busy,
+            Menu("import", stringResource(R.string.import_code), palette, accent = true, enabled = !busy,
                 modifier = Modifier, alignment = Alignment.Center) {
                 val decoded = runCatching { ShareCode.decode(input) }.getOrNull()
-                if (decoded == null || decoded.cells.isEmpty()) codeError = "Invalid share code."
+                if (decoded == null || decoded.cells.isEmpty()) codeError = resources.getString(R.string.invalid_code)
                 else if (!ShareCode.isCurrent(decoded))
-                    codeError = "This code uses a different generator or dictionary version."
+                    codeError = resources.getString(R.string.old_code)
                 else fill(decoded.cells, decoded.seed, ShareCode.encode(decoded.cells, decoded.seed))
             }
         }
         codeError?.let { EditorMessage("code-error", it, palette) }
     }
 }
+
+private fun ShapeError.localized(resources: Resources): String = resources.getString(when {
+    message == "empty shape" -> R.string.shape_empty
+    message == "larger than the 9x7 box" -> R.string.shape_too_large
+    message == "cell in no run" -> R.string.shape_isolated_cell
+    message == "not connected" -> R.string.shape_disconnected
+    message.startsWith("run of ") -> R.string.shape_run_length
+    else -> R.string.shape_invalid
+}, cells.size)
 
 @Composable
 private fun EditorMessage(tag: String, text: String, p: Palette) =

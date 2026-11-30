@@ -20,6 +20,7 @@ import androidx.core.view.WindowCompat
 import com.miklushov.wordwisp.BloomSave
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.Stamp
+import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
@@ -128,6 +129,7 @@ class F15PlayerTest {
     fun doubleTappingSettingsHomeDoesNotOpenTheFadingDailyCard() = withWindow { host ->
         val engine = host.motionEngine()
         val prefs = host.getSharedPreferences("f15-home", Context.MODE_PRIVATE)
+        check(prefs.edit().putString(LANGUAGE_KEY, "en").commit())
         val store = ProgressStore(prefs)
         store.saveSettings(GameSettings(sound = false, haptics = false))
         setContent { App(engine, prefs, today = { launchDate }, now = { 0L }) }
@@ -154,6 +156,7 @@ class F15PlayerTest {
     @Test fun aQuickSettingsTapStillShowsThePressSpring() = withWindow { host ->
         val engine = host.motionEngine()
         val prefs = host.getSharedPreferences("f15-press", Context.MODE_PRIVATE)
+        check(prefs.edit().putString(LANGUAGE_KEY, "en").commit())
         val store = ProgressStore(prefs)
         store.saveSettings(GameSettings(sound = false, haptics = false))
         setContent { App(engine, prefs, today = { launchDate }, now = { 0L }) }

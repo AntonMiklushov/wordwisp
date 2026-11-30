@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.res.stringResource
+import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.Trace
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -173,8 +175,8 @@ internal fun PlayArea(
                 val canSubmit = inputEnabled && tracing && finger == null
                 var wordModifier = if (tapMode) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("submit") else Modifier
                 if (tapMode || canSubmit) wordModifier = wordModifier.clickable(
-                    enabled = canSubmit, role = Role.Button, onClickLabel = "Submit word") { finish(true) }
-                Label(word.ifEmpty { "Submit" }, 24, p.onAccent, wordModifier.graphicsLayer {
+                    enabled = canSubmit, role = Role.Button, onClickLabel = stringResource(R.string.submit_word)) { finish(true) }
+                Label(word.ifEmpty { stringResource(R.string.submit) }, 24, p.onAccent, wordModifier.graphicsLayer {
                     uniformScale(shown)
                     alpha = if (tracing || word.isEmpty()) 1f else dismiss.value
                     if (!tracing) translationX = (sin(dismiss.value * PI * 6) * dismiss.value * 8.dp.toPx()).toFloat()
@@ -216,11 +218,14 @@ internal fun PlayArea(
                     shuffling = false
                 }
             }
+            val wheelDescription = stringResource(R.string.letter_wheel)
+            val submitLabel = stringResource(R.string.submit_word)
+            val undoLabel = stringResource(R.string.undo_letter)
             Box(Modifier.align(Alignment.TopCenter).size(side).testTag("wheel").semantics {
-                contentDescription = "Letter wheel"
+                contentDescription = wheelDescription
                 if (!inputEnabled) disabled() else customActions = listOf(
-                    CustomAccessibilityAction("Submit word") { withSelection { finish(true) } },
-                    CustomAccessibilityAction("Undo last letter") { withSelection(::deselect) },
+                    CustomAccessibilityAction(submitLabel) { withSelection { finish(true) } },
+                    CustomAccessibilityAction(undoLabel) { withSelection(::deselect) },
                 )
             }.onGloballyPositioned { wheelOrigin = it.positionInWindow() }.pointerInput(inputEnabled) {
                 awaitEachGesture {
@@ -350,10 +355,10 @@ internal fun PlayArea(
                     }
                 }
             }
-            Control("Shuffle", p, Modifier.align(Alignment.TopCenter)
+            Control("shuffle", stringResource(R.string.shuffle), p, Modifier.align(Alignment.TopCenter)
                 .offset(y = (side - shuffleSize) / 2).size(shuffleSize), inputEnabled, ::changeOrder)
             Box(Modifier.align(Alignment.BottomStart)) {
-                Control("Bonus words", p, Modifier.size(52.dp), inputEnabled, onBonus)
+                Control("bonus words", stringResource(R.string.bonus_words), p, Modifier.size(52.dp), inputEnabled, onBonus)
                 Box(Modifier.align(Alignment.TopStart).offset(y = (-4).dp)
                     .onGloballyPositioned {
                         badgeCenter = it.positionInWindow() + Offset(it.size.width / 2f, it.size.height / 2f)
@@ -363,7 +368,7 @@ internal fun PlayArea(
                     .background(p.accent, CircleShape).padding(horizontal = 5.dp),
                     contentAlignment = Alignment.Center) { Label(bonus.toString(), 12, p.onAccent, bold = true) }
             }
-            if (onHint != null) Control("Hint", p, Modifier.align(Alignment.BottomEnd).size(52.dp), inputEnabled, onHint)
+            if (onHint != null) Control("hint", stringResource(R.string.hint), p, Modifier.align(Alignment.BottomEnd).size(52.dp), inputEnabled, onHint)
             for (flight in bonusFlights) key(flight) {
                 val elapsed = remember { Animatable(0f) }
                 val duration = 300 + flight.word.lastIndex * 24

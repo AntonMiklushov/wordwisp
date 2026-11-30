@@ -1,6 +1,7 @@
 package com.miklushov.wordwisp.ui
 
 import android.content.*
+import android.content.res.Configuration
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -30,7 +31,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
@@ -48,6 +50,8 @@ import com.miklushov.wordwisp.*
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.*
 import java.time.LocalDate
+import java.time.format.TextStyle as DateTextStyle
+import java.util.Locale
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.*
 import kotlinx.coroutines.*
@@ -63,9 +67,18 @@ fun App(
     engine: Engine, prefs: SharedPreferences, today: () -> LocalDate,
     now: () -> Long = { System.currentTimeMillis() }, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
     bootCount: () -> Int? = LocalContext.current.let { context -> { context.bootCount() } },
+) = App(prefs, today, now, monotonic, bootCount) { Result.success(engine) }
+
+@Composable
+internal fun App(
+    prefs: SharedPreferences, today: () -> LocalDate,
+    now: () -> Long = { System.currentTimeMillis() }, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
+    bootCount: () -> Int? = LocalContext.current.let { context -> { context.bootCount() } },
+    engineFor: @Composable (String) -> Result<Engine>?,
 ) {
-    val store = remember(prefs) { ProgressStore(prefs) }
-    var settings by remember(store) { mutableStateOf(store.settings()) }
+    var language by remember(prefs) { mutableStateOf(prefs.gameLanguage()) }
+    val store = remember(prefs, language) { ProgressStore(prefs, language ?: "en") }
+    var settings by remember(prefs) { mutableStateOf(store.settings()) }
     var screen by rememberSaveable { mutableStateOf(store.activeRoute() ?: "home") }
     var navigated by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(today()) }
@@ -73,6 +86,12 @@ fun App(
     LaunchedEffect(observedToday) { date = observedToday }
     val currentToday by rememberUpdatedState(today)
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val resources = remember(context, configuration, language) {
+        context.createConfigurationContext(Configuration(configuration).apply {
+            setLocale(Locale.forLanguageTag(language ?: "en"))
+        }).resources
+    }
     val lifecycle = activityLifecycle()
     DisposableEffect(context, lifecycle) {
         val receiver = object : BroadcastReceiver() {
@@ -88,8 +107,8 @@ fun App(
         }
     }
     val assets = context.assets
-    val notices by produceState<String?>(null, assets) {
-        value = withContext(Dispatchers.IO) { assets.open("NOTICES.txt").bufferedReader().use { it.readText() } }
+    val notices by load(assets, Dispatchers.IO) {
+        assets.open("NOTICES.txt").bufferedReader().use { it.readText() }
     }
     fun open(page: String, dismissBloom: Boolean = false) {
         if (page == "home" || page == "archive" || page == "stats") date = today()
@@ -105,12 +124,24 @@ fun App(
         settings = next
     }
 
-    val feedback = rememberFeedback(settings)
-    BackHandler(enabled = screen != "home") {
-        feedback(Beat.Back, 0)
-        home()
+    fun chooseLanguage(next: String) {
+        val firstLaunch = language == null
+        prefs.edit().putString(LANGUAGE_KEY, next).apply()
+        language = next
+        screen = ProgressStore(prefs, next).activeRoute() ?: if (firstLaunch) "home" else "settings"
+        date = today()
+        navigated = true
     }
-    CompositionLocalProvider(LocalGameSettings provides settings, LocalFeedback provides feedback) {
+
+    val feedback = rememberFeedback(settings)
+    BackHandler(enabled = language == null || screen != "home") {
+        if (language != null) {
+            feedback(Beat.Back, 0)
+            home()
+        }
+    }
+    CompositionLocalProvider(LocalResources provides resources,
+        LocalGameSettings provides settings, LocalFeedback provides feedback) {
         val palette = rememberPalette(Tier.MEDIUM.ordinal)
         val activity = LocalActivity.current
         val dark = settings.dark()
@@ -122,7 +153,7 @@ fun App(
                 }
             }
         }
-        val entrance = remember(screen) { Animatable(if (navigated) 0f else 1f) }
+        val entrance = remember(screen, language) { Animatable(if (navigated) 0f else 1f) }
         val entering by remember(entrance) { derivedStateOf { entrance.value < 1f } }
         LaunchedEffect(entrance) { entrance.animateTo(1f, tween(235, easing = LinearOutSlowInEasing)) }
         val hidden = if (entering) Modifier.semantics { hideFromAccessibility() } else Modifier
@@ -131,73 +162,89 @@ fun App(
                 alpha = entrance.value
                 translationY = 12.dp.toPx() * (1f - alpha)
             }, contentAlignment = Alignment.TopCenter) {
-            when (screen) {
-                "home" -> HomeScreen(engine, store, date, palette, solved = { prefs.contains("result:daily:$it") }) { destination ->
+            val page = if (language == null) "language" else screen
+            val engineResult = when (page) {
+                "language", "archive", "stats", "settings", "about", "notices" -> null
+                else -> engineFor(checkNotNull(language))
+            }
+            val engine = engineResult?.getOrNull()
+            when (page) {
+                "language" -> LanguagePicker(palette, ::chooseLanguage)
+                "home" -> if (engine == null) Loading(if (engineResult == null) R.string.loading else R.string.puzzles_unavailable)
+                else HomeScreen(engine, store, date, palette, solved = store::hasDailyResult) { destination ->
                     if (destination == "daily") {
                         val launch = today()
                         open(if (launch < launchDate) "preview:0" else "daily:${launch.dailyIndex()}")
                     } else open(destination)
                 }
                 "bloom" -> {
-                    BloomScreen(engine, store, now, monotonic, bootCount) { open("home", dismissBloom = true) }
+                    if (engine == null) Loading(if (engineResult == null) R.string.loading else R.string.bloom_unavailable)
+                    else BloomScreen(engine, store, now, monotonic, bootCount) { open("home", dismissBloom = true) }
                 }
-                "custom" -> CustomScreen(engine, onPlay = { level, code ->
+                "custom" -> if (engine == null) Loading(if (engineResult == null) R.string.loading else R.string.puzzle_unavailable)
+                else CustomScreen(engine, onPlay = { level, code ->
                     val route = "custom:$code"
                     store.rememberLevel(route, level)
                     open(route)
-                }, Modifier.testTag("custom-screen"), previewFill = true)
+                }, Modifier.testTag("custom-screen"), previewFill = true, store = store)
                 "archive" -> LazyColumn(Modifier.widthIn(max = 540.dp).fillMaxSize().testTag("archive-screen"),
                     contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { Label("Archive", 27, palette.ink, bold = true) }
+                    item { Label(stringResource(R.string.archive), 27, palette.ink, bold = true) }
                     val archiveSize = date.archiveSize()
-                    if (archiveSize == 0) item { Label("No past dailies", 16, palette.muted) }
+                    if (archiveSize == 0) item { Label(stringResource(R.string.no_past_dailies), 16, palette.muted) }
                     items(archiveSize) { offset ->
                         val index = archiveSize - offset - 1
                         Menu("archive:${index + 1}", dailyTitle(index), palette) { open("archive:$index") }
                     }
-                    item { Menu("home", "Home", palette, onClick = home) }
+                    item { Menu("home", stringResource(R.string.home), palette, onClick = home) }
                 }
                 "stats" -> {
                     val history by produceState<Pair<DailyStats, List<Long>>?>(null, store, date) {
                         value = withContext(Dispatchers.Default) { store.history(date) }
                     }
                     val loaded = history
-                    if (loaded == null) Loading("Loading") else Page("stats-screen", palette, "Stats", home) {
+                    if (loaded == null) Loading(R.string.loading) else Page("stats-screen", palette, stringResource(R.string.stats), home) {
                         val (stats, times) = loaded
-                        for (text in listOf("Played: ${stats.played}", "Completed: ${stats.completed}",
-                            "Current streak: ${stats.current}", "Max streak: ${stats.longest}",
-                            "Current clean streak: ${stats.clean}", "Max clean streak: ${stats.longestClean}")) {
+                        for (text in listOf(stringResource(R.string.played, stats.played), stringResource(R.string.completed, stats.completed),
+                            stringResource(R.string.current_streak, stats.current), stringResource(R.string.max_streak, stats.longest),
+                            stringResource(R.string.current_clean_streak, stats.clean), stringResource(R.string.max_clean_streak, stats.longestClean))) {
                             Label(text, 17, palette.ink)
                         }
-                        Label("Solve times", 17, palette.ink, bold = true)
-                        Label("Under 1 min: ${times.count { it < 60 }}", 16, palette.ink)
-                        Label("1–4 min: ${times.count { it in 60L..<300L }}", 16, palette.ink)
-                        Label("5 min or more: ${times.count { it >= 300 }}", 16, palette.ink)
+                        Label(stringResource(R.string.solve_times), 17, palette.ink, bold = true)
+                        Label(stringResource(R.string.under_one_minute, times.count { it < 60 }), 16, palette.ink)
+                        Label(stringResource(R.string.one_to_four_minutes, times.count { it in 60L..<300L }), 16, palette.ink)
+                        Label(stringResource(R.string.five_minutes_or_more, times.count { it >= 300 }), 16, palette.ink)
                     }
                 }
-                "settings" -> Page("settings-screen", palette, "Settings", home) {
-                    Toggle("tapMode", "Tap mode", settings.tapMode, palette) { update(settings.copy(tapMode = it)) }
-                    Toggle("sound", "Sound", settings.sound, palette) { update(settings.copy(sound = it)) }
-                    Toggle("haptics", "Haptics", settings.haptics, palette) { update(settings.copy(haptics = it)) }
-                    Menu("setting:theme", "Theme · ${settings.theme.replaceFirstChar { it.titlecase() }}", palette) {
+                "settings" -> Page("settings-screen", palette, stringResource(R.string.settings), home) {
+                    Toggle("tapMode", stringResource(R.string.tap_mode), settings.tapMode, palette) { update(settings.copy(tapMode = it)) }
+                    Toggle("sound", stringResource(R.string.sound), settings.sound, palette) { update(settings.copy(sound = it)) }
+                    Toggle("haptics", stringResource(R.string.haptics), settings.haptics, palette) { update(settings.copy(haptics = it)) }
+                    Menu("setting:theme", stringResource(R.string.theme_current, stringResource(settings.theme.themeTitle())), palette) {
                         val themes = listOf("system", "light", "dark")
                         val next = themes[(themes.indexOf(settings.theme) + 1) % themes.size]
                         update(settings.copy(theme = next))
                     }
-                    Menu("about", "About", palette) { open("about") }
-                    Menu("licences", "Licences", palette) { open("notices") }
+                    val languageName = stringResource(if (language == "ru") R.string.russian else R.string.english)
+                    Menu("setting:language", stringResource(R.string.language_current, languageName), palette, multiline = true) {
+                        chooseLanguage(if (language == "ru") "en" else "ru")
+                    }
+                    Menu("about", stringResource(R.string.about), palette) { open("about") }
+                    Menu("licences", stringResource(R.string.licences), palette) { open("notices") }
                 }
-                "about" -> Page("about-screen", palette, "Wordwisp", home) {
+                "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home) {
                     @Suppress("DEPRECATION")
                     val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-                    Label("the clean one", 19, palette.ink)
-                    Label("Version $version · GPL-3.0", 16, palette.ink, multiline = true)
-                    Label("Works offline with no tracking.", 16, palette.ink, multiline = true)
+                    Label(stringResource(R.string.tagline), 19, palette.ink)
+                    Label(stringResource(R.string.version, version.orEmpty()), 16, palette.ink, multiline = true)
+                    Label(stringResource(R.string.offline), 16, palette.ink, multiline = true)
                 }
-                "notices" -> Page("notices", palette, home = home) {
-                    Label(notices ?: "Loading", 14, palette.ink, multiline = true)
+                "notices" -> Page("notices", palette, stringResource(R.string.licences), home) {
+                    Label(notices?.getOrNull() ?: stringResource(if (notices == null) R.string.loading
+                        else R.string.notices_unavailable), 14, palette.ink, multiline = true)
                 }
-                else -> key(screen) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
+                else -> if (engine == null) Loading(if (engineResult == null) R.string.loading else R.string.puzzle_unavailable)
+                else key(screen, store) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
             }
             if (entering) Box(Modifier.matchParentSize().pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -228,15 +275,15 @@ private fun PuzzleScreen(
         if (calendar) engine.daily(index)
         else store.level(progressKey) ?: engine.endless(checkNotNull(tier), index)
     }
-    val level = loaded?.getOrNull() ?: return Loading(if (loaded == null) "Loading" else "Puzzle unavailable")
+    val level = loaded?.getOrNull() ?: return Loading(if (loaded == null) R.string.loading else R.string.puzzle_unavailable)
 
     val progressState = remember { mutableStateOf(store.progress(progressKey, level)) }
     val progress by progressState
     var result by remember { mutableStateOf(store.result(progressKey)) }
     val subtitle = when {
-        code != null -> "Custom grid"
+        code != null -> stringResource(R.string.custom_grid)
         tier != null -> tier.levelTitle(index)
-        else -> "Daily ${dailyTitle(index)}"
+        else -> stringResource(R.string.daily, dailyTitle(index))
     }
     val reducedMotion = reducedBoardMotion()
     var showResult by remember { mutableStateOf(result != null) }
@@ -290,20 +337,27 @@ private fun PuzzleScreen(
             if (!reducedMotion) translationY = 36.dp.toPx() * (1f - resultMotion.value)
         }, contentAlignment = Alignment.TopCenter) {
             Page("result", palette, home = home) {
-                Label("Solved", 30, palette.ink, bold = true)
+                Label(stringResource(R.string.solved), 30, palette.ink, bold = true)
                 Label(subtitle, 17, palette.muted)
                 val total = level.words.size
-                Label("$total/$total words · +${progress.bonusCount} bonus", 17, palette.ink)
+                val ratio = stringResource(R.string.count_out_of, total, total)
+                val bonus = pluralStringResource(R.plurals.bonus_count, progress.bonusCount, progress.bonusCount)
+                Label(stringResource(R.string.puzzle_summary,
+                    pluralStringResource(R.plurals.solved_words, total, ratio), bonus), 17, palette.ink, multiline = true)
+                if (calendar) {
+                    val hints = progress.hinted.size
+                    Label(pluralStringResource(R.plurals.hints, hints, hints), 17, palette.ink)
+                }
                 Label(solved.seconds.minutesSeconds(), 17, palette.ink)
                 if (code != null) ShareMenu(palette, code, code = true) else if (calendar) {
                     val squares = level.words.joinToString("") { word ->
                         if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
                     }
                     val hints = progress.hinted.size
-                    val share = "Wordwisp ${dailyTitle(index)}\n$squares  $total/$total\n" +
-                        "+${progress.bonusCount} bonus · $hints ${if (hints == 1) "hint" else "hints"} · streak ${solved.streak}"
-                    ShareMenu(palette, share)
-                } else if (tier != null) Menu("next", "Next", palette, accent = true) {
+                    ShareMenu(palette, stringResource(R.string.daily_share, dailyTitle(index), squares, ratio, bonus,
+                        pluralStringResource(R.plurals.hints, hints, hints),
+                        pluralStringResource(R.plurals.share_streak, solved.streak, solved.streak)))
+                } else if (tier != null) Menu("next", stringResource(R.string.next), palette, accent = true) {
                     store.advance(tier, index, route)
                     store.closeBoard()
                     navigate("endless:${tier.name}:${index + 1}")
@@ -336,10 +390,10 @@ internal fun DisposableEffectScope.observe(
 }
 
 @Composable
-internal fun Loading(text: String) {
+internal fun Loading(message: Int) {
     val p = rememberPalette(Tier.MEDIUM.ordinal)
     Box(Modifier.fillMaxSize().background(p.bg), contentAlignment = Alignment.Center) {
-        Label(text, 17, p.ink, if (text == "Loading") Modifier.testTag("loading") else Modifier)
+        Label(stringResource(message), 17, p.ink, if (message == R.string.loading) Modifier.testTag("loading") else Modifier)
     }
 }
 
@@ -348,7 +402,7 @@ internal fun Long.minutesSeconds() = "${this / 60}:${(this % 60).toString().padS
 @Composable
 internal fun ShareMenu(p: Palette, text: String, code: Boolean = false) {
     val context = LocalContext.current
-    Menu(if (code) "share-code" else "share", if (code) text else "Share", p,
+    Menu(if (code) "share-code" else "share", if (code) text else stringResource(R.string.share), p,
         accent = true, description = text.takeUnless { code }, multiline = code) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         context.startActivity(Intent.createChooser(send, null))
@@ -361,7 +415,7 @@ internal fun Page(tag: String, p: Palette, title: String? = null, home: (() -> U
         .verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(8.dp)) {
         if (title != null) Label(title, 27, p.ink, bold = true)
         content()
-        if (home != null) Menu("home", "Home", p, onClick = home)
+        if (home != null) Menu("home", stringResource(R.string.home), p, onClick = home)
     }
 
 @Composable
@@ -390,7 +444,7 @@ private fun Toggle(name: String, text: String, on: Boolean, p: Palette, change: 
         }.background(p.surface, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp),
         Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Label(text, 17, p.ink)
-        Label(if (on) "On" else "Off", 16, p.muted)
+        Label(stringResource(if (on) R.string.on else R.string.off), 16, p.muted)
     }
 }
 
@@ -419,9 +473,39 @@ private fun Modifier.pressScale(interaction: MutableInteractionSource, clicks: I
     return sizeIn(minWidth = 48.dp, minHeight = 48.dp).graphicsLayer { uniformScale(minOf(hold, pulse.value)) }
 }
 
-private fun dailyTitle(index: Int) = "#${index + 1} · ${weekday(index)}"
-internal fun Tier.title() = name.lowercase().replaceFirstChar { it.titlecase() }
-private fun Tier.levelTitle(index: Int) = "${title()} #${index + 1}"
+@Composable
+private fun LanguagePicker(p: Palette, choose: (String) -> Unit) {
+    Column(Modifier.widthIn(max = 360.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        Label(stringResource(R.string.wordmark), 31, p.ink, bold = true)
+        Menu("lang:en", stringResource(R.string.english), p, alignment = Alignment.Center) { choose("en") }
+        Menu("lang:ru", stringResource(R.string.russian), p, alignment = Alignment.Center) { choose("ru") }
+    }
+}
+
+@Composable
+internal fun weekday(index: Int) = dailyDate(index).dayOfWeek.getDisplayName(DateTextStyle.SHORT,
+    LocalResources.current.configuration.locales[0])
+
+@Composable
+private fun dailyTitle(index: Int) = stringResource(R.string.daily_title, index + 1, weekday(index))
+
+@Composable
+internal fun Tier.title() = stringResource(when (this) {
+    Tier.EASY -> R.string.easy
+    Tier.MEDIUM -> R.string.medium
+    Tier.HARD -> R.string.hard
+    Tier.EXPERT -> R.string.expert
+})
+
+@Composable
+private fun Tier.levelTitle(index: Int) = stringResource(R.string.tier_level, title(), index + 1)
+
+private fun String.themeTitle() = when (this) {
+    "light" -> R.string.theme_light
+    "dark" -> R.string.theme_dark
+    else -> R.string.theme_system
+}
 
 internal data class GameSettings(
     val tapMode: Boolean = false, val sound: Boolean = true, val haptics: Boolean = true,
@@ -603,12 +687,13 @@ internal fun PlayGame(
             else if (header >= 32.dp) Row(headerSize.padding(horizontal = 20.dp),
                 Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Column {
-                    Label("Wordwisp", 17, p.ink, bold = true)
+                    Label(stringResource(R.string.app_name), 17, p.ink, bold = true)
                     if (header >= 52.dp) Label(subtitle ?: level.tier.title(), 13, p.muted)
                 }
+                val countDescription = pluralStringResource(R.plurals.words_found, count, count, total)
                 Box(Modifier.background(p.surface, CircleShape).padding(horizontal = 11.dp, vertical = 6.dp)
-                    .semantics { contentDescription = "$count of $total words found" }) {
-                    Label("$count/$total", 14, p.ink)
+                    .semantics { contentDescription = countDescription }) {
+                    Label(stringResource(R.string.count_out_of, count, total), 14, p.ink)
                 }
             }
             Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
@@ -677,8 +762,8 @@ internal fun PlayGame(
                 properties = PopupProperties(focusable = true)) {
                 Column(Modifier.widthIn(min = 160.dp).heightIn(max = height * .7f).background(p.surface, RoundedCornerShape(16.dp))
                     .clickable { showBonus = false }.verticalScroll(rememberScrollState()).padding(20.dp)) {
-                    Label("Bonus words", 17, p.ink, bold = true)
-                    for (word in progress.bonus.ifEmpty { listOf("No bonus words yet") }) Label(word, 16, p.ink)
+                    Label(stringResource(R.string.bonus_words), 17, p.ink, bold = true)
+                    for (word in progress.bonus.ifEmpty { listOf(stringResource(R.string.no_bonus_words)) }) Label(word, 16, p.ink)
                 }
             }
         }
@@ -821,8 +906,9 @@ private fun Crossword(
         outgoing.map { (cell, letter) -> Triple(cell, letter, false) } +
             cells.map { (cell, letter) -> Triple(cell, letter, true) }
     }
+    val gridDescription = stringResource(R.string.crossword_grid)
     Box(Modifier.offset(topLeft.x.dp, topLeft.y.dp).size(grid.width, grid.height).testTag("grid")
-        .semantics { contentDescription = "Crossword grid" }) {
+        .semantics { contentDescription = gridDescription }) {
         for ((cell, letter, live) in visible) key(cell, !live && cell in cells) {
             val retained = cell in growth?.kept.orEmpty()
             val fadeAt = growth?.fadeAt
@@ -874,12 +960,14 @@ private fun Crossword(
                         cornerRadius = radius, style = Stroke(stroke, pathEffect = if (hinted) dash(density) else null),
                     )
                 }
+                val state = stringResource(if (solved) R.string.found else if (hinted) R.string.revealed else R.string.empty)
+                val position = stringResource(R.string.across_row_column, cell.r - firstRow + 1, cell.c - firstColumn + 1)
+                val description = if (shown) stringResource(R.string.cell_letter_position, letter, position) else position
                 Label(if (shown) letter else "", side.value.times(.5f).toInt().coerceAtLeast(1),
                     if (solved) p.onAccent else p.ink, Modifier.matchParentSize()
                         .then(if (live) Modifier.testTag("cell:${cell.r}:${cell.c}").semantics {
-                            stateDescription = if (solved) "Found" else if (hinted) "Revealed" else "Empty"
-                            val position = "Row ${cell.r - firstRow + 1}, column ${cell.c - firstColumn + 1}"
-                            contentDescription = if (shown) "$letter, $position" else position
+                            stateDescription = state
+                            contentDescription = description
                         } else Modifier.clearAndSetSemantics {})
                         .wrapContentSize(Alignment.Center).graphicsLayer {
                             uniformScale(glyphScale * bump.value)
@@ -929,19 +1017,19 @@ internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = M
 }
 
 @Composable
-internal fun Control(name: String, p: Palette, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) =
-    Box(modifier.menuClick(name.lowercase(), enabled, onClick)
-        .background(if (name == "Shuffle") p.bg else p.surface, CircleShape)
-        .semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+internal fun Control(tag: String, label: String, p: Palette, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) =
+    Box(modifier.menuClick(tag, enabled, onClick)
+        .background(if (tag == "shuffle") p.bg else p.surface, CircleShape)
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Spacer(Modifier.size(26.dp).drawWithCache {
             val u = size.width / 26f
             val stroke = Stroke(2.1f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            val question = if (name == "Hint") Path().apply {
+            val question = if (tag == "hint") Path().apply {
                 moveTo(9.5f*u, 10.5f*u)
                 cubicTo(9.5f*u, 6.5f*u, 16.5f*u, 6.5f*u, 16.5f*u, 10.5f*u)
                 cubicTo(16.5f*u, 12.6f*u, 13*u, 12.6f*u, 13*u, 14.3f*u)
             } else null
-            val shuffle = if (name == "Shuffle") Path().apply {
+            val shuffle = if (tag == "shuffle") Path().apply {
                 moveTo(2*u, 7*u); lineTo(7*u, 7*u); cubicTo(12*u, 7*u, 14*u, 19*u, 19*u, 19*u); lineTo(24*u, 19*u)
                 moveTo(20*u, 15*u); lineTo(24*u, 19*u); lineTo(20*u, 23*u)
                 moveTo(2*u, 19*u); lineTo(7*u, 19*u); quadraticTo(10*u, 19*u, 12*u, 16*u)
@@ -949,13 +1037,13 @@ internal fun Control(name: String, p: Palette, modifier: Modifier, enabled: Bool
                 moveTo(20*u, 3*u); lineTo(24*u, 7*u); lineTo(20*u, 11*u)
             } else null
             onDrawBehind {
-                when (name) {
-                    "Hint" -> {
+                when (tag) {
+                    "hint" -> {
                         drawRoundRect(p.ink, Offset(3*u, 3*u), Size(20*u, 20*u), CornerRadius(5*u), style = stroke)
                         drawPath(question!!, p.ink, style = stroke)
                         drawCircle(p.ink, stroke.width / 2, Offset(13*u, 18.2f*u))
                     }
-                    "Shuffle" -> drawPath(shuffle!!, p.ink, style = stroke)
+                    "shuffle" -> drawPath(shuffle!!, p.ink, style = stroke)
                     else -> {
                         drawCircle(p.ink, 8.5f*u, style = stroke)
                         drawLine(p.ink, Offset(9*u, 13*u), Offset(17*u, 13*u), stroke.width, StrokeCap.Round)

@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -30,14 +32,14 @@ import androidx.compose.ui.unit.sp
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.dailyIndex
 import com.miklushov.wordwisp.launchDate
-import com.miklushov.wordwisp.weekday
+import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.Cell
 import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.Tier
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 
-private data class DailyPreview(val cells: Set<Cell>, val filled: Set<Cell>, val status: String)
+private data class DailyPreview(val cells: Set<Cell>, val filled: Set<Cell>, val status: Int, val seconds: Long?)
 
 @Composable
 internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, palette: Palette,
@@ -53,12 +55,12 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
             val result = store.result(route)
             val found = progress.revealed - level.reveal.toSet()
             val status = when {
-                result != null -> "Solved · ${result.seconds.minutesSeconds()}"
-                found.isNotEmpty() || progress.bonusCount > 0 || progress.inputDate != null || store.elapsed(route) > 0 -> "Continue"
-                else -> "Play"
+                result != null -> R.string.solved_time
+                found.isNotEmpty() || progress.bonusCount > 0 || progress.inputDate != null || store.elapsed(route) > 0 -> R.string.continue_game
+                else -> R.string.play
             }
             val filled = if (result != null) cells else found + words.filter { progress.revealed.containsAll(it) }.flatten()
-            DailyPreview(cells, filled, status)
+            DailyPreview(cells, filled, status, result?.seconds)
         }
     }
     val best = remember(store) { store.bloomScores().firstOrNull()?.score }
@@ -87,9 +89,10 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
             HomeRow(Modifier.heightIn(min = 48.dp)) {
                 Row(Modifier.padding(end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     HomeGlyph("mark", if (dark) palette.accent else palette.strong, Modifier.size(32.dp))
-                    Label("wordwisp", 31, palette.ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, 31.sp))
+                    Label(stringResource(R.string.wordmark), 31, palette.ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, 31.sp))
                 }
-                Label("Streak ${store.streak(date)}", 13, palette.ink, Modifier.testTag("streak")
+                val streak = store.streak(date)
+                Label(pluralStringResource(R.plurals.streak, streak, streak), 13, palette.ink, Modifier.testTag("streak")
                     .background(palette.surface, CircleShape).padding(horizontal = 13.dp, vertical = 8.dp),
                     bold = true, multiline = true)
             }
@@ -147,11 +150,12 @@ private fun DailyCard(day: Int, tier: Tier, data: DailyPreview?, wide: Boolean, 
     val surface = if (dark) lerp(p.surface, p.accent, .19f) else p.accent
     Column(Modifier.fillMaxWidth().menuClick("daily", onClick = play)
         .background(surface, RoundedCornerShape(28.dp)).padding(20.dp)) {
-        Label("Daily #${day + 1}", 34, ink, bold = true, multiline = true)
-        Label("${weekday(day)} · ${tier.title()}", 15, ink.copy(alpha = .87f), multiline = true)
+        Label(stringResource(R.string.daily_number, day + 1), 34, ink, bold = true, multiline = true)
+        Label(stringResource(R.string.daily_tier, weekday(day), tier.title()), 15, ink.copy(alpha = .87f), multiline = true)
         val opacity by animateFloatAsState(if (data == null) 0f else 1f, tween(145))
+        val previewDescription = stringResource(R.string.daily_preview)
         Canvas(Modifier.fillMaxWidth().height(if (wide) 236.dp else 164.dp).testTag("daily-preview")
-            .semantics { contentDescription = "Daily crossword silhouette" }.graphicsLayer { alpha = opacity }) {
+            .semantics { contentDescription = previewDescription }.graphicsLayer { alpha = opacity }) {
             val cells = data?.cells.orEmpty()
             if (cells.isEmpty()) return@Canvas
             val firstRow = cells.minOf(Cell::r)
@@ -175,29 +179,33 @@ private fun DailyCard(day: Int, tier: Tier, data: DailyPreview?, wide: Boolean, 
                 repeat(7) { offset ->
                     val index = day - day % 7 + offset
                     val state = when {
-                        index == day -> "today"
-                        index > day -> "upcoming"
-                        solved(index) -> "solved"
-                        else -> "missed"
+                        index == day -> R.string.today
+                        index > day -> R.string.upcoming
+                        solved(index) -> R.string.solved_state
+                        else -> R.string.missed
                     }
+                    val dayLabel = weekday(index)
+                    val dayStatus = stringResource(state)
                     Canvas(Modifier.size(12.dp).semantics {
-                        contentDescription = weekday(index)
-                        stateDescription = state
+                        contentDescription = dayLabel
+                        stateDescription = dayStatus
                     }) {
                         val radius = size.minDimension / 2
                         when (state) {
-                            "solved" -> drawCircle(ink, radius * .73f)
-                            "today" -> {
+                            R.string.solved_state -> drawCircle(ink, radius * .73f)
+                            R.string.today -> {
                                 drawCircle(ink, radius - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
                                 drawCircle(ink, radius * .33f)
                             }
-                            "missed" -> drawCircle(ink.copy(alpha = .52f), radius * .62f, style = Stroke(1.dp.toPx()))
+                            R.string.missed -> drawCircle(ink.copy(alpha = .52f), radius * .62f, style = Stroke(1.dp.toPx()))
                             else -> drawCircle(ink.copy(alpha = .25f), radius * .63f)
                         }
                     }
                 }
             }
-            Label(data?.status ?: "Play", 14, surface, Modifier.background(ink, CircleShape)
+            val status = if (data?.seconds != null) stringResource(data.status, data.seconds.minutesSeconds())
+                else stringResource(data?.status ?: R.string.play)
+            Label(status, 14, surface, Modifier.background(ink, CircleShape)
                 .padding(horizontal = 16.dp, vertical = 10.dp), bold = true, multiline = true)
         }
     }
@@ -210,7 +218,7 @@ private fun HomeTiles(store: ProgressStore, best: Int?, p: Palette, dark: Boolea
     Column(modifier, Arrangement.spacedBy(gap)) {
         Column(Modifier.fillMaxWidth().tileEnter(entrance, .1f).background(p.surface, RoundedCornerShape(22.dp))
             .padding(14.dp), Arrangement.spacedBy(10.dp)) {
-            Label("Endless", 20, p.ink, Modifier.padding(start = 2.dp), bold = true)
+            Label(stringResource(R.string.endless), 20, p.ink, Modifier.padding(start = 2.dp), bold = true)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val spacing = 6.dp
                 val chipWidth = with(LocalDensity.current) { 12.sp.toDp() } * 4.5f + 10.dp
@@ -226,14 +234,14 @@ private fun HomeTiles(store: ProgressStore, best: Int?, p: Palette, dark: Boolea
                             .background(background, RoundedCornerShape(12.dp)).padding(5.dp),
                             Arrangement.Center, Alignment.CenterHorizontally) {
                             Label(tier.title(), 12, ink, bold = true, autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
-                            Label("#${index + 1}", 12, ink.copy(alpha = .85f), autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
+                            Label(stringResource(R.string.level_number, index + 1), 12, ink.copy(alpha = .85f), autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
                         }
                     }
                 }
             }
         }
         Row(Modifier.tileEnter(entrance, .22f), Arrangement.spacedBy(gap)) {
-            for ((name, label) in listOf("bloom" to "Bloom", "custom" to "Custom grid")) {
+            for ((name, label) in listOf("bloom" to R.string.bloom, "custom" to R.string.custom_grid)) {
                 val bloom = name == "bloom"
                 val tint = rememberPalette(if (bloom) Tier.HARD.ordinal else Tier.EXPERT.ordinal)
                 val surface = lerp(tint.surface, tint.accent, if (dark) .11f else .28f)
@@ -242,20 +250,20 @@ private fun HomeTiles(store: ProgressStore, best: Int?, p: Palette, dark: Boolea
                     Arrangement.spacedBy(4.dp)) {
                     HomeGlyph(name, if (dark) tint.accent else tint.strong, Modifier.size(31.dp))
                     HomeRow {
-                        Label(label, 16, p.ink, bold = true, multiline = true)
-                        if (bloom && best != null) Label("best $best", 11, p.ink, multiline = true)
+                        Label(stringResource(label), 16, p.ink, bold = true, multiline = true)
+                        if (bloom && best != null) Label(stringResource(R.string.home_best, best), 11, p.ink, multiline = true)
                     }
                 }
             }
         }
         HomeRow(Modifier.tileEnter(entrance, .34f), Arrangement.SpaceEvenly) {
-            for ((name, label) in listOf("archive" to "Archive", "stats" to "Stats", "settings" to "Settings")) {
+            for ((name, label) in listOf("archive" to R.string.archive, "stats" to R.string.stats, "settings" to R.string.settings)) {
                 Column(Modifier.menuClick(name) { open(name) }.padding(horizontal = 8.dp),
                     Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally) {
                     Box(Modifier.size(48.dp).background(p.surface, CircleShape), contentAlignment = Alignment.Center) {
                         HomeGlyph(name, p.ink, Modifier.size(24.dp))
                     }
-                    Label(label, 12, p.ink, bold = true, multiline = true)
+                    Label(stringResource(label), 12, p.ink, bold = true, multiline = true)
                 }
             }
         }

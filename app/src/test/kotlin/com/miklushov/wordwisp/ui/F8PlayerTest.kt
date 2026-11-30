@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.launchDate
 import org.junit.Assert.*
@@ -63,7 +64,7 @@ class F8PlayerTest {
         val saved = session.prefs.value
         assertTrue(saved.contains("bloom-run"))
         val restored = requireNotNull(activity).getSharedPreferences("F8-after-kill", Context.MODE_PRIVATE)
-        assertTrue(restored.edit().clear().commit())
+        assertTrue(restored.edit().clear().putString(LANGUAGE_KEY, "en").commit())
         val checkpoint = SharedPreferences.OnSharedPreferenceChangeListener { prefs, changed ->
             if (changed == "bloom-run" && !prefs.contains(changed)) {
                 // The first disk write can land before the process reaches the next edit.
@@ -88,7 +89,7 @@ class F8PlayerTest {
         runAndroidComposeUiTest<ComponentActivity> {
             val host = requireNotNull(activity)
             val prefs = host.getSharedPreferences("F8", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().putBoolean("sound", false).putBoolean("haptics", false).commit())
+            check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("sound", false).putBoolean("haptics", false).commit())
             fun read(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
             val engine = Engine(read("lexicon"), read("certified"), read("dailies"))
             val session = Session(prefs)

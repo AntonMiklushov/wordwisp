@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.engine.Engine
 import java.time.LocalDate
 import org.junit.Assert.*
@@ -73,7 +74,7 @@ class F7PlayerTest {
         runAndroidComposeUiTest<ComponentActivity> {
             val host = requireNotNull(activity)
             val prefs = host.getSharedPreferences("F7", Context.MODE_PRIVATE)
-            prefs.edit().clear().putBoolean("tapMode", true).putBoolean("sound", false).putBoolean("haptics", false).commit()
+            prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("tapMode", true).putBoolean("sound", false).putBoolean("haptics", false).commit()
             fun read(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
             val session = Session(Engine(read("lexicon"), read("certified"), read("dailies")), prefs)
             val mounted = mutableStateOf(true)

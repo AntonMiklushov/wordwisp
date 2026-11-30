@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.*
+import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.engine.Cell
 import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.ShareCode
@@ -339,7 +340,7 @@ class F6PlayerTest {
     ) = runAndroidComposeUiTest<ComponentActivity> {
         val host = requireNotNull(activity)
         val prefs = host.getSharedPreferences("F6", Context.MODE_PRIVATE)
-        prefs.edit().clear().putBoolean("tapMode", true).putBoolean("sound", false).putBoolean("haptics", false).commit()
+        prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("tapMode", true).putBoolean("sound", false).putBoolean("haptics", false).commit()
         val session = Session(realEngine(host), prefs, date)
         val observedPrefs = if (!observeStatsReads) prefs else object : SharedPreferences by prefs {
             override fun getString(key: String, defValue: String?): String? {

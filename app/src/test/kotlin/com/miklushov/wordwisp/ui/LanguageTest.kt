@@ -33,7 +33,8 @@ class LanguageTest {
     private val monday = LocalDate.of(2026, 11, 30)
     private val latin = Regex("\\p{IsLatin}")
     private val cyrillic = Regex("\\p{IsCyrillic}")
-    private val wordmark = Regex("\\bwordwisp\\b", RegexOption.IGNORE_CASE)
+    // The wordmark and the owner's tagline stay in English by design.
+    private val wordmark = Regex("\\bwordwisp\\b|\\bthe clean one\\b", RegexOption.IGNORE_CASE)
     private val textNode = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
 
     @Test fun o1FreshPickerPersistsAndLegacyProgressDefaultsToEnglish() {

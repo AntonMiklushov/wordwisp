@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.core.view.WindowCompat
 import com.miklushov.wordwisp.ProgressStore
+import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.engine.BloomKind
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.BloomStage
@@ -119,8 +120,14 @@ class MotionBloomTest {
     }
 
     private class Run(val engine: Engine, val prefs: SharedPreferences) {
-        val before = BloomRun.start(engine, seed = 0L, now = 0L)
-        @Volatile var now = 0L
+        // The app seeds a run with its start time; pick the first seed whose first clear grows the wheel and board.
+        val seed = (0L..500L).first { seed ->
+            val first = engine.bloomStart(seed)
+            val next = engine.bloomNext(seed, first)
+            next.kind == BloomKind.GROW && next.wheel.length > first.wheel.length && next.words.size > first.words.size + 1
+        }
+        val before = BloomRun.start(engine, seed = seed, now = seed)
+        @Volatile var now = seed
         lateinit var after: BloomRun
         fun saved() = runBlocking { ProgressStore(prefs).bloom()?.run }
         fun snapshot() = prefs.getString("bloom-run", null)
@@ -130,15 +137,15 @@ class MotionBloomTest {
         val host = requireNotNull(activity)
         runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
         val prefs = host.getSharedPreferences("motion-bloom", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().commit())
+        check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").commit())
         val run = Run(host.motionEngine(), prefs)
         setContent { App(run.engine, prefs, today = { launchDate }, now = { run.now },
             monotonic = { run.now }, bootCount = { 1 }) }
         motionTag("mode:bloom").performClick()
         waitUntil("Bloom's first wheel is playable", 4_000) { motionTagExists("wheel") }
-        assertEquals("The run starts with the shipped seed-0 board", run.before, run.saved())
+        assertEquals("The run starts with the chosen seed's board", run.before, run.saved())
 
-        run.now = 12_000
+        run.now = run.seed + 12_000
         waitUntil("Bloom drained before the first solve", 3_000) { hp() < 1 }
         var expected = run.before.advance(run.now)
         for (word in run.before.stage.words.dropLast(1)) {

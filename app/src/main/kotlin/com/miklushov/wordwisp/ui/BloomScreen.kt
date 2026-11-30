@@ -14,8 +14,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.*
 import com.miklushov.wordwisp.engine.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -95,7 +101,7 @@ internal fun BloomScreen(
             if (!accepted) respond()
         }
     }
-    if (!ready) return Loading(if (failed) "Bloom unavailable" else "Loading")
+    if (!ready) return Loading(if (failed) R.string.bloom_unavailable else R.string.loading)
 
     val lifecycle = activityLifecycle()
     fun tick() { queue.trySend(Input(clock())) }
@@ -147,27 +153,33 @@ private fun BloomContent(
         BackHandler(onBack = home)
         Page("bloom-result", p) {
             val scores = remember(run) { store.bloomScores() }
-            Label("Bloom", 30, p.ink, bold = true)
+            Label(stringResource(R.string.bloom), 30, p.ink, bold = true)
             Label(run.score.toString(), 30, p.ink, Modifier.testTag("score"), bold = true)
-            Label("Best ${scores.firstOrNull()?.score ?: run.score}", 18, p.muted, Modifier.testTag("best"))
+            Label(stringResource(R.string.bloom_best, scores.firstOrNull()?.score ?: run.score), 18, p.muted, Modifier.testTag("best"))
             if (save.personalBest) {
                 val feedback = rememberFeedback()
                 LaunchedEffect(run.seed) { feedback(Beat.Win, 0) }
                 val pop = eventMotion(run.seed, .7f, 1f, spring(.48f, 430f))
-                Label("✦ New personal best", 20, p.strong, Modifier.graphicsLayer { uniformScale(pop.value) }, bold = true)
+                Label(stringResource(R.string.bloom_personal_best), 20, p.strong, Modifier.graphicsLayer { uniformScale(pop.value) }, bold = true)
             }
-            Label("Stage ${run.stage.stage}", 17, p.ink, Modifier.testTag("stage"))
-            Label("${run.words} words", 17, p.ink)
-            Label("Longest ${run.longest.uppercase().ifEmpty { "–" }}", 17, p.ink)
-            Label("Best flow ${(run.bestFlow * 100).roundToInt()}%", 17, p.ink)
+            Label(stringResource(R.string.bloom_stage, run.stage.stage), 17, p.ink, Modifier.testTag("stage"))
+            val words = pluralStringResource(R.plurals.words, run.words, run.words)
+            Label(words, 17, p.ink)
+            Label(stringResource(R.string.bloom_longest, run.longest.uppercase().ifEmpty { "–" }), 17, p.ink)
+            Label(stringResource(R.string.bloom_best_flow, (run.bestFlow * 100).roundToInt()), 17, p.ink)
             val seconds = ((end - run.startedAt) / 1000).coerceAtLeast(0)
-            Label("Time ${seconds.minutesSeconds()}", 17, p.ink)
-            ShareMenu(p, "Wordwisp Bloom · ${run.score}\nStage ${run.stage.stage} · ${run.words} words")
-            Menu("bloom-again", "Play again", p, onClick = again)
-            Menu("home", "Home", p, onClick = home)
-            if (scores.isNotEmpty()) Label("Top scores", 21, p.ink, bold = true)
+            Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
+            ShareMenu(p, stringResource(R.string.bloom_share, run.score,
+                stringResource(R.string.bloom_stage, run.stage.stage), words))
+            Menu("bloom-again", stringResource(R.string.bloom_again), p, onClick = again)
+            Menu("home", stringResource(R.string.home), p, onClick = home)
+            if (scores.isNotEmpty()) Label(stringResource(R.string.bloom_scores), 21, p.ink, bold = true)
+            val datePattern = stringResource(R.string.score_date_pattern)
+            val locale = LocalResources.current.configuration.locales[0]
+            val dateFormat = remember(datePattern, locale) { DateTimeFormatter.ofPattern(datePattern, locale) }
             scores.forEachIndexed { i, entry ->
-                Label("${entry.score} · ${entry.date}", 16, p.ink, Modifier.testTag("bloom-top:$i"))
+                val date = runCatching { LocalDate.parse(entry.date).format(dateFormat) }.getOrDefault(entry.date)
+                Label(stringResource(R.string.bloom_score_date, entry.score, date), 16, p.ink, Modifier.testTag("bloom-top:$i"))
             }
         }
     }
@@ -193,10 +205,10 @@ private fun BloomHud(run: BloomRun, points: Points, p: Palette) {
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Label("Stage ${run.stage.stage}", 16, p.ink, Modifier.testTag("stage"), bold = true)
+            Label(stringResource(R.string.bloom_stage, run.stage.stage), 16, p.ink, Modifier.testTag("stage"), bold = true)
             Box(contentAlignment = Alignment.CenterEnd) {
                 Label(score.toString(), 20, p.ink, Modifier.testTag("score"), bold = true)
-                if (points.value > 0) Label("+${points.value}${if (points.rare) " ✦ Rare" else ""}", 14, p.strong,
+                if (points.value > 0) Label(stringResource(if (points.rare) R.string.bloom_rare_points else R.string.bloom_points, points.value), 14, p.strong,
                     Modifier.offset(x = (-34).dp).graphicsLayer {
                         alpha = 1f - float.value
                         translationY = (10.dp.toPx()) * (1f - 2f * float.value)
