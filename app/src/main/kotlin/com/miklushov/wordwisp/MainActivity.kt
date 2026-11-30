@@ -75,8 +75,9 @@ internal data class GameResult(val seconds: Long, val streak: Int) {
     fun encode() = json(seconds, streak).toString()
 }
 
-internal data class Stamp(val wall: Long, val mono: Long, val boot: Int) {
-    fun continues(previous: Stamp) = mono >= previous.mono && boot == previous.boot
+internal data class Stamp(val wall: Long, val mono: Long, val boot: Int, val deviceId: String) {
+    fun continues(previous: Stamp) =
+        mono >= previous.mono && boot == previous.boot && deviceId == previous.deviceId
 }
 
 internal data class BloomSave(
@@ -113,6 +114,7 @@ internal class ProgressStore(private val prefs: SharedPreferences) {
 
     fun level(key: String) = array("level:$key", JSONArray::level)
     fun activeRoute() = read("active-board") { it }
+    fun openBoard(route: String) = prefs.edit().putString("active-board", route).apply()
     fun closeBoard() = prefs.edit().remove("active-board").apply()
 
     fun rememberLevel(key: String, level: Level, route: String? = null) {
@@ -255,7 +257,8 @@ internal fun Level.encode() = json(tier.name, wheel, root, words.packWords(), re
 
 private fun BloomSave.pack() = with(run) {
     json(seed, stage.pack(), startedAt, hp, flow, at, score, JSONArray(found), JSONArray(solved),
-        words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest)
+        words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest,
+        stamp.deviceId)
 }
 
 private fun JSONArray.bloomSave(): BloomSave {
@@ -275,7 +278,7 @@ private fun JSONArray.bloomSave(): BloomSave {
     require(run.score >= 0 && run.words == run.found.size && run.found.all { it.isWord(3) })
     require(run.longest in run.found || (run.longest.isEmpty() && run.found.isEmpty()))
     require(run.ended?.let { it == run.at && run.hp == 0.0 } ?: (run.hp > 0.0))
-    val stamp = Stamp(getLong(13), getLong(14), getInt(16))
+    val stamp = Stamp(getLong(13), getLong(14), getInt(16), optString(18))
     require(stamp.mono >= 0)
     return BloomSave(run, stamp, getJSONArray(15).strings().toSet(), getBoolean(17))
 }

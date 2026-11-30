@@ -177,7 +177,7 @@ class F6PlayerTest {
             session.uptime += 1_000
         }
         session.remount()
-        tag("mode:bloom").performClick()
+        if (exists("mode:bloom")) tag("mode:bloom").performClick() // cold launch may resume Bloom directly
         waitUntil(timeoutMillis = 5_000) { exists("bloom-result") || exists("hp") }
         assertTrue("Bloom is still playable two minutes later on a new boot with higher uptime", exists("bloom-result"))
     }

@@ -25,10 +25,10 @@ private data class Points(val id: Int = 0, val value: Int = 0, val rare: Boolean
 
 @Composable
 internal fun BloomScreen(
-    engine: Engine, store: ProgressStore, now: () -> Long, monotonic: () -> Long, boot: Int, home: () -> Unit,
+    engine: Engine, store: ProgressStore, now: () -> Long, monotonic: () -> Long, boot: Int, deviceId: String, home: () -> Unit,
 ) {
     var attempt by remember { mutableIntStateOf(0) }
-    val clock by rememberUpdatedState { Stamp(now(), monotonic(), boot) }
+    val clock by rememberUpdatedState { Stamp(now(), monotonic(), boot, deviceId) }
     val sampled = clock()
     val queue = remember(attempt) { Channel<Input>(Channel.UNLIMITED) }
     val state = remember(attempt) { mutableStateOf<BloomSave?>(null) }

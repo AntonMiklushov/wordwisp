@@ -88,6 +88,7 @@ fun App(
     fun open(page: String) {
         if (page == "home" || page == "archive" || page == "stats") date = today()
         if (page == "home") store.closeBoard()
+        if (page == "bloom") store.openBoard(page)
         screen = page
     }
     val home = { open("home") }
@@ -135,7 +136,10 @@ fun App(
                 }
                 "bloom" -> {
                     val boot = remember(bootCount) { bootCount() }
-                    BloomScreen(engine, store, now, monotonic, boot, home)
+                    val deviceId = remember(context) {
+                        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+                    }
+                    BloomScreen(engine, store, now, monotonic, boot, deviceId, home)
                 }
                 "custom" -> CustomScreen(engine, onPlay = { level, code ->
                     val route = "custom:$code"
@@ -413,16 +417,18 @@ internal fun PlayGame(
         }
         val total = level.words.size
         val count = found.names.size
-        fun update(next: GameProgress) {
-            progress = next
-            onProgress(next)
-        }
-        if (onSolved != null && count == total) LaunchedEffect(Unit) {
-            if (completed) return@LaunchedEffect
+        fun finishIfSolved() {
+            if (onSolved == null || completed || found.names.size != total) return
             completed = true
             feedback(Beat.Win, 0)
             onSolved()
         }
+        fun update(next: GameProgress) {
+            progress = next
+            onProgress(next)
+            finishIfSolved()
+        }
+        if (onSolved != null && count == total && !completed) LaunchedEffect(Unit) { finishIfSolved() }
 
         val activity = LocalActivity.current
         val fold by produceState<FoldingFeature?>(null, activity) {
@@ -690,7 +696,7 @@ private fun Crossword(
                     if (solved) p.onAccent else p.ink, Modifier.matchParentSize()
                         .then(if (live) Modifier.testTag("cell:${cell.r}:${cell.c}").semantics {
                             stateDescription = if (solved) "Found" else if (hinted) "Revealed" else "Empty"
-                            if (!shown) contentDescription = "Row ${cell.r - firstRow + 1}, column ${cell.c - firstColumn + 1}"
+                            contentDescription = "Row ${cell.r - firstRow + 1}, column ${cell.c - firstColumn + 1}"
                         } else Modifier.clearAndSetSemantics {})
                         .wrapContentSize(Alignment.Center).graphicsLayer {
                             uniformScale(glyphScale * bump.value)
