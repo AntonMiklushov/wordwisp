@@ -1,0 +1,10 @@
+--- Grid.kt.orig	2026-11-30 07:43:03.470263765 -0500
++++ Grid.kt.guard	2026-11-30 07:44:38.510264756 -0500
+@@ -19,6 +19,7 @@
+ private val doubled = setOf("ed", "ing", "er")
+ 
+ internal fun nearDuplicate(a: String, b: String): Boolean {
++    if (a[0] != b[0]) return false
+     val short = if (a.length <= b.length) a else b
+     val long = if (a.length <= b.length) b else a
+     val prefix = maxOf(4, short.length - 1)

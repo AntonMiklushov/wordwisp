@@ -16,8 +16,36 @@ android {
         applicationId = "com.miklushov.wordwisp"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 5
+        versionName = "0.5.0"
+    }
+
+    val releaseStore = providers.gradleProperty("wordwisp.storeFile").orNull?.takeIf { it.isNotBlank() }
+    val releasePassword = providers.gradleProperty("wordwisp.passwordFile").orNull?.takeIf { it.isNotBlank() }
+    val releaseAlias = providers.gradleProperty("wordwisp.keyAlias").orNull?.takeIf { it.isNotBlank() }
+    val releaseSigning = listOf(releaseStore, releasePassword, releaseAlias)
+    require(releaseSigning.all { it == null } || releaseSigning.none { it == null }) {
+        "Set all three Wordwisp release signing properties or leave all three unset."
+    }
+    if (releaseStore != null && releasePassword != null && releaseAlias != null) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseStore)
+            storePassword = providers.fileContents(layout.projectDirectory.file(releasePassword))
+                .asText.get().trimEnd('\r', '\n')
+            keyAlias = releaseAlias
+            keyPassword = storePassword
+            enableV1Signing = false
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            vcsInfo { include = false }
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     buildFeatures {

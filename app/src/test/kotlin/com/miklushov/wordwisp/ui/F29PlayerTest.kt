@@ -108,7 +108,8 @@ class F29PlayerTest {
             file.extension == "xml" && readDisk(file.nameWithoutExtension).all.keys.any { it.startsWith("bloom-") }
         }
         check(bloomFiles.isNotEmpty())
-        fun covers(path: String, file: File) = file.toPath().startsWith(File(path).toPath())
+        // Robolectric resolves the rule's sharedpref root under a different data directory, so match by file name too.
+        fun covers(path: String, file: File) = File(path).name == file.name || file.toPath().startsWith(File(path).toPath())
         val omitted = bloomFiles.filter { file ->
             (includes.isNotEmpty() && transferPaths.none { covers(it, file) }) || excludedPaths.any { covers(it, file) }
         }.map(File::getName)

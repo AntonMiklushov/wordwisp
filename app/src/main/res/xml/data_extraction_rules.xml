@@ -12,5 +12,6 @@
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="wordwisp.xml" />
+        <include domain="sharedpref" path="wordwisp-bloom.xml" />
     </device-transfer>
 </data-extraction-rules>

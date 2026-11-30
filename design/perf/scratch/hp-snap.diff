@@ -1,0 +1,23 @@
+--- app/src/main/kotlin/com/miklushov/wordwisp/ui/BloomScreen.kt (a178b42), snap experiment
++++ BloomScreen.kt (snap patch, copy only)
+@@ -199,7 +199,7 @@
+     val gauge = tween<Float>(125, easing = LinearEasing)
+     val fill = remember { Animatable(hp) }
+     LaunchedEffect(hp) {
+-        if (hp != fill.value) fill.animateTo(hp, if (hp > fill.value) spring(.84f, 700f) else gauge)
++        if (hp > fill.value) fill.animateTo(hp, spring(.84f, 700f)) else fill.snapTo(hp)
+     }
+     val recovery = remember(gain) { Animatable(if (gain == null) 1f else 0f) }
+     if (gain != null) LaunchedEffect(recovery) {
+@@ -207,7 +207,10 @@
+         recovery.animateTo(1f, tween(500, easing = LinearEasing))
+     }
+     val showGain by remember(recovery) { derivedStateOf { recovery.value < 1f } }
+-    val flow by animateFloatAsState(run.flow.toFloat(), gauge)
++    val flowTarget = run.flow.toFloat()
++    val flowAnim = remember { Animatable(flowTarget) }
++    LaunchedEffect(flowTarget) { if (flowTarget > flowAnim.value) flowAnim.animateTo(flowTarget, gauge) else flowAnim.snapTo(flowTarget) }
++    val flow by flowAnim.asState()
+     val score by animateIntAsState(run.score, tween(300))
+     val pulse = remember { Animatable(0f) }
+     val beat = if (hp > 0f && hp <= .25f) (run.at - run.startedAt) / 850 else -1

@@ -162,15 +162,19 @@ internal class ProgressStore(
     private val endlessLoad = Mutex()
 
     private val bloomFile by lazy {
-        if (bloomPrefs !== prefs) {
+        if (bloomPrefs !== prefs) synchronized(bloomPrefs) {
             val legacy = listOf("", "ru:").flatMap { prefix ->
                 listOf("bloom-run", "bloom-confirmed", "bloom-top").map { prefix + it }
             }.filter(prefs::contains)
             if (legacy.isNotEmpty()) {
-                if (!bloomPrefs.getBoolean("migrated", false)) {
-                    val copy = bloomPrefs.edit().putBoolean("migrated", true)
-                    for (key in legacy) if (!bloomPrefs.contains(key)) copy.putString(key, prefs.getString(key, null))
-                    if (!copy.commit()) return@lazy prefs
+                val migrated = bloomPrefs.getBoolean("migrated", false)
+                val added = if (migrated) emptyList() else legacy.filterNot(bloomPrefs::contains)
+                val copy = bloomPrefs.edit().putBoolean("migrated", true)
+                for (key in added) copy.putString(key, prefs.getString(key, null))
+                if (!copy.commit()) {
+                    // A failed commit still changes in-memory preferences.
+                    if (!migrated) bloomPrefs.edit().remove("migrated").apply { added.forEach(::remove) }.apply()
+                    return@lazy prefs
                 }
                 prefs.edit().apply { legacy.forEach(::remove) }.apply()
             }

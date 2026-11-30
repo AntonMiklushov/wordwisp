@@ -24,6 +24,39 @@ The debug APK is generated in `app/build/outputs/apk/debug/`. On a fresh clone,
 run `python3 -B design/russian/fetch.py` once before `:tools:run`; it downloads
 the Russian sources (see `design/russian/README.md`).
 
+## Releasing
+
+Set `versionName` and `versionCode` in `app/build.gradle.kts`. The version code
+is a release counter. Start at 5 for 0.5.0 and increment it for every release.
+Add the matching changelog to both Fastlane locale folders.
+
+Configure `wordwisp.storeFile`, `wordwisp.passwordFile` and `wordwisp.keyAlias`
+in your user Gradle properties. Use absolute paths outside the checkout for
+the keystore and the single-line password file. The key and keystore share
+that password. Builds with all three properties unset produce an unsigned APK.
+
+Build from a clean release commit with the SDK and JDK configured as above
+and apksigcopier on your PATH. [apksigcopier](https://github.com/obfusk/apksigcopier)
+
+```sh
+version=0.5.0
+sh ./gradlew --no-daemon :app:assembleRelease
+apk="app/build/outputs/apk/release/wordwisp-$version.apk"
+cp app/build/outputs/apk/release/app-release.apk "$apk"
+sh tools/repro-check.sh "$apk"
+git tag -a "v$version" -m "Wordwisp $version"
+git push origin "v$version"
+gh release create "v$version" "$apk" --verify-tag --title "Wordwisp $version"
+```
+
+The reproducibility check builds the tracked source twice with signing
+properties empty and compares both APKs byte for byte. It uses the Gradle
+cache populated by the signed build and makes fresh copies under
+`/home/admin/toolchain/tmp/` (override with `WORDWISP_REPRO_TMPDIR`).
+It then copies the upstream signature to a rebuild, compares it byte for
+byte with the signed APK, and verifies the certificate using `apksigner`.
+See [the submission draft](design/fdroid/).
+
 ## Credits
 
 [Lexend variable font](https://github.com/google/fonts/blob/beda156f5a2abc96ec52442f60bb1ab4d122e38d/ofl/lexend/Lexend%5Bwght%5D.ttf)

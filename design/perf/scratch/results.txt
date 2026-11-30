@@ -1,0 +1,178 @@
+[en load first-call] Lexicon=180.2 ms certified=5.3 ms daily=17.6 ms; words=80173 answerKeys=29708 heap+=9.0 MB
+[en load] lazy Bloom(lex) first=21.0 ms
+[en load warm Engine()] n=8 p50=59.19 p95=94.18 max=94.18 mean=52.63
+[en load warm Lexicon()] n=8 p50=19.74 p95=30.33 max=30.33 mean=21.68
+[en daily] first=0.33 ms, warm mean=5.4 us
+[en classify] warm mean=0.34 us/call (hits 836 of 20000)
+[en custom] plus 5x5 seed=1 31.8 ms 82344
+[en custom] plus 7x5 seed=1 38.6 ms 380614
+[en custom] ring 5x4 seed=1 23.1 ms 82346
+[en custom] ring 6x5 seed=1 21.1 ms 195199
+[en custom] staircase seed=1 15.9 ms 82346
+[en custom] hash 7x5 seed=1 29.9 ms 380616
+[en custom] comb 7 seed=1 30.7 ms 380617
+[en custom] frame 8x4 seed=1 38.1 ms 380661
+[en custom] lattice 7 seed=1 31.1 ms NoFill
+[en custom] dense corner 6 seed=1 24.0 ms 195213
+[en custom] block 3x3 seed=1 4.8 ms 5493
+[en custom] block 3x3 + row 6 seed=1 21.1 ms 195227
+[en custom] mockup shape seed=1 12.8 ms 82348
+[en custom] dense Hard-like seed=1 40.9 ms 380714
+[en custom] S2 suite: S1 hard 2 (dense) seed=1 52.2 ms 380667
+[en custom] S2 suite: S1 hard 3 (dense) seed=1 48.9 ms 380622
+[en custom] ring 6x5 seed=2 19.3 ms 195207
+[en custom] block 3x3 seed=2 4.0 ms 5493
+[en custom] dense Hard-like seed=7 32.9 ms 380729
+[en custom] mockup shape seed=3 12.0 ms 82348
+[en custom] ms n=20 p50=29.92 p95=52.19 max=52.19 mean=26.66 | ops n=19 p50=195213.00 p95=380729.00 max=380729.00 mean=223621.26
+[ru load first-call] Lexicon=69.5 ms certified=1.2 ms daily=1.5 ms; words=10602 answerKeys=10177 heap+=5.1 MB
+[ru load] lazy Bloom(lex) first=5.6 ms
+[ru load warm Engine()] n=8 p50=19.96 p95=40.66 max=40.66 mean=20.38
+[ru load warm Lexicon()] n=8 p50=7.06 p95=13.02 max=13.02 mean=7.85
+[ru daily] first=0.07 ms, warm mean=2.6 us
+[ru classify] warm mean=1.24 us/call (hits 799 of 20000)
+[ru custom] plus 5x5 seed=1 9.6 ms 50214
+[ru custom] plus 7x5 seed=1 20.3 ms 194783
+[ru custom] ring 5x4 seed=1 7.9 ms 50229
+[ru custom] ring 6x5 seed=1 10.4 ms 112451
+[ru custom] staircase seed=1 7.3 ms 50214
+[ru custom] hash 7x5 seed=1 15.9 ms 194785
+[ru custom] comb 7 seed=1 21.1 ms 194787
+[ru custom] frame 8x4 seed=1 21.6 ms NoFill
+[ru custom] lattice 7 seed=1 14.1 ms NoFill
+[ru custom] dense corner 6 seed=1 21.6 ms NoFill
+[ru custom] block 3x3 seed=1 1.4 ms NoFill
+[ru custom] block 3x3 + row 6 seed=1 20.9 ms NoFill
+[ru custom] mockup shape seed=1 8.2 ms 50220
+[ru custom] dense Hard-like seed=1 22.2 ms NoFill
+[ru custom] S2 suite: S1 hard 2 (dense) seed=1 26.8 ms NoFill
+[ru custom] S2 suite: S1 hard 3 (dense) seed=1 23.1 ms 194805
+[ru custom] ring 6x5 seed=2 9.2 ms 112451
+[ru custom] block 3x3 seed=2 1.4 ms NoFill
+[ru custom] dense Hard-like seed=7 19.0 ms NoFill
+[ru custom] mockup shape seed=3 7.0 ms 50216
+[ru custom] ms n=20 p50=15.87 p95=26.80 max=26.80 mean=14.44 | ops n=11 p50=112451.00 p95=194805.00 max=194805.00 mean=114105.00
+[en endless EASY] ms n=200 p50=5.83 p95=17.62 max=121.53 mean=7.99 | ops n=200 p50=90162.00 p95=180028.00 max=361337.00 mean=95560.09 | ns/op=84
+[en endless EASY] onboarding 0..9 ms n=10 p50=26.91 p95=121.53 max=121.53 mean=36.88
+[en endless MEDIUM] ms n=200 p50=5.68 p95=12.37 max=22.05 mean=6.37 | ops n=200 p50=120288.00 p95=240140.00 max=360302.00 mean=128094.47 | ns/op=50
+[en endless MEDIUM] onboarding 0..9 ms n=10 p50=14.11 p95=21.35 max=21.35 mean=14.40
+[en endless HARD] ms n=200 p50=14.83 p95=41.75 max=59.93 mean=17.99 | ops n=200 p50=450421.00 p95=901021.00 max=1802059.00 mean=529200.84 | ns/op=34
+[en endless HARD] onboarding 0..9 ms n=10 p50=41.75 p95=51.32 max=51.32 mean=39.65
+[en endless EXPERT] ms n=200 p50=15.27 p95=51.04 max=66.33 mean=20.13 | ops n=200 p50=600536.00 p95=2401352.00 max=2402663.00 mean=780623.03 | ns/op=26
+[en endless EXPERT] onboarding 0..9 ms n=10 p50=44.76 p95=51.04 max=51.04 mean=42.24
+[en bloom v1 stage 1] ms n=50 p50=0.53 p95=0.83 max=9.84 mean=0.67 | ops n=50 p50=56.00 p95=126.00 max=133.00 mean=61.14
+[en bloom v1 stage 2-5] ms n=200 p50=0.29 p95=1.55 max=20.21 mean=0.61 | ops n=200 p50=1118.00 p95=6623.00 max=31130.00 mean=2061.66
+[en bloom v1 stage 6-15] ms n=500 p50=0.61 p95=1.75 max=8.32 mean=0.80 | ops n=500 p50=3095.00 p95=6494.00 max=11820.00 mean=3378.93
+[en bloom v1 stage 16+] ms n=1250 p50=0.56 p95=2.08 max=8.25 mean=0.76 | ops n=1250 p50=2829.00 p95=7652.00 max=29502.00 mean=3394.08
+[en bloom v1 all] ms n=2000 p50=0.55 p95=1.93 max=20.21 mean=0.76 | ops n=2000 p50=2710.00 p95=7249.00 max=31130.00 mean=3173.73 | ns/op=238
+[en bloom v1 ops>5k] ns/op=220 (n=329)
+[ru endless EASY] ms n=200 p50=5.79 p95=16.68 max=30.84 mean=6.98 | ops n=200 p50=90156.00 p95=180094.00 max=360640.00 mean=95565.87 | ns/op=73
+[ru endless EASY] onboarding 0..9 ms n=10 p50=25.47 p95=30.84 max=30.84 mean=23.17
+[ru endless MEDIUM] ms n=200 p50=6.21 p95=11.65 max=20.29 mean=6.88 | ops n=200 p50=120246.00 p95=240146.00 max=240618.00 mean=126234.43 | ns/op=54
+[ru endless MEDIUM] onboarding 0..9 ms n=10 p50=13.67 p95=20.29 max=20.29 mean=14.17
+[ru endless HARD] ms n=200 p50=15.27 p95=35.11 max=56.96 mean=17.86 | ops n=200 p50=450380.00 p95=900791.00 max=1801823.00 mean=522399.67 | ns/op=34
+[ru endless HARD] onboarding 0..9 ms n=10 p50=34.39 p95=43.79 max=43.79 mean=34.15
+[ru endless EXPERT] ms n=200 p50=17.73 p95=63.24 max=83.15 mean=24.43 | ops n=200 p50=600526.00 p95=2401481.00 max=2402290.00 mean=843586.66 | ns/op=29
+[ru endless EXPERT] onboarding 0..9 ms n=10 p50=40.80 p95=50.15 max=50.15 mean=38.47
+[ru bloom v1 stage 1] ms n=50 p50=0.03 p95=0.12 max=2.43 mean=0.08 | ops n=50 p50=46.00 p95=142.00 max=189.00 mean=67.54
+[ru bloom v1 stage 2-5] ms n=200 p50=0.05 p95=0.60 max=5.43 mean=0.15 | ops n=200 p50=700.00 p95=2173.00 max=8903.00 mean=859.54
+[ru bloom v1 stage 6-15] ms n=500 p50=0.18 p95=0.59 max=1.23 mean=0.23 | ops n=500 p50=1305.00 p95=2673.00 max=5519.00 mean=1433.53
+[ru bloom v1 stage 16+] ms n=1250 p50=0.16 p95=0.42 max=1.34 mean=0.19 | ops n=1250 p50=1046.00 p95=2432.00 max=5882.00 mean=1177.06
+[ru bloom v1 all] ms n=2000 p50=0.16 p95=0.47 max=5.43 mean=0.19 | ops n=2000 p50=1055.00 p95=2465.00 max=8903.00 mean=1181.69 | ns/op=164
+[ru bloom v1 ops>5k] ns/op=108 (n=4)
+[cold en-default] read=11 Engine=77 daily=0 endlessE0=115 endlessE1=33 endlessE50=34 endlessX50=65 custom=35 bloomStart=13 bloomNext x9=23
+[cold en-c1] read=11 Engine=61 daily=0 endlessE0=73 endlessE1=26 endlessE50=13 endlessX50=22 custom=26 bloomStart=10 bloomNext x9=13
+[cold en-xint] read=21 Engine=1358 daily=1 endlessE0=1212 endlessE1=1429 endlessE50=708 endlessX50=1713 custom=457 bloomStart=40 bloomNext x9=322
+[cold ru-default] read=11 Engine=59 daily=0 endlessE0=76 endlessE1=49 endlessE50=16 endlessX50=65 custom=29 bloomStart=10 bloomNext x9=23
+[cold ru-c1] read=11 Engine=42 daily=0 endlessE0=49 endlessE1=36 endlessE50=15 endlessX50=33 custom=19 bloomStart=6 bloomNext x9=14
+[cold ru-xint] read=27 Engine=474 daily=0 endlessE0=745 endlessE1=1300 endlessE50=662 endlessX50=2130 custom=333 bloomStart=14 bloomNext x9=161
+[budget en EASY] searches=203 ok=200 lastImprove/budget p50=0.04 p75=0.21 p90=0.42 p95=0.60 max=1.00; lastRestart p50=1 p95=24; restartsRun p50=44; improved-after-25%=22.0% improved-after-50%=8.5% improved-after-75%=1.5% 
+[budget en MEDIUM] searches=204 ok=200 lastImprove/budget p50=0.22 p75=0.46 p90=0.72 p95=0.85 max=1.01; lastRestart p50=2 p95=17; restartsRun p50=18; improved-after-25%=45.0% improved-after-50%=21.5% improved-after-75%=8.0% 
+[budget en HARD] searches=226 ok=200 lastImprove/budget p50=0.22 p75=0.49 p90=0.78 p95=0.92 max=0.99; lastRestart p50=4 p95=23; restartsRun p50=22; improved-after-25%=46.5% improved-after-50%=24.5% improved-after-75%=11.0% 
+[budget en EXPERT] searches=252 ok=200 lastImprove/budget p50=0.40 p75=0.68 p90=0.85 p95=0.88 max=0.99; lastRestart p50=5 p95=17; restartsRun p50=15; improved-after-25%=64.0% improved-after-50%=38.5% improved-after-75%=18.5% 
+[budget ru EASY] searches=203 ok=200 lastImprove/budget p50=0.03 p75=0.11 p90=0.32 p95=0.59 max=0.96; lastRestart p50=0 p95=22; restartsRun p50=52; improved-after-25%=13.5% improved-after-50%=6.5% improved-after-75%=2.5% 
+[budget ru MEDIUM] searches=201 ok=200 lastImprove/budget p50=0.12 p75=0.31 p90=0.58 p95=0.71 max=0.99; lastRestart p50=3 p95=23; restartsRun p50=29; improved-after-25%=31.0% improved-after-50%=12.5% improved-after-75%=4.0% 
+[budget ru HARD] searches=224 ok=200 lastImprove/budget p50=0.27 p75=0.54 p90=0.77 p95=0.89 max=0.99; lastRestart p50=5 p95=24; restartsRun p50=25; improved-after-25%=52.5% improved-after-50%=30.0% improved-after-75%=11.0% 
+[budget ru EXPERT] searches=276 ok=200 lastImprove/budget p50=0.37 p75=0.65 p90=0.83 p95=0.94 max=1.00; lastRestart p50=5 p95=22; restartsRun p50=20; improved-after-25%=59.5% improved-after-50%=33.5% improved-after-75%=17.5% 
+[bloomfit en v1 200x40 warm] n=7800 a=0.029 ms/tried b=70.2 ns/op; ops max=111088 (seed 176 stage 5 tried 66) ms=13.37
+[bloomfit replay worst] ops=111088 tried=66 kind=DISSOLVE ms min=10.89 p50=11.25
+[bloomfit model v2] ops=30010 tried=1 -> 2.1 ms desktop
+[bloomfit model v2] ops=42964 tried=2 -> 3.1 ms desktop
+[bloomfit model v2] ops=400482 tried=68 -> 30.1 ms desktop
+[synth] samples=40320 first=9.00 ms warm=1.10 ms
+=== custom A/B (orig, then nearDuplicate guard)
+[en custom] ms n=20 p50=24.63 p95=50.47 max=50.47 mean=24.45 | ops n=19 p50=195213.00 p95=380729.00 max=380729.00 mean=223621.26
+[ru custom] ms n=20 p50=17.11 p95=47.81 max=47.81 mean=16.32 | ops n=11 p50=112451.00 p95=194805.00 max=194805.00 mean=114105.00
+[en custom] ms n=20 p50=22.11 p95=46.99 max=46.99 mean=20.56 | ops n=19 p50=195213.00 p95=380729.00 max=380729.00 mean=223621.26
+[ru custom] ms n=20 p50=11.38 p95=37.72 max=37.72 mean=12.48 | ops n=11 p50=112451.00 p95=194805.00 max=194805.00 mean=114105.00
+=== S5Cold2 (5 fresh JVMs each; last 5 bloom lines use the nearDuplicate guard)
+[cold2 en engine] read=17 Engine=85 daily=1 endlessE0=137 endlessM50=26 endlessX50=41
+[cold2 en split] read=14 Lexicon=67 certified=3 dailyArchive=7 Engine2nd=36
+[cold2 ru engine] read=16 Engine=62 daily=0 endlessE0=72 endlessM50=38 endlessX50=66
+[cold2 ru split] read=14 Lexicon=56 certified=2 dailyArchive=6 Engine2nd=19
+[cold2 en bloom] read=15 Engine=84 start+3next=38 stage5=103 ops=111088 tried=66 kind=DISSOLVE
+[cold2 en engine] read=14 Engine=85 daily=0 endlessE0=117 endlessM50=24 endlessX50=60
+[cold2 en split] read=14 Lexicon=69 certified=3 dailyArchive=9 Engine2nd=37
+[cold2 ru engine] read=15 Engine=62 daily=0 endlessE0=74 endlessM50=33 endlessX50=71
+[cold2 ru split] read=15 Lexicon=58 certified=2 dailyArchive=5 Engine2nd=16
+[cold2 en bloom] read=17 Engine=81 start+3next=42 stage5=127 ops=111088 tried=66 kind=DISSOLVE
+[cold2 en engine] read=14 Engine=90 daily=0 endlessE0=102 endlessM50=23 endlessX50=61
+[cold2 en split] read=14 Lexicon=72 certified=3 dailyArchive=7 Engine2nd=36
+[cold2 ru engine] read=14 Engine=59 daily=0 endlessE0=83 endlessM50=34 endlessX50=56
+[cold2 ru split] read=15 Lexicon=56 certified=2 dailyArchive=5 Engine2nd=15
+[cold2 en bloom] read=15 Engine=90 start+3next=37 stage5=118 ops=111088 tried=66 kind=DISSOLVE
+[cold2 en engine] read=15 Engine=87 daily=0 endlessE0=129 endlessM50=25 endlessX50=61
+[cold2 en split] read=13 Lexicon=78 certified=3 dailyArchive=7 Engine2nd=45
+[cold2 ru engine] read=16 Engine=61 daily=0 endlessE0=73 endlessM50=37 endlessX50=60
+[cold2 ru split] read=19 Lexicon=53 certified=2 dailyArchive=5 Engine2nd=18
+[cold2 en bloom] read=14 Engine=82 start+3next=39 stage5=109 ops=111088 tried=66 kind=DISSOLVE
+[cold2 en engine] read=15 Engine=83 daily=0 endlessE0=126 endlessM50=28 endlessX50=56
+[cold2 en split] read=16 Lexicon=86 certified=4 dailyArchive=8 Engine2nd=34
+[cold2 ru engine] read=14 Engine=67 daily=0 endlessE0=77 endlessM50=37 endlessX50=62
+[cold2 ru split] read=13 Lexicon=52 certified=2 dailyArchive=5 Engine2nd=18
+[cold2 en bloom] read=15 Engine=78 start+3next=34 stage5=110 ops=111088 tried=66 kind=DISSOLVE
+[cold2 en bloom] read=17 Engine=77 start+3next=40 stage5=90 ops=111088 tried=66 kind=DISSOLVE
+[cold2 en bloom] read=14 Engine=79 start+3next=40 stage5=91 ops=111088 tried=66 kind=DISSOLVE
+[cold2 en bloom] read=14 Engine=80 start+3next=36 stage5=92 ops=111088 tried=66 kind=DISSOLVE
+[cold2 en bloom] read=14 Engine=77 start+3next=36 stage5=92 ops=111088 tried=66 kind=DISSOLVE
+[cold2 en bloom] read=17 Engine=100 start+3next=39 stage5=104 ops=111088 tried=66 kind=DISSOLVE
+=== Heat/battery follow-up (a178b42)
+[drag-only] 4.0 s: busyFrames/s=31.3 recompositions/s=32.5 draws/s=0.0 prefsCommits/s=0.0 bloomRunWrites/s=0.0 mainAlloc/frame=86.3 KB allAlloc/frame=86.3 KB
+[drag-only] 4.0 s: busyFrames/s=31.3 recompositions/s=32.5 draws/s=0.0 prefsCommits/s=0.0 bloomRunWrites/s=0.0 mainAlloc/frame=74.5 KB allAlloc/frame=74.5 KB
+[baseline drag (no handler, injection only)] 4.0 s: busyFrames/s=0.5 recompositions/s=0.0 draws/s=0.0 prefsCommits/s=0.0 bloomRunWrites/s=0.0 mainAlloc/frame=26.7 KB allAlloc/frame=26.7 KB
+[bloom live (no input)] 5.0 s: busyFrames/s=62.5 recompositions/s=8.0 draws/s=0.0 prefsCommits/s=0.0 bloomRunWrites/s=8.0 mainAlloc/frame=5.8 KB allAlloc/frame=19.5 KB
+[bloom drag] 4.0 s: busyFrames/s=31.3 recompositions/s=40.0 draws/s=0.0 prefsCommits/s=8.0 bloomRunWrites/s=8.0 mainAlloc/frame=77.4 KB allAlloc/frame=104.6 KB
+[bloom live after drag] 5.0 s: busyFrames/s=62.5 recompositions/s=8.0 draws/s=0.0 prefsCommits/s=0.0 bloomRunWrites/s=8.0 mainAlloc/frame=5.8 KB allAlloc/frame=19.4 KB
+[puzzle idle] / [home idle] / [puzzle idle after drag]: busyFrames/s=0.0 recompositions/s=0.0 mainAlloc/frame=0.1 KB
+Notes: busy frames per 16 ms test-clock step (62.5 = every frame). The drag steps advance the clock twice (injection plus step), so 31.3/s means every move. draws/s=0 because the View draw listener never fires under Robolectric. prefsCommits counts listener callbacks, which are delivered only when the main looper idles.
+=== snap patch (BloomHud: drain snapTo, flow snap on decrease; copy only)
+[bloom live (no input)] 5.0 s: busyFrames/s=16.0 recompositions/s=8.0 draws/s=0.0 prefsCommits/s=0.0 bloomRunWrites/s=8.0 mainAlloc/frame=2.6 KB allAlloc/frame=16.4 KB
+[bloom] bloom-run payload 221 chars; prefs file chars 228
+[bloom drag] 4.0 s: busyFrames/s=31.3 recompositions/s=38.5 draws/s=0.0 prefsCommits/s=8.0 bloomRunWrites/s=8.0 mainAlloc/frame=84.7 KB allAlloc/frame=111.9 KB
+[bloom live after drag] 5.0 s: busyFrames/s=16.0 recompositions/s=8.0 draws/s=0.0 prefsCommits/s=0.0 bloomRunWrites/s=8.0 mainAlloc/frame=2.4 KB allAlloc/frame=16.0 KB
+[sizes] one year of Dailies: 1098 keys, ~175853 chars of XML payload
+[sizes] bloom stage 2: payload 291 chars, used 5, found 3; saveBloom 1.30 ms (JVM, Robolectric)
+[sizes] bloom stage 11: payload 807 chars, used 28, found 24; saveBloom 1.03 ms (JVM, Robolectric)
+[sizes] bloom stage 21: payload 1248 chars, used 61, found 58; saveBloom 0.99 ms (JVM, Robolectric)
+[sizes] bloom stage 41: payload 2292 chars, used 130, found 127; saveBloom 0.94 ms (JVM, Robolectric)
+[sizes] bloom stage 61: payload 3312 chars, used 196, found 192; saveBloom 0.89 ms (JVM, Robolectric)
+=== Bloom v2 (committed) cold replays, seeds 144 and 176
+[cold2 en bloom] read=17 Engine=89 start+3next=43 stage5=152 ops=400482 tried=68 kind=DISSOLVE
+[cold2 en bloom] read=16 Engine=95 start+3next=39 stage5=214 ops=400482 tried=68 kind=DISSOLVE
+[cold2 en bloom] read=14 Engine=79 start+3next=38 stage5=113 ops=400482 tried=68 kind=DISSOLVE
+[cold2 en bloom] read=14 Engine=78 start+3next=39 stage5=107 ops=114320 tried=66 kind=DISSOLVE
+[cold2 en bloom] read=14 Engine=80 start+3next=38 stage5=110 ops=114320 tried=66 kind=DISSOLVE
+[cold2 en bloom] read=14 Engine=82 start+3next=36 stage5=106 ops=114320 tried=66 kind=DISSOLVE
+=== Bloom v2 warm (harness label says v1; it is the committed v2)
+[en bloom v1 stage 1] ms n=50 p50=0.47 p95=0.89 max=20.01 mean=0.82 | ops n=50 p50=56.00 p95=126.00 max=133.00 mean=61.14
+[en bloom v1 stage 2-5] ms n=200 p50=0.17 p95=3.55 max=21.47 mean=0.80 | ops n=200 p50=1579.00 p95=12811.00 max=181564.00 mean=5943.91
+[en bloom v1 stage 6-15] ms n=500 p50=0.75 p95=2.94 max=21.96 mean=1.09 | ops n=500 p50=9070.00 p95=28888.00 max=51604.00 mean=11301.48
+[en bloom v1 stage 16+] ms n=1250 p50=0.72 p95=2.87 max=14.89 mean=1.05 | ops n=1250 p50=10127.00 p95=33652.00 max=95056.00 mean=13009.17
+[en bloom v1 all] ms n=2000 p50=0.67 p95=2.94 max=21.96 mean=1.03 | ops n=2000 p50=8749.00 p95=31014.00 max=181564.00 mean=11552.02 | ns/op=89
+[en bloom v1 ops>5k] ns/op=85 (n=1475)
+[ru bloom v1 stage 1] ms n=50 p50=0.04 p95=0.18 max=2.52 mean=0.10 | ops n=50 p50=46.00 p95=142.00 max=189.00 mean=67.54
+[ru bloom v1 stage 2-5] ms n=200 p50=0.09 p95=1.87 max=6.26 mean=0.38 | ops n=200 p50=1281.00 p95=6340.00 max=45546.00 mean=2692.35
+[ru bloom v1 stage 6-15] ms n=500 p50=0.35 p95=1.30 max=3.29 mean=0.47 | ops n=500 p50=3795.00 p95=8569.00 max=19591.00 mean=4238.35
+[ru bloom v1 stage 16+] ms n=1250 p50=0.30 p95=1.05 max=3.89 mean=0.41 | ops n=1250 p50=2441.00 p95=9165.00 max=24008.00 mean=3310.48
+[ru bloom v1 all] ms n=2000 p50=0.30 p95=1.14 max=6.26 mean=0.41 | ops n=2000 p50=2648.00 p95=8870.00 max=45546.00 mean=3399.56 | ns/op=122
+[ru bloom v1 ops>5k] ns/op=97 (n=433)

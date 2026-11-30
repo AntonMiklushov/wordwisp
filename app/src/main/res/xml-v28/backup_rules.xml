@@ -1,3 +1,4 @@
 <full-backup-content>
     <include domain="sharedpref" path="wordwisp.xml" requireFlags="deviceToDeviceTransfer" />
+    <include domain="sharedpref" path="wordwisp-bloom.xml" requireFlags="deviceToDeviceTransfer" />
 </full-backup-content>

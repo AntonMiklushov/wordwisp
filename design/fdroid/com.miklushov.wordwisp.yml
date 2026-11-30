@@ -1,0 +1,26 @@
+Categories:
+  - Puzzle Game
+  - Word Game
+License: GPL-3.0-only
+WebSite: https://miklushov.com/wordwisp/
+SourceCode: https://github.com/AntonMiklushov/wordwisp
+IssueTracker: https://github.com/AntonMiklushov/wordwisp/issues
+AutoName: Wordwisp
+
+RepoType: git
+Repo: https://github.com/AntonMiklushov/wordwisp.git
+Binaries: https://github.com/AntonMiklushov/wordwisp/releases/download/v%v/wordwisp-%v.apk
+AllowedAPKSigningKeys: 685f1a0f923f5622386524882e8b2d85b408d18dceba0d146ce5cee549063202
+
+Builds:
+  - versionName: 0.5.0
+    versionCode: 5
+    commit: v0.5.0
+    subdir: app
+    gradle:
+      - 'yes'
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 0.5.0
+CurrentVersionCode: 5
