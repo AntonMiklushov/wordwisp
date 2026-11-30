@@ -58,7 +58,9 @@ Controls besides tracing:
   Monday 2026-11-30.
 - Difficulty rises through the week, from Monday (easiest) to Sunday
   (hardest): Mon–Tue Easy, Wed–Thu Medium, Fri–Sat Hard, Sun Expert.
-  The puzzle with higher estimated solving effort goes second in each pair.
+  The puzzle with higher estimated solving effort goes second in each
+  pair generated together. The build prefers unused wheels across all tiers
+  and keeps any repeat at least 60 days apart.
 - Dailies are pre-generated (see Stability contract). A published daily
   record is append-only and self-contained: it holds its whole puzzle, so
   later builds never change it.
@@ -75,7 +77,8 @@ Controls besides tracing:
 - Within a tier, difficulty ramps with a sawtooth. Certified roots are
   grouped by estimated solving effort. The final pick rewards obvious-word
   coverage and proximity to the target effective word count. The first ten
-  levels stay in the lower phases, starting with the lowest-effort root.
+  levels stay in the lower phases and place every obvious answer.
+  They start with the lowest-effort root that meets this requirement.
   After onboarding, every fifth level peaks before the next drops back.
 - Endless play never affects the daily streak.
 

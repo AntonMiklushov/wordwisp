@@ -1111,12 +1111,17 @@ are unsigned decimal integers (Kotlin: `ULong`, or `Long` compared through
   alphabetically. E is the difficulty field for newly generated Endless
   and Daily levels and orders the certified roots into five ramp phases.
 - Endless indices 0–9 use phase `min(i / 2, 2)` with integer division.
-  The first ten use the lowest-probe-E roots and the certification seed.
-  The phase target may change their layouts only within the probe effort.
+  The first ten use the lowest-probe-E roots whose certified grids include
+  every obvious answer. The phase target may change their layouts only
+  when the new grid keeps full coverage and stays within the probe effort.
   Their displaced roots fill the vacated slots, keeping the first cycle
   free of repeats. The regular sawtooth targets the tier's effective word
   count range in four equal steps.
 - Daily draws keep their weekday tiers and salt. Within each Mon/Tue,
   Wed/Thu and Fri/Sat pair, put the higher-E draw second. Ties stay in
-  draw order. Published records are append-only.
+  draw order. Published records are append-only. Across weekday tiers,
+  the scheduler compares letter multisets, prioritizes scarce pools for
+  shared wheels, and chooses the least recently used wheel when every
+  eligible wheel has appeared. New repeats are at least 60 days apart
+  after pair ordering.
 - Bloom attach uses rank weight 0.1. Tier searches keep 0.015.
