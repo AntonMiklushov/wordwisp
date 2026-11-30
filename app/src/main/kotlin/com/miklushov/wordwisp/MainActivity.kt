@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
 
 /** Blocking read; call off the main thread. Null when the platform does not report it. */
 internal fun Context.bootCount(): Int? =
-    runCatching { Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrNull()?.takeIf { it >= 0 }
+    runCatching { Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT) }.getOrNull()?.takeIf { it >= 0 }
 
 internal data class GameProgress(
     val revealed: Set<Cell>, val hinted: Set<Cell> = emptySet(),
@@ -82,14 +82,14 @@ internal data class GameResult(val seconds: Long, val streak: Int) {
 }
 
 internal data class Stamp(val wall: Long, val mono: Long, val boot: Int?) {
-    fun continues(previous: Stamp) = mono >= previous.mono && boot == previous.boot
+    fun continues(previous: Stamp) = boot != null && boot == previous.boot && mono >= previous.mono
 }
 
 internal data class BloomSave(
     val run: BloomRun, val stamp: Stamp, val retired: Set<String> = emptySet(), val personalBest: Boolean = false,
 ) {
     fun time(now: Stamp): Long {
-        val elapsed = if (now.boot != null && now.continues(stamp)) now.mono - stamp.mono
+        val elapsed = if (now.continues(stamp)) now.mono - stamp.mono
             else (now.wall - stamp.wall).coerceAtLeast(0)
         return if (run.at > Long.MAX_VALUE - elapsed) Long.MAX_VALUE else run.at + elapsed
     }

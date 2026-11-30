@@ -193,6 +193,8 @@ class BloomRegressionTest {
             val host = requireNotNull(activity)
             runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
             val prefs = host.getSharedPreferences("bloom-regression", Context.MODE_PRIVATE)
+            // Real devices (API 24+) always report BOOT_COUNT; Robolectric leaves it unset.
+            android.provider.Settings.Global.putInt(host.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 1)
             check(prefs.edit().clear().commit())
             fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
             val engine = Engine(asset("lexicon"), asset("certified"), asset("dailies"))
