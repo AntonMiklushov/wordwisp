@@ -80,13 +80,17 @@ internal fun PlayArea(
             }
         }
     }
+    val departing = remember { mutableStateListOf<WheelGlyph>() }
     fun visibleGlyph(slot: Int) = glyphs[order[slot]].scale.value > 0f
     fun hitAt(point: Offset, slots: List<Int>): Int? {
+        if (departing.any { glyph ->
+            val radius = currentHit * abs(glyph.scale.value)
+            radius > 0f && (currentPosition(glyph.turn.value) - point).getDistanceSquared() <= radius * radius
+        }) return null
         val positions = drawnCenters
         val slot = slots.minByOrNull { (positions[it] - point).getDistanceSquared() } ?: return null
         return slot.takeIf { (positions[it] - point).getDistanceSquared() <= currentHit * currentHit }
     }
-    val departing = remember { mutableStateListOf<WheelGlyph>() }
     var miss by remember { mutableStateOf<String?>(null) }
     val bonusFlights = remember { mutableStateListOf<BonusFlight>() }
     val bonusBump = remember { Animatable(1f) }

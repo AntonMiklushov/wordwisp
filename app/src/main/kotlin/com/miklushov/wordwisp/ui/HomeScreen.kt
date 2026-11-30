@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -178,17 +179,23 @@ private fun HomeTiles(store: ProgressStore, best: Int?, p: Palette, dark: Boolea
         Column(Modifier.fillMaxWidth().tileEnter(entrance, .1f).background(p.surface, RoundedCornerShape(22.dp))
             .padding(14.dp), Arrangement.spacedBy(10.dp)) {
             Label("Endless", 20, p.ink, Modifier.padding(start = 2.dp), bold = true)
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-                for (tier in Tier.entries) {
-                    val index = store.endlessIndex(tier)
-                    val tint = rememberPalette(tier.ordinal)
-                    val background = if (dark) lerp(tint.surface, tint.accent, .16f) else lerp(tint.surface, tint.accent, .5f)
-                    val ink = if (dark) tint.ink else tint.onAccent
-                    Column(Modifier.weight(1f).menuClick("tier:${tier.name}") { open("endless:${tier.name}:$index") }
-                        .background(background, RoundedCornerShape(12.dp)).padding(5.dp),
-                        Arrangement.Center, Alignment.CenterHorizontally) {
-                        Label(tier.title(), 12, ink, bold = true, autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
-                        Label("#${index + 1}", 12, ink.copy(alpha = .85f), autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val spacing = 6.dp
+                val chipWidth = with(LocalDensity.current) { 12.sp.toDp() } * 4.5f + 10.dp
+                val columns = if (maxWidth >= chipWidth * 4 + spacing * 3) 4 else 2
+                FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(spacing), Arrangement.spacedBy(spacing),
+                    maxItemsInEachRow = columns) {
+                    for (tier in Tier.entries) {
+                        val index = store.endlessIndex(tier)
+                        val tint = rememberPalette(tier.ordinal)
+                        val background = if (dark) lerp(tint.surface, tint.accent, .16f) else lerp(tint.surface, tint.accent, .5f)
+                        val ink = if (dark) tint.ink else tint.onAccent
+                        Column(Modifier.weight(1f).menuClick("tier:${tier.name}") { open("endless:${tier.name}:$index") }
+                            .background(background, RoundedCornerShape(12.dp)).padding(5.dp),
+                            Arrangement.Center, Alignment.CenterHorizontally) {
+                            Label(tier.title(), 12, ink, bold = true, autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
+                            Label("#${index + 1}", 12, ink.copy(alpha = .85f), autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
+                        }
                     }
                 }
             }
