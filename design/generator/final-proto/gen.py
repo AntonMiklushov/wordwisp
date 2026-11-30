@@ -508,7 +508,8 @@ def search(lex, t, root, rng, ops, off=(), start=None, must=None, target=None, c
                 sc = score(m)
                 ws, mm = (strip_hangs(ch.words, lex), None) if m["hang"] and "strip" not in off else (ch.words, m)
                 mm = mm or metrics(ws, lex)
-                if mm["neff"] >= t["n"][0] and ws[0][0] == first and (not must or any(must in x[0] for x in ws[n0:])):
+                if (len(ws) - n0 >= t.get("min_new", 1) and mm["neff"] >= t["n"][0] and ws[0][0] == first
+                        and (not must or any(must in x[0] for x in ws[n0:]))):
                     fails = gate_fails(mm, t, off)
                     log.append((mm["neff"], fails))
                     neff = mm["neff"]

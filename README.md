@@ -32,9 +32,10 @@ SHA-256 `3add53e641fbc81da64da4bb254285e2831b52b029527bc0714e2b9610832ee6`.
 Licensed under the [SIL Open Font License 1.1](LICENSES/OFL-1.1-Lexend.txt).
 
 English word-data credits are in [tools/data](tools/data/README.md).
-The Russian lexicon uses OpenCorpora contributors’ dictionary, Google Books
-Russian 1-grams, and the LDNOOBW contributors’ filter list. The adapted
-Russian word data is CC BY-SA 4.0.
+The Russian lexicon uses OpenCorpora, Google Books Russian 1-grams, and
+LDNOOBW. Answer selection also uses Russian Wiktionary via Kaikki, Hermit
+Dave’s FrequencyWords Russian counts, and OpenRussian’s noun export
+(all CC BY-SA 4.0). The adapted Russian word data is CC BY-SA 4.0.
 [Russian sources and build instructions](design/russian/README.md).
 AndroidX, Kotlin and kotlinx.coroutines are under the
 [Apache License 2.0](LICENSES/Apache-2.0.txt). The app shows all notices under

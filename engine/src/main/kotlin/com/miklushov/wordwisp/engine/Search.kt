@@ -37,12 +37,13 @@ internal fun search(lex: Lexicon, rules: Rules, rootId: Int, rng: Rng, ops: Ops,
 internal fun search(
     lex: Lexicon, rules: Rules, wheel: String, frozen: List<Placed>, rng: Rng, ops: Ops,
     must: Char? = null, ban: Set<String> = emptySet(), maxWords: Int = rules.maxWords, target: Double? = null,
-    coverCommon: Boolean = false,
+    coverCommon: Boolean = false, minNew: Int = 1,
 ): Pair<State, Metrics>? {
     val first = lex.id(frozen.first().word)
     val ids = lex.spell(wheel).filter { it != first && rules.allows(lex, it) && lex.words[it] !in ban }
     val words = (ids + frozen.map { lex.id(it.word) }).mapIndexed { i, id ->
-        Candidate(id, lex.words[id], lex.keys[id], lex.logs[id], i, ids.size + frozen.size)
+        val log = if (rules.russianPrimary) logRank(lex.answerRank(id, primary = true)) else lex.logs[id]
+        Candidate(id, lex.words[id], lex.keys[id], log, i, ids.size + frozen.size)
     }
     for (i in words.indices) for (j in 0 until i) {
         val duplicate = nearDuplicate(words[i].text, words[j].text)
@@ -100,7 +101,7 @@ internal fun search(
                 val coverage = stripped.words.count { common[it.word.order] > 0 }
                 val pick = gated.score() + 1.5 * coverage +
                     if (target == null) neff.toDouble() else -1.75 * abs(neff - target)
-                if (pick > bestScore && gated.passes(rules) &&
+                if (pick > bestScore && stripped.words.size - frozen.size >= minNew && gated.passes(rules) &&
                     3 * coverage >= 2 * commonCount &&
                     stripped.words.count { common[it.word.order] == 2 } == longs.size &&
                     (must == null || stripped.words.drop(frozen.size).any { must in it.word.text })) {

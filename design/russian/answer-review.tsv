@@ -18,6 +18,7 @@
 белка	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 бирюк	dialect	A regional or outdated variant whose everyday equivalent is more familiar.
 болт	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
+бор	keep	Common forest noun with a Russian Wiktionary definition and usage examples. Allow split oblique counts.
 бора	proper_name	The lowercased spelling mainly evokes a name or title in the relevant corpus sample.
 боярин	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
 боярыня	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
@@ -183,3 +184,5 @@
 юпитер	proper_name	The lowercased spelling mainly evokes a name or title in the relevant corpus sample.
 яма	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 ясак	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
+руда	keep	Ordinary ore reading has Wiktionary examples and an OpenRussian noun translation. Allow split oblique counts.
+негр	sensitive	Racial label unsuitable as a required answer.

@@ -2,8 +2,8 @@ package com.miklushov.wordwisp.engine
 
 import kotlin.math.ceil
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.log10
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 // Bloom run rules (CONCEPT "Bloom (timed)" and "Bloom scoring"). Times are wall-clock epoch ms
@@ -13,11 +13,11 @@ import kotlin.math.roundToInt
 object BloomRules {
     private val base = intArrayOf(10, 25, 40, 55, 75, 95)
 
-    /** HP lost per second at [stage]: a full bar lasts 45 s at stage 1, 8% faster per stage. */
-    fun drainPerSecond(stage: Int): Double = 1.08.pow(stage - 1) / 45.0
+    /** HP lost per second at [stage]. A full bar lasts 300 s at stage 1. */
+    fun drainPerSecond(stage: Int): Double = (1 + 2.5 * ln(stage.toDouble())) / 300.0
 
-    /** HP restored by a word: 0.03 per letter for a grid word, half for a bonus word; HP caps at 1. */
-    fun restore(length: Int, bonus: Boolean): Double = 0.03 * length * if (bonus) 0.5 else 1.0
+    /** Grid words restore 0.1 per letter after the first. Bonuses restore half. */
+    fun restore(length: Int, bonus: Boolean): Double = 0.1 * (length - 1) * if (bonus) 0.5 else 1.0
 
     /** round5(base(length) × rarity × (1 + flow) × (1 + 0.1 × (stage − 1)) × (bonus ? 0.5 : 1)). */
     fun points(length: Int, rank: Int, flow: Double, stage: Int, bonus: Boolean): Int {
@@ -57,8 +57,8 @@ data class BloomRun(
 
     /**
      * Advances to [now], then classifies [word] (any case) against the stage with the run-wide
-     * found set. Grid words and bonus/hidden words score and restore HP; when the last grid word of
-     * the stage is solved, adds the stage-clear points and moves to `engine.bloomNext`.
+     * found set. A word scores once and restores HP when it solves a slot, even after a bonus trace.
+     * Solving the last slot adds the stage-clear points and moves to `engine.bloomNext`.
      * Submissions after [ended] change nothing.
      */
     fun submit(engine: Engine, word: String, now: Long): Pair<BloomRun, BloomEvent> {
@@ -73,7 +73,7 @@ data class BloomRun(
 
         val scored = text !in found
         var points = if (scored) BloomRules.points(text.length, engine.wordRank(text), run.flow, stage.stage, bonus) else 0
-        val hp = if (scored) (run.hp + BloomRules.restore(text.length, bonus)).coerceAtMost(1.0) else run.hp
+        val hp = if (scored || grid != null) (run.hp + BloomRules.restore(text.length, bonus)).coerceAtMost(1.0) else run.hp
         val increment = 0.035 * (text.length - 1) * if (bonus) 0.5 else 1.0
         val flow = if (scored) (run.flow + increment).coerceAtMost(1.0) else run.flow
         val solvedHere = if (grid == null) solved else {
@@ -92,6 +92,6 @@ data class BloomRun(
 
     companion object {
         fun start(engine: Engine, seed: Long, now: Long): BloomRun =
-            BloomRun(seed, engine.bloomStart(seed), now, 1.0, 0.0, now, 0, emptySet(), emptySet(), 0, "", 0.0, null)
+            BloomRun(seed, engine.bloomStart(seed), now, 0.5, 0.0, now, 0, emptySet(), emptySet(), 0, "", 0.0, null)
     }
 }

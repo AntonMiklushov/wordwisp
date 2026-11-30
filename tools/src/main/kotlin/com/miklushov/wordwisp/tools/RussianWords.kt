@@ -7,7 +7,7 @@ import java.io.DataOutputStream
 import java.io.File
 
 internal fun buildRussianLexicon(data: File): ByteArray {
-    val source = data.resolve("lexicon.tsv")
+    val source = data.resolve("lexicon-hybrid.tsv")
     require(source.isFile) { "Prepare Russian data with python3 -B design/russian/fetch.py" }
     val alphabet = 'а'..'я'
     val answers = ArrayList<Row>()
@@ -16,10 +16,10 @@ internal fun buildRussianLexicon(data: File): ByteArray {
     var count = 0
     var previous = ""
     source.forEachLine(Charsets.UTF_8) { line ->
-        val (word, _, _, rank, flag) = line.split('\t')
+        val (word, marker, _, rank, flag) = line.split('\t')
         require(word.length in 3..8 && word > previous && word.all { it in alphabet })
         require(flag in listOf("AB", "B", "H"))
-        if (flag == "AB") answers.add(Row(word, rank.toInt(), 0, 3))
+        if (flag == "AB") answers.add(Row(word, rank.toInt(), marker.toInt().also { require(it in 0..127) }, 3))
         val prefix = if (count % 32 == 0) {
             offsets.add(body.size())
             0
@@ -36,7 +36,9 @@ internal fun buildRussianLexicon(data: File): ByteArray {
         offsets.forEach(out::writeInt)
         body.writeTo(out)
     }
-    val grow = growable(answers, alphabet)
+    val strict = answers.filter { it.scowl != 127 }
+    val grow = growable(strict, alphabet)
     println("Russian nouns ${answers.size}, bonus forms $count, growable keys ${grow.size}")
-    return AssetBuilder.lexicon(markGrowable(answers, grow), packed.toByteArray())
+    return AssetBuilder.lexicon((markGrowable(strict, grow) + answers.filter { it.scowl == 127 }).sortedBy(Row::word),
+        packed.toByteArray())
 }

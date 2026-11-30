@@ -8,13 +8,32 @@
 | [Google Books Russian 1-grams, shard 0](https://storage.googleapis.com/books/ngrams/books/20200217/rus/1-00000-of-00002.gz) | 20200217, 840,316,801 bytes. `2cf713c61444ec1a26b7aa6998bcb03832dd41e32014ce8f23ab9fe1144b8349`. | Google Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). |
 | [Google Books Russian 1-grams, shard 1](https://storage.googleapis.com/books/ngrams/books/20200217/rus/1-00001-of-00002.gz) | 20200217, 1,441,632,930 bytes. `966d2f3379d1c72ba5355046b1462cba0a697d5de79721e7e83ce872a6591573`. | Google Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). |
 | [LDNOOBW Russian](https://raw.githubusercontent.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/9a0c3d25120275e97e6974a8abb86caf3fb5fbd1/ru) | 2020-01-01, commit `9a0c3d25120275e97e6974a8abb86caf3fb5fbd1`. `2598adabd2b761733d72a68d8ee4fcc1d2c38f2f85b6ff489985c6ce1d93bf75` | LDNOOBW list contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
-| [Wordwisp review](reviewed.tsv) | 2026-11-30. `d26c546b5f314f83c10ed63cd2ba278068726116e6aac240cfd678f9c4c9662c` | Wordwisp contributors, CC BY-SA 4.0. |
-| [Wordwisp answer review](answer-review.tsv) | F24. `5a2ea1e6d76bce8ea4136c73887cb93f84abbccac6938cf21bdef5268d4bf032` | Wordwisp contributors, CC BY-SA 4.0. |
+| [Wordwisp review](reviewed.tsv) | F25, 2026-11-30. `7886799969ae978ae50c11929391be22d6a3fd5d6adf1681d6d74435c0102924` | Wordwisp contributors, CC BY-SA 4.0. |
+| [Wordwisp answer review](answer-review.tsv) | F25, 2026-11-30. `2a192bd20a7ff7f2485f691c2fdebefeaa459837d086b3586af087919d499e05` | Wordwisp contributors, CC BY-SA 4.0. |
 | [DAWG-Python reader](https://files.pythonhosted.org/packages/6a/84/ff1ce2071d4c650ec85745766c0047ccc3b5036f1d03559fd46bb38b5eeb/DAWG_Python-0.7.2-py2.py3-none-any.whl) | 0.7.2. `4941d5df081b8d6fcb4597e073a9f60d5c1ccc9d17cd733e8744d7ecfec94ef3` | Mikhail Korobov and contributors, MIT. |
+| [Russian Wiktionary via Kaikki](https://kaikki.org/ruwiktionary/rawdata.html) | 2026-11-01 dump, extraction 2026-11-02, Wiktextract `19f9a30` and wikitextprocessor `6f96ddf`. [Raw gzip](https://kaikki.org/ruwiktionary/raw-wiktextract-data.jsonl.gz), 285,783,049 bytes, SHA-256 `98bebfb8013064d23bc6f0981b64cd097f64e098c9e434ebb97684c9606cc2da`. | Russian Wiktionary contributors, [CC BY-SA 4.0](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use#7._Licensing_of_Content). Entry histories are under [Russian Wiktionary](https://ru.wiktionary.org/wiki/). |
+| [FrequencyWords Russian surface counts](https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/ru/ru_full.txt) | OpenSubtitles 2018, pinned 2022-02-07 at revision `525f9b560de45753a5ea01069454e72e9aa541c6`, 28,999,417 bytes, SHA-256 `32dfd94138aea2667ec455dcc8512029e39bd4b8ea70b09410d569b69d511a30`. | Hermit Dave, [CC BY-SA 4.0 for the count data](https://github.com/hermitdave/FrequencyWords#license). Uses derived counts only. |
+| [OpenRussian noun export](https://raw.githubusercontent.com/Badestrand/russian-dictionary/50e210c4803237779cb562bc1abcea529066031c/nouns.csv) | 2021-08-09, revision `50e210c4803237779cb562bc1abcea529066031c`, 8,378,501 bytes, SHA-256 `c388f9e6dde51932832be8d7e9afdbe9f0acee72fcf70677f0fe25ea61293c84`. | OpenRussian contributors, [CC BY-SA 4.0](https://github.com/Badestrand/russian-dictionary/blob/50e210c4803237779cb562bc1abcea529066031c/LICENSE). Uses parts of speech and translation presence. |
 
 The direct [OpenCorpora XML export](https://opencorpora.org/files/export/dict/dict.opcorpora.xml.bz2) returned HTTP 404 on 2026-11-30. The mirror's embedded metadata identifies its source revision and its notice identifies the licence. Google lists both shards in the [official 1-gram index](https://storage.googleapis.com/books/ngrams/books/20200217/rus/rus-1-ngrams_exports.html), which also gives the CC BY 3.0 notice. Combined transfer is 2,281,949,731 bytes (2.13 GiB). The script validates the published shard size and MD5 as well as the pinned SHA-256 of each compressed stream.
 
 The adapted answer list, bonus lexicon and combined derived data are [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). This uses the later same-elements licence allowed for adaptations by [CC BY-SA 3.0 §4(b)](https://creativecommons.org/licenses/by-sa/3.0/legalcode.en), with the attribution and source links above for the CC BY inputs. The Python code is GPL-3.0 alongside the data. The DAWG reader is a build-time MIT dependency.
+
+The F25 build reads [wiktionary.tsv.gz](wiktionary.tsv.gz), the pinned
+CC BY-SA 4.0 projection made by `quality.py`. It contains folded headwords
+and evidence flags for usage, noun status and inflection collisions.
+The 2026-11-02 projection has compressed SHA-256
+`0e8344571ddd41b0fca9df47b36dc630086c947594b7b115b1dc8aa1c9b7d32e` and uncompressed SHA-256
+`27dddf3c07d8dd4100774b59142957540c54976a09978ad38d6ebde47d6c09ac`.
+The subtitle and OpenRussian inputs are fetched with their pinned hashes.
+Google Books frequencies still determine grid ranks.
+
+The [hybrid tier report](hybrid.md) records the director's tier selection,
+measured results and Kotlin handoff.
+
+The [F25 quality report](F25-quality.md) describes the revised policy,
+placement audit and integration steps. The earlier vocabulary and pool
+measurements below use their original inputs and tier tables.
 
 ## Build and policy
 
@@ -43,16 +62,12 @@ English archive.
   bonus words. The review follows the [English audit](../gameplay/F20-word-review.md).
   The sources include [Gramota on archaic readings](https://gramota.ru/biblioteka/spravochniki/russkij-yazyk-kratkij-teoreticheskij-kurs-dlya-shkolnikov/staroslavyanizmy)
   and the [BIPM table of CGS units](https://www.bipm.org/documents/20126/41483022/si_brochure_8.pdf/632d85cd-cd9f-cfae-21d2-9ffcfc2bb198).
-- Sum untagged Google Books match counts for 1950–2019. Ambiguous spellings
-  normally split their counts among their distinct folded lemma/POS
-  analyses. A noun with an ambiguous headword gets no credit for that
-  spelling. Its frequency uses obliques with one common-word analysis,
-  excluding those shared with a proper-name paradigm of the same lemma.
-  The review's `keep` rows identify established everyday noun readings
-  whose shared obliques may contribute their split counts. They still
-  receive no headword credit. Keep a homograph only if the resulting
-  evidence puts it in the top 40,000 across parts of speech. Sort frequency
-  ties by lemma and then POS.
+- Sum untagged Google Books match counts for 1950–2019. Attribute
+  ambiguous spellings to their noun readings using oblique forms,
+  subtitle frequency and dictionary evidence. Strongly supported
+  indeclinable and substantivized readings can use split headword counts.
+  Short nouns need stronger corpus evidence and OpenRussian coverage.
+  The [F25 report](F25-quality.md#eligibility-and-ranking) details both filters.
 - Combine single-word LDNOOBW entries, [exact reviews](reviewed.tsv) and
   the [surface and lemma root filter](build.py#L24). Profane forms are
   accepted as hidden bonuses and excluded from grids. The explicit
@@ -60,21 +75,34 @@ English archive.
   опоссум, педикюр and страховать forms. Exact slur spellings and their
   inflections are accepted as hidden forms, with unranked counts where
   the pinned cache lacked them.
-- `data/answers.tsv` is lemma and rank; a committed copy at `answers.tsv` lets the engine tests run on a fresh clone. `data/bonus.tsv` is form, rank and listed/hidden flag, including answer forms when they are outside a particular grid. Rank zero denotes unattested lemmas. `data/lexicon.tsv` projects lengths 3–8 into the prototype format with a zero SCOWL column. `stats.json` records noncumulative answer-length bands, letter counts, vowel share for ranks ≤20k, and distinct candidate multisets by length before tier-specific caps.
+- The build writes `data/lexicon-hybrid.tsv` for both ports.
+  `data/lexicon.tsv` remains the primary-only projection for analysis.
+  `data/answers.tsv` lists the packed rank, using the strict rank for
+  shared nouns and the primary rank for primary-only nouns. Its committed
+  copy is `answers.tsv`. `data/bonus.tsv` lists forms and their hidden/listed status.
 
 ## Game assets
 
-The Python and Kotlin ports use the tier table below, v5 effort ordering,
-full obvious-word coverage for onboarding, and Daily wheels spaced by at
-least 60 days across tiers. The Russian effort estimate follows the
-noun-first rule. Rebuild the golden fixtures with
-`python3 -I -B design/russian/proto/certify.py` and then
+Easy, Medium, Hard, Custom and Bloom use strict noun ranks. Expert
+uses primary ranks. The hybrid TSV encodes the primary rank as a delta
+from the strict rank, or uses marker 127 with a primary-only rank.
+The [hybrid tier table](hybrid.md) gives the caps and measured pools.
+The hybrid TSV has SHA-256
+`19bc9d58a8eb1248acb3faa2f0ef49cf803e34af03c26ffcdeab7cae7c05f617`.
+The answer snapshot has SHA-256
+`d47c3170f3813ae8a79c649c9ba4fafb93bcef12bd7ebbb676f1b167e153b6a6`.
+
+The Python and Kotlin ports use v5 effort ordering, full obvious-word
+coverage for onboarding, and Daily wheels spaced by at least 60 days
+across tiers. Regenerate the golden fixtures with
+`python3 -I -B design/russian/proto/certify.py` followed by
 `python3 -I -B design/russian/proto/golden.py`.
 
 The three files under `app/src/main/assets/ru/` carry the noun table,
 certificates, and 3,650 self-contained Dailies. The lexicon also carries
 the sorted 3–8-letter bonus forms, front-coded in blocks of 32 with a
-restart offset per block and a hidden/listed bit per word.
+restart offset per block and a hidden/listed bit per word. Russian
+Custom share codes use dictionary version 3.
 
 ## Historical measurement
 
@@ -82,7 +110,7 @@ The copy of `design/generator/final-proto/` is pinned to `f04634d72754457282d69e
 
 R1 uses the English cutoffs in the Russian cross-POS rank universe, ≤5k for lengths 3–4 and ≤12k for 5+. All eligible obvious 5+ answers and at least two thirds of all eligible obvious answers must be placed. P@n, b50 and miss5k use the PROPOSAL model with all listed forms. E skips auto-found words and scores the rank depth of the rarest required word at each chosen length. The diagnostic surface-frequency order uses the same grids, word sets and formulas with directly observed form counts. The benchmark orders certified roots by lemma-order probe E and uses the copied generator's Endless fallback. These measurements predate the v5 port and its Russian golden fixtures.
 
-## Dictionary results after F24
+## Historical dictionary results after F24
 
 54,402 ranked answer nouns and 2,608,577 spellings,
 including 1,055 hidden forms (638 at lengths 3–8).

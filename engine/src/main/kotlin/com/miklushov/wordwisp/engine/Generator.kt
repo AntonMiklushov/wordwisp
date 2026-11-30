@@ -12,6 +12,7 @@ internal data class Rules(
     val restarts: Int = 192, val rankWeight: Double = 0.015,
     val fixed: Boolean = false, val elbow: Double = if (dense) 1.0 else 0.5,
     val lengthWeight: Double = 1.5, val growthPenalty: Double = 0.6,
+    val russianPrimary: Boolean = false,
 ) {
     val maxWords = effective.last + full
 
@@ -21,7 +22,8 @@ internal data class Rules(
     }
 
     fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean =
-        lex.rank[id] in 1..rankCap && lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl)
+        lex.answerRank(id, russianPrimary) in 1..rankCap &&
+        (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl))
 }
 
 internal val Tier.rules: Rules get() = tiers[ordinal]
@@ -35,10 +37,10 @@ private val tiers = listOf(
 )
 
 private val russianTiers = listOf(
-    tiers[0].copy(wheel = 5..6),
-    tiers[1].copy(rank = 20_000, rootRank = 18_000),
-    tiers[2].copy(wheel = 7..8, rootRank = 18_000),
-    tiers[3].copy(wheel = 8..8, rootRank = 40_000),
+    tiers[0].copy(wheel = 5..6, rank = 17_000, rootRank = 17_000),
+    tiers[1].copy(rank = 40_000, rootRank = 40_000),
+    tiers[2].copy(wheel = 7..8, rank = 40_000, rootRank = 32_000),
+    tiers[3].copy(wheel = 8..8, rank = 85_000, rootRank = 85_000, russianPrimary = true),
 )
 
 internal fun rulesFor(tier: Tier, alphabet: Alphabet): Rules =
@@ -145,7 +147,7 @@ private fun assemble(lex: Lexicon, tier: Tier, root: String, state: State, rng: 
     val t = lex.rules(tier)
     val reveal = List(minOf((t.reveal * state.size + 50) / 100, cross.size)) { cross.removeAt(rng.below(cross.size)) }
     val autoFound = words.indices.filter { i -> state.words[i].let { w -> (0 until w.word.text.length).all { state.crossed(w.cell(it)) } } }
-    val d = lex.effort(wheel, words, autoFound).toDouble()
+    val d = lex.effort(wheel, words, autoFound, t.russianPrimary).toDouble()
     return Level(tier, wheel, root, words, reveal, autoFound, d, step, ops)
 }
 

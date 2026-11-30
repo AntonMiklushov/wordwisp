@@ -21,6 +21,30 @@ LDNOOBW Russian filter, © LDNOOBW list contributors.
 https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/blob/9a0c3d25120275e97e6974a8abb86caf3fb5fbd1/ru
 CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 
+Russian Wiktionary contributors via Kaikki and Wiktextract.
+Dump of 2026-11-01, extracted 2026-11-02.
+https://kaikki.org/ruwiktionary/rawdata.html
+https://ru.wiktionary.org/wiki/
+CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+Wordwisp uses a pinned projection of headwords and usage flags.
+Projection SHA-256: 0e8344571ddd41b0fca9df47b36dc630086c947594b7b115b1dc8aa1c9b7d32e.
+Raw dump SHA-256: 98bebfb8013064d23bc6f0981b64cd097f64e098c9e434ebb97684c9606cc2da.
+
+FrequencyWords Russian counts from OpenSubtitles 2018, © Hermit Dave.
+Pinned revision dated 2022-02-07.
+SHA-256: 32dfd94138aea2667ec455dcc8512029e39bd4b8ea70b09410d569b69d511a30.
+https://github.com/hermitdave/FrequencyWords/blob/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/ru/ru_full.txt
+CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+
+OpenRussian noun export, © OpenRussian contributors.
+Pinned revision dated 2021-08-09.
+SHA-256: c388f9e6dde51932832be8d7e9afdbe9f0acee72fcf70677f0fe25ea61293c84.
+https://github.com/Badestrand/russian-dictionary/blob/50e210c4803237779cb562bc1abcea529066031c/nouns.csv
+CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+
+Source dates, revisions and SHA-256 hashes are recorded in
+the source repository, design/russian/README.md.
+
 Wordwisp folds Ё into Е, selects and ranks noun lemmas, and filters and
 encodes eligible forms from these sources. The adapted Russian word data
 and derived Russian puzzle assets are distributed under CC BY-SA 4.0

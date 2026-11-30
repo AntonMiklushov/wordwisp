@@ -122,11 +122,12 @@ class RussianTest {
 
     @Test fun r2GridAnswersAreCommonFoldedNounLemmas() {
         for ((tier, levels) in endlessSample) {
+            // Director ruling: grid caps follow the measured hybrid table in design/russian/hybrid.md.
             val rankCap = when (tier) {
-                Tier.EASY -> 12_000
-                Tier.MEDIUM -> 20_000
-                Tier.HARD -> 25_000
-                Tier.EXPERT -> 40_000
+                Tier.EASY -> 17_000
+                Tier.MEDIUM -> 40_000
+                Tier.HARD -> 40_000
+                Tier.EXPERT -> 85_000
             }
             for ((index, level) in levels.withIndex()) {
                 val where = "$tier[$index]"

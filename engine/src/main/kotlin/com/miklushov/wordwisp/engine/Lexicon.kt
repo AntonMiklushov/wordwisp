@@ -23,6 +23,7 @@ internal const val ANSWER = 1
 internal const val BONUS = 2
 internal const val HIDDEN = 4
 internal const val GROWABLE = 8
+internal const val RUSSIAN_PRIMARY_ONLY = 127
 
 internal enum class Alphabet(val letters: CharRange) {
     ENGLISH('a'..'z'), RUSSIAN('а'..'я');
@@ -119,8 +120,16 @@ internal class Lexicon(asset: ByteArray) {
     fun spell(letters: String, minLen: Int = 3, index: Map<String, IntArray> = byKey): List<Int> =
         buildList { for (key in subKeys(letters, minLen)) index[key]?.forEach { add(it) } }
 
-    fun effort(wheel: String, placed: List<Placed>, autoFound: List<Int>): Int {
-        fun order(id: Int): Long = ((rank[id].takeIf { it > 0 } ?: (1 shl 24)).toLong() shl 24) + id
+    // The Russian asset uses the SCOWL byte for the primary rank delta.
+    fun answerRank(id: Int, primary: Boolean = false): Int {
+        if (alphabet != Alphabet.RUSSIAN) return rank[id]
+        val delta = scowl[id].toInt()
+        if (delta == RUSSIAN_PRIMARY_ONLY) return if (primary) rank[id] else 0
+        return rank[id] + if (primary) delta else 0
+    }
+
+    fun effort(wheel: String, placed: List<Placed>, autoFound: List<Int>, primary: Boolean = false): Int {
+        fun order(id: Int): Long = ((answerRank(id, primary).takeIf { it > 0 } ?: (1 shl 24)).toLong() shl 24) + id
         val ids = placed.map { id(it.word) }
         val automatic = autoFound.map { ids[it] }.toSet()
         val required = ids.filterNot(automatic::contains)

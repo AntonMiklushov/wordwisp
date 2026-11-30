@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from ngrams import DATA, RUSSIAN, normalize
+from quality import NOUNS_SHA, SUBTITLES_SHA, WIKI_PROJECTION_SHA, file_sha, subtitle_counts, translated_nouns
 
 HERE = DATA.parent
 NONCOMMON_TAGS = set("Name Surn Patr Geox Orgn Trad Abbr".split())
@@ -22,6 +23,7 @@ ANSWER_TAGS = {"NOUN", "nomn", "sing"}
 BANDS = (1000, 5000, 12000, 20000, 40000)
 MAX_WHEEL = 8
 VOWELS = "аеиоуыэюя"
+PRIMARY_ONLY = 127
 # These stems overlap a flagged root without containing the offensive reading.
 ROOT_ALLOW = (
     "страху", "штриху", "хлеб", "ебонит", "себе", "ссад", "ссаж", "ссыл",
@@ -37,7 +39,7 @@ ROOT_FILTER = re.compile(
     r"ху[йеяи]|пизд|бляд|муд(?:ак|ил)|сра[нт]|дерьм|жоп|говн|шлюх|"
     r"педик|пид[оа]р|^пидер|пед[ео]раст|гомик|москал|жидов|хохол|пиндос|чучмек|^чурк|^хач|^даун|^блять|"
     r"^(?:вы|до|за|ис|на|не|о|об|объ|от|отъ|пере|по|под|подъ|при|про|раз|разъ|рас|с|съ|у|долбо)*"
-    r"(?:еб(?:$|[аеилноу])|сс[аыу]))"
+    r"(?:еб(?:$|[аеилноу])|сс(?:а(?!сыв)|ы|у(?!н[уь]))))"
 )
 
 
@@ -52,24 +54,24 @@ INPUT_SHA = {
 }
 
 
-def blocklist():
-    policy = {normalize(w): "hidden" for w in (DATA / "ldnoobw-ru").read_text().splitlines()
+def blocklist(data):
+    policy = {normalize(w): "hidden" for w in (data / "ldnoobw-ru").read_text().splitlines()
               if RUSSIAN.fullmatch(w)}
     for line in (HERE / "reviewed.tsv").read_text().splitlines():
         if line and not line.startswith("#"):
             kind, form, _ = line.split("\t")
-            assert kind in {"allow", "hidden", "slur"} and RUSSIAN.fullmatch(form), line
+            assert kind in {"allow", "bonus", "hidden", "slur"} and RUSSIAN.fullmatch(form), line
             policy[normalize(form)] = kind
     return policy
 
 
-def morphology():
+def morphology(data):
     """Read only dictionary analyses from the pymorphy2 compiled format 2.4."""
-    sys.path.insert(0, str(DATA / "dawg.whl"))
+    sys.path.insert(0, str(data / "dawg.whl"))
     from dawg_python import RecordDAWG
 
     base = "pymorphy2_dicts_ru/data/"
-    with ZipFile(DATA / "opencorpora.whl") as source, TemporaryDirectory(dir=DATA) as tmp:
+    with ZipFile(data / "opencorpora.whl") as source, TemporaryDirectory(dir=data) as tmp:
         def read_json(name):
             return json.loads(source.read(base + name + ".json"))
         meta = dict(read_json("meta"))
@@ -105,18 +107,22 @@ def morphology():
                 noncommon = bool(NONCOMMON_TAGS & allowed_tags)
                 noun = (word == lemma and ANSWER_TAGS <= normal_tags and ANSWER_TAGS <= form_tags
                         and not BONUS_TAGS & allowed_tags)
-                yield word, (lemma, pos), noun, noncommon
+                yield word, (lemma, pos), noun, noncommon, noun and "Fixd" in normal_tags
 
 
-def lexicon():
-    policy = blocklist()
+def lexicon(data):
+    policy = blocklist(data)
     analysis, candidates, blocked, noncommon = {}, set(), {}, set()
+    indeclinable = set()
 
     @lru_cache(maxsize=65536)
     def kind(word):
-        return policy.get(word) or ("hidden" if root_hidden(word) else "allow")
+        reviewed = policy.get(word)
+        if reviewed in {"allow", "bonus"}:
+            return "allow"
+        return reviewed or ("hidden" if root_hidden(word) else "allow")
 
-    for word, lemma, noun, excluded in morphology():
+    for word, lemma, noun, excluded, fixed in morphology(data):
         if excluded:
             noncommon.add((word, lemma[0]))
             continue
@@ -134,9 +140,13 @@ def lexicon():
             analysis[word] = [old, lemma]
         if noun:
             candidates.add(word)
+        if fixed:
+            indeclinable.add(word)
 
+    listed = {word for word, reviewed in policy.items() if reviewed == "bonus"}
+    candidates.difference_update(listed)
     candidates.difference_update(blocked)
-    return analysis, candidates, blocked, noncommon
+    return analysis, candidates, blocked, noncommon, indeclinable, listed - analysis.keys()
 
 
 def surface_counts(paths, analysis, blocked):
@@ -151,14 +161,25 @@ def surface_counts(paths, analysis, blocked):
     return counts
 
 
-def build(paths):
+def build(paths, data=DATA):
     for name, sha in INPUT_SHA.items():
-        assert hashlib.sha256((DATA / name).read_bytes()).hexdigest() == sha, name
-    analysis, candidates, blocked, noncommon = lexicon()
-    print(f"dictionary forms {len(analysis)}; eligible noun spellings {len(candidates)}", flush=True)
+        assert file_sha(data / name) == sha, name
+    projection = gzip.decompress((HERE / "wiktionary.tsv.gz").read_bytes())
+    assert hashlib.sha256(projection).hexdigest() == WIKI_PROJECTION_SHA
+    wiki = dict(row.split() for row in projection.decode().splitlines())
+    subtitle_path = data / "subtitles-full.txt"
+    assert file_sha(subtitle_path) == SUBTITLES_SHA
+    subtitles = subtitle_counts(subtitle_path)
+    noun_path = data / "openrussian-nouns.csv"
+    assert file_sha(noun_path) == NOUNS_SHA
+    translated = translated_nouns(noun_path)
+    analysis, candidates, blocked, noncommon, indeclinable, extra_bonuses = lexicon(data)
+    print(f"dictionary forms {len(analysis) + len(extra_bonuses)}; eligible noun spellings {len(candidates)}", flush=True)
     surfaces = surface_counts(paths, analysis, blocked)
+    # Bonus-only additions are outside the morphology-derived frequency table.
+    analysis.update((word, (word, "NOUN")) for word in extra_bonuses)
     assert len(surfaces) > 100_000, "Incomplete frequency data"
-    cache = DATA / "surface-counts.tsv.gz"
+    cache = data / "surface-counts.tsv.gz"
     if paths != [cache]:
         with cache.open("wb") as raw:
             with gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0, compresslevel=4) as out:
@@ -171,32 +192,75 @@ def build(paths):
                if row and not row.startswith("#"))}
     keep = {word for word, category in review.items() if category == "keep"}
     reviewed = review.keys() - keep
-    counts = Counter()
-    for word, count in surfaces.items():
-        analysis_for_word = analysis[word]
-        ambiguous = isinstance(analysis_for_word, list)
-        readings = analysis_for_word if ambiguous else [analysis_for_word]
-        share = count * 1_000_000 // len(readings)
+    attested = Counter()
+    exclusive = Counter()
+    shared_names = Counter()
+    for word, count in subtitles.items():
+        readings = analysis.get(word)
+        if not readings or word in blocked:
+            continue
+        ambiguous = isinstance(readings, list)
+        readings = readings if ambiguous else [readings]
         for lemma, pos in readings:
-            if pos == "NOUN" and lemma in homographs:
-                if word == lemma:
-                    continue
-                # A reviewed everyday noun can use shared obliques at their split frequency.
-                if lemma not in keep and (ambiguous or (word, lemma) in noncommon):
-                    continue
-            counts[(lemma, pos)] += share
-    ranked = sorted(counts, key=lambda lemma: (-counts[lemma], *lemma))
-    ranks = {lemma: i for i, lemma in enumerate(ranked, 1)}
-    independently_ranked = {word for word in homographs if ranks.get((word, "NOUN"), BANDS[-1] + 1) <= BANDS[-1]}
-    eligible = ((candidates - homographs) | independently_ranked) - reviewed
+            if pos != "NOUN" or lemma not in candidates:
+                continue
+            named = (word, lemma) in noncommon
+            if (word != lemma or lemma not in homographs or "S" in wiki.get(lemma, "")
+                    or (lemma in indeclinable and lemma not in noncommon_spellings)):
+                attested[lemma] += count // (len(readings) + named)
+            if named and word != lemma:
+                shared_names[lemma] += count // (len(readings) + 1)
+            if not ambiguous and not named and word != lemma:
+                exclusive[lemma] += count
+    eligible, strict_eligible = set(), set()
+    for word in candidates - reviewed:
+        tags = wiki.get(word, "")
+        short = len(word) < 5
+        if not tags or ("E" not in tags and subtitles[word] < (100 if short else 10)):
+            continue
+        if short and word not in translated and word not in keep:
+            continue
+        if short and word not in keep and subtitles[word] < (30 if "L" in tags else 500):
+            continue
+        if not short and "L" not in tags and word not in keep and subtitles[word] < 100:
+            continue
+        if "S" not in tags and "P" not in tags and exclusive[word] < max(100, subtitles[word] // 4):
+            continue
+        if (short and "S" not in tags and ("F" in tags or isinstance(analysis[word], list))
+                and word not in keep and exclusive[word] < 100
+                and not ("P" in tags and word in indeclinable and word not in noncommon_spellings)):
+            continue
+        minimum = (70 if "N" in tags else 200) if short else (5 if "N" in tags else 15)
+        if "T" in tags and not {"N", "D"} & set(tags):
+            minimum = 5000
+        corroborated = (word in keep and attested[word] > 0
+                        or ("P" in tags and "E" in tags and not isinstance(analysis[word], list)
+                            and shared_names[word] >= 75))
+        if not corroborated and attested[word] < minimum:
+            continue
+        eligible.add(word)
+        if short or (word in translated or word in keep or attested[word] >= 600):
+            strict_minimum = minimum if short or minimum == 5000 else (20 if "N" in tags else 50)
+            if corroborated or attested[word] >= strict_minimum:
+                strict_eligible.add(word)
+
+    ranks = lemma_ranks(surfaces, analysis, noncommon, homographs, wiki, indeclinable, noncommon_spellings, keep, eligible)
+    strict_ranks = lemma_ranks(
+        surfaces, analysis, noncommon, homographs, wiki, indeclinable, noncommon_spellings, keep, strict_eligible,
+    )
     answers = {word: ranks[(word, "NOUN")] for word in eligible if (word, "NOUN") in ranks}
-    assert {"кот", "стол", "еж"} <= answers.keys()
+    strict_answers = {word: strict_ranks[(word, "NOUN")] for word in strict_eligible if (word, "NOUN") in strict_ranks}
+    everyday = {"кот", "стол", "еж", "кафе", "ванная", "выходной", "руда", "флора", "бор"}
+    assert everyday <= answers.keys(), everyday - answers.keys()
+    assert everyday <= strict_answers.keys() <= answers.keys()
     assert not {"коты", "ножницы", "москва", "елки", "пидор", "пизда"} & answers.keys()
     assert "ножницы" in analysis and "пидор" in blocked and "пизда" in blocked
     assert {"срань", "сраный"} <= blocked.keys()
     innocent = {"хлеб", "ебонит", "ссадина", "ссылка", "ссуда", "педикюр", "скипидар", "хачапури",
                 "опоссум", "межоперационный", "лапидарный", "психуй", "саговник", "себорея"}
     assert not innocent & blocked.keys()
+    assert not {"ссунул", "ссасывай"} & blocked.keys()
+    assert blocked.get("хер") == "hidden"
     assert {"рот", "баня", "стекло", "поле", "замок", "лук", "роман", "лиса", "тема", "пара"} <= answers.keys()
     assert not {"лета", "лет", "бел", "баз", "аба", "урка", "силен", "сило", "шкало", "ладо", "уток", "максвелл"} & answers.keys()
     assert "москвой" not in analysis and "столами" in analysis
@@ -212,11 +276,13 @@ def build(paths):
         all_letters.update(word)
         if rank <= 20_000:
             letters.update(word)
-    with (DATA / "answers.tsv").open("w", encoding="utf-8") as out:
-        for word, rank in sorted(answers.items(), key=lambda row: row[1]):
+    with (data / "answers.tsv").open("w", encoding="utf-8") as out:
+        packed_ranks = ((word, strict_answers.get(word, rank)) for word, rank in answers.items())
+        for word, rank in sorted(packed_ranks, key=lambda row: (row[1], row[0])):
             out.write(f"{word}\t{rank}\n")
-    with ((DATA / "bonus.tsv").open("w", encoding="utf-8") as bonus,
-          (DATA / "lexicon.tsv").open("w", encoding="utf-8") as proto):
+    with ((data / "bonus.tsv").open("w", encoding="utf-8") as bonus,
+          (data / "lexicon.tsv").open("w", encoding="utf-8") as proto,
+          (data / "lexicon-hybrid.tsv").open("w", encoding="utf-8") as hybrid):
         for word, lemmas in sorted(analysis.items()):
             if not isinstance(lemmas, list):
                 lemmas = [lemmas]
@@ -224,13 +290,24 @@ def build(paths):
             flag = "H" if word in blocked else "AB" if word in answers else "B"
             bonus.write(f"{word}\t{rank}\t{flag[-1]}\n")
             if 3 <= len(word) <= MAX_WHEEL:
-                proto.write(f"{word}\t0\t{surfaces.get(word, 0)}\t{rank}\t{flag}\n")
+                count = surfaces.get(word, 0)
+                proto.write(f"{word}\t0\t{count}\t{rank}\t{flag}\n")
+                strict_rank = strict_answers.get(word, rank)
+                marker = 0
+                if flag == "AB":
+                    if word in strict_answers:
+                        marker = rank - strict_rank
+                        assert 0 <= marker < PRIMARY_ONLY, (word, marker)
+                    else:
+                        marker = PRIMARY_ONLY
+                hybrid.write(f"{word}\t{marker}\t{count}\t{strict_rank}\t{flag}\n")
 
     stats = dict(
-        answers=len(answers), eligible_unranked=len(eligible) - len(answers),
+        answers=len(answers), strict_answers=len(strict_answers), eligible_unranked=len(eligible) - len(answers),
         forms=len(analysis), hidden=len(blocked),
         hidden_3_to_8=sum(3 <= len(w) <= MAX_WHEEL for w in blocked),
-        homographs_checked=len(homographs), homographs_removed=len(homographs - independently_ranked),
+        homographs_checked=len(homographs), homographs_removed=len(homographs - answers.keys()),
+        quality_filtered=len(candidates - eligible),
         reviewed_answer_exclusions=len(reviewed), reviewed_everyday_nouns=len(keep),
         hidden_exact_slur=sum(v == "slur" for v in blocked.values()),
         matched_surfaces=len(surfaces), ranked_lemmas=len(ranks),
@@ -239,8 +316,33 @@ def build(paths):
         letters_all=all_letters, letters_top20k=letters,
         vowel_share=sum(letters[v] for v in VOWELS) / letters.total(),
     )
-    (HERE / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
-    print(json.dumps({k: stats[k] for k in ("answers", "forms", "hidden", "matched_surfaces")}), flush=True)
+    stats_dir = HERE if data == DATA else data
+    (stats_dir / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
+    print(json.dumps({k: stats[k] for k in ("answers", "strict_answers", "forms", "hidden", "matched_surfaces")}), flush=True)
+
+
+def lemma_ranks(surfaces, analysis, noncommon, homographs, wiki, indeclinable, noncommon_spellings, keep, eligible):
+    trusted = {word for word in eligible
+               if "S" in wiki[word] or word in indeclinable and word not in noncommon_spellings}
+    counts = Counter()
+    for word, count in surfaces.items():
+        word_analyses = analysis[word]
+        ambiguous = isinstance(word_analyses, list)
+        readings = word_analyses if ambiguous else [word_analyses]
+        share = count * 1_000_000 // len(readings)
+        for lemma, pos in readings:
+            if pos == "NOUN" and lemma in homographs:
+                if word == lemma and lemma not in trusted:
+                    continue
+                # A reviewed everyday noun can use shared obliques at their split frequency.
+                named = (word, lemma) in noncommon
+                if lemma not in keep and lemma not in trusted and (ambiguous or named):
+                    if lemma in eligible and "P" in wiki[lemma] and named:
+                        counts[(lemma, pos)] += share // 2
+                    continue
+            counts[(lemma, pos)] += share
+    ranked = sorted(counts, key=lambda lemma: (-counts[lemma], *lemma))
+    return {lemma: i for i, lemma in enumerate(ranked, 1)}
 
 
 def wheel_ok(word):
@@ -248,11 +350,16 @@ def wheel_ok(word):
 
 
 if __name__ == "__main__":
-    shards = [DATA / f"counts-{part}.tsv.gz" for part in range(2)]
-    cache = DATA / "surface-counts.tsv.gz"
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=DATA)
+    data = parser.parse_args().data_dir.resolve()
+    shards = [data / f"counts-{part}.tsv.gz" for part in range(2)]
+    cache = data / "surface-counts.tsv.gz"
     if all(p.is_file() for p in shards):
-        build(shards)
+        build(shards, data)
     elif cache.is_file():
-        build([cache])
+        build([cache], data)
     else:
         sys.exit("Both unigram shard aggregates are required. Run ngrams.py for parts 0 and 1.")

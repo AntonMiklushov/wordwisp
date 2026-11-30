@@ -4,6 +4,8 @@ import com.miklushov.wordwisp.engine.BloomKind.*
 
 private const val TABU = 6
 private const val NEXT_MAX = 30
+// Favor common answers when a swap adds more words to the denser English bonus pool.
+private const val ENGLISH_SWAP_RANK_WEIGHT = 0.23
 private val ranks = intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
 private val growthChain = listOf(GROW to GROW, BRIDGE to BRIDGE, SWAP to SWAP,
     DISSOLVE to GROW, DISSOLVE to BRIDGE, DISSOLVE to SWAP)
@@ -37,41 +39,55 @@ internal class Bloom(private val lex: Lexicon) {
         val rng = rng(seed, stage)
         val ops = Ops()
         val ban = prev.used.toHashSet()
-        var used = prev.used
         var tried = 0
         fun result(kind: BloomKind, wheel: String, words: List<Placed>, added: List<String>, gone: List<String>) =
             BloomStage(stage, kind, wheel, words, added, gone, (prev.tabu + wheel).takeLast(TABU),
-                used + added, ops.count, tried)
+                prev.used + added, ops.count, tried)
 
-        val chain = if (prev.wheel.length < 8) growthChain else swapChain
-        for ((mode, wheels) in chain) {
-            for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels)
-                .map { it to rng.unit() }.sortedBy { it.second }.take(NEXT_MAX).map { it.first }) {
-                tried++
-                var board = prev.words
-                val gone = ArrayList<String>()
-                fun shrink(): Boolean {
-                    val (kept, removed) = dissolve(board) ?: return false
-                    board = kept
-                    gone.addAll(removed)
-                    return true
-                }
-                if (mode == SWAP8) shrink()
-                do {
-                    val words = attach(board, wheel, must, rng, ops, ban)
-                    if (words != null) {
-                        val kind = if (mode == BRIDGE && canSpell(prev.wheel, wheel)) GROW else mode
-                        return result(kind, wheel, words, words.drop(board.size).map { it.word }, gone)
+        val swapping = prev.wheel.length == 8
+        val chain = if (swapping) swapChain else growthChain
+        val minimums = if (swapping) listOf(if (stage < 16) 2 else 3, 1) else listOf(1)
+        val maxNew = if (swapping) 4 else 3
+        val rules = if (swapping && lex.alphabet == Alphabet.ENGLISH)
+            bloomRules.copy(rankWeight = ENGLISH_SWAP_RANK_WEIGHT) else bloomRules
+        for (minNew in minimums) {
+            for ((mode, wheels) in chain) {
+                for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels)
+                    .map { it to rng.unit() }.sortedBy { it.second }.take(NEXT_MAX).map { it.first }) {
+                    tried++
+                    var board = prev.words
+                    val gone = ArrayList<String>()
+                    fun shrink(): Boolean {
+                        val (kept, removed) = dissolve(board) ?: return false
+                        board = kept
+                        gone.addAll(removed)
+                        return true
                     }
-                } while ((mode == SWAP8 || mode == DISSOLVE) && shrink())
+                    if (mode == SWAP8) shrink()
+                    do {
+                        val words = attach(board, wheel, must, rng, ops, ban, minNew, maxNew, rules)
+                        if (words != null) {
+                            val kind = if (mode == BRIDGE && canSpell(prev.wheel, wheel)) GROW else mode
+                            return result(kind, wheel, words, words.drop(board.size).map { it.word }, gone)
+                        }
+                    } while ((mode == SWAP8 || mode == DISSOLVE) && shrink())
+                }
             }
         }
-        val (wheel, words) = fresh(rng, ops, ban) ?: run {
-            // The no-repeat rule yields only after the dictionary is exhausted.
-            used = emptyList()
-            checkNotNull(fresh(rng, ops, emptySet()))
-        }
+        val (wheel, words) = fresh(rng, ops, ban) ?: unusedBoard(prev.wheel, ban)
         return result(RESET, wheel, words, words.map { it.word }, prev.words.map { it.word })
+    }
+
+    // A single unused root still fits when the remaining words cannot cross.
+    private fun unusedBoard(previous: String, ban: Set<String>): Pair<String, List<Placed>> {
+        val roots = lex.words.indices.asSequence().filter { id ->
+            val word = lex.words[id]
+            word.length in 4..8 && word !in ban && lex.has(id, ANSWER) &&
+                bloomRules.allows(lex, id, ranks[word.length - 4])
+        }.map { lex.words[it] }
+        val root = roots.firstOrNull { !canSpell(it, previous) }
+            ?: checkNotNull(roots.firstOrNull()) { "Bloom vocabulary exhausted" }
+        return letterKey(root) to listOf(Placed(root, 0, 0, 0))
     }
 
     private fun nextWheels(wheel: String, tabu: List<String>, kind: BloomKind): List<Pair<String, Char>> {
@@ -90,13 +106,13 @@ internal class Bloom(private val lex: Lexicon) {
 
     private fun fresh(rng: Rng, ops: Ops, ban: Set<String>): Pair<String, List<Placed>>? {
         val available = startKeys.map { key -> key to lex.byKey.getValue(key)
-            .filter { lex.rank[it] <= ranks[0] && lex.words[it] !in ban }.sortedBy { lex.rank[it] } }
+            .filter { lex.answerRank(it) in 1..ranks[0] && lex.words[it] !in ban }.sortedBy { lex.rank[it] } }
         val starts = available.mapNotNull { (key, ids) ->
             ids.firstOrNull()?.takeIf { lex.rank[it] <= bloomRules.rootRank }?.let { key to lex.words[it] }
         }
         if (starts.isNotEmpty()) repeat(64) {
             val (wheel, root) = starts[rng.below(starts.size)]
-            val words = attach(listOf(Placed(root, 0, 0, 0)), wheel, root.first(), rng, ops, ban)
+            val words = attach(listOf(Placed(root, 0, 0, 0)), wheel, root.first(), rng, ops, ban, maxNew = 2)
             if (words != null) return wheel to words
         }
 
@@ -104,21 +120,22 @@ internal class Bloom(private val lex: Lexicon) {
         val exhaustive = bloomRules.copy(effective = 2..99, beam = START_MOVES, moves = Int.MAX_VALUE, budget = Int.MAX_VALUE)
         for ((wheel, ids) in available) for (id in ids) {
             val root = listOf(Placed(lex.words[id], 0, 0, 0))
-            val words = attach(root, wheel, null, rng, ops, ban, exhaustive)
+            val words = attach(root, wheel, null, rng, ops, ban, maxNew = 2, rules = exhaustive)
             if (words != null) return wheel to words
         }
         return null
     }
 
     private fun attach(
-        board: List<Placed>, wheel: String, must: Char?, rng: Rng, ops: Ops, ban: Set<String>, rules: Rules = bloomRules,
+        board: List<Placed>, wheel: String, must: Char?, rng: Rng, ops: Ops, ban: Set<String>,
+        minNew: Int = 1, maxNew: Int, rules: Rules = bloomRules,
     ): List<Placed>? {
         val top = board.minOf { it.r }
         val left = board.minOf { it.c }
         val frozen = board.map { it.copy(r = it.r - top, c = it.c - left) }
         val work = Ops()
         val best = search(lex, rules.copy(rank = ranks[wheel.length - 4]), wheel, frozen, rng, work,
-            must, ban, maxWords = board.size + 2)
+            must, ban, maxWords = board.size + maxNew, minNew = minNew)
         ops.count += work.count
         return best?.first?.words?.map { w ->
             Placed(w.word.text, row(w.start) - row(ORIGIN) + top, col(w.start) - col(ORIGIN) + left, w.dir)

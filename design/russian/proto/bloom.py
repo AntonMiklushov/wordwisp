@@ -15,12 +15,12 @@ TABU = 6           # wheels not revisited within the last TABU stages
 NEXT_MAX = 30      # candidate wheels tried per stage
 GROW = 2.0         # bbox growth penalty of a move (keeps room for 8)
 SWAP_MIN = 3       # an 8-letter wheel needs >= 3 swap neighbours (fewer led to restarts, FINAL §8.2)
-ADD = 2            # at most 2 new words per stage (one word alone often hangs)
+
 BUDGET = 20_000    # op budget of one attach call (gen.search counts ops)
 
 
 def ok(lex, w, k):
-    return lex.rank[w] <= CAP[k] and lex.scowl[w] <= (SCOWL3 if len(w) == 3 else SCOWL)
+    return 0 < lex.rank[w] <= CAP[k]
 
 
 def growable(lex, swaps=SWAP_MIN):
@@ -73,15 +73,12 @@ def next_wheels(G, wheel, tabu, mode):
     return [kv for kv in items if kv[0] not in tabu] or items
 
 
-def attach(lex, st, wheel, new_ch, rng, ops, ban=(), **overrides):
-    """Add 1-2 words to the frozen grid with the shared search core (beam 1,
-    open rules, fixed box); the first must use the new letter. Variety caps
-    are the tier caps (family 2, no near-duplicates); hanging new words are
-    stripped. Words in `ban` (every word placed earlier in the run) are never
-    placed again. On failure the grid is unchanged and [] is returned."""
+def attach(lex, st, wheel, new_ch, rng, ops, ban=(), min_new=1, max_new=3, **overrides):
+    """Use an incoming letter and add words to the frozen grid within the stage bounds."""
     n0 = len(st.words)
-    t = dict(T, rank=CAP[len(wheel)], scowl=SCOWL, scowl3=SCOWL3, min_len=3, n=(0, 99), max_words=n0 + ADD,
-             family=2, ndup=0, s3=99, beam=1, moves=1, restarts=1, budget=BUDGET, lenw=1.0, grow=GROW, rank_weight=0.1,
+    t = dict(T, rank=CAP[len(wheel)], scowl=SCOWL, scowl3=SCOWL3, min_len=3, n=(0, 99),
+             max_words=n0 + max_new, min_new=min_new, family=2, ndup=0, s3=99, beam=1,
+             moves=1, restarts=1, budget=BUDGET, lenw=1.0, grow=GROW, rank_weight=0.1,
              gate=dict(loops=-99, fullx=99), ban=set(ban))
     t.update(overrides)
     o = [0]
@@ -164,26 +161,35 @@ def runs_ok(words):
 
 
 def start(lex, G, rng, ops, used=()):
-    """Stage 1 (and a reset): a common 4-letter root plus 1-2 words, no word
-    hanging, no word already used in this run."""
-    available = [(key, sorted((w for w in lex.by_key[key] if lex.rank[w] <= CAP[4] and w not in used),
+    """Find a board of two or three unused words on a four-letter wheel."""
+    available = [(key, sorted((w for w in lex.by_key[key] if ok(lex, w, 4) and w not in used),
                               key=lex.rank.get)) for key in sorted(G[4])]
     starts = [(key, ws[0]) for key, ws in available if ws and lex.rank[ws[0]] <= 2000]
     if starts:
         for _ in range(64):
             key, root = starts[rng.below(len(starts))]
             st = gen.new_state(root)
-            added = attach(lex, st, key, root[0], rng, ops, used)
+            added = attach(lex, st, key, root[0], rng, ops, used, max_new=2)
             if added:
                 return key, st, [root] + added
     for key, ws in available:
         for root in ws:
             st = gen.new_state(root)
-            added = attach(lex, st, key, None, rng, ops, used, n=(2, 99), beam=48 * 16,
+            added = attach(lex, st, key, None, rng, ops, used, max_new=2, n=(2, 99), beam=48 * 16,
                            moves=2**31 - 1, budget=2**31 - 1)
             if added:
                 return key, st, [root] + added
     return None
+
+
+def unused_board(lex, wheel, ban):
+    """Open a single unused root when no unused crossing board fits."""
+    roots = [w for w in lex.words if w not in ban and 4 <= len(w) <= 8 and
+             w in lex.by_key.get(gen.key(w), ()) and ok(lex, w, len(w))]
+    if not roots:
+        raise RuntimeError("Bloom vocabulary exhausted")
+    root = next((w for w in roots if Counter(w) - Counter(wheel)), roots[0])
+    return gen.key(root), gen.new_state(root), [root]
 
 
 def grow_keys(lex):
@@ -217,36 +223,38 @@ def next_stage(lex, G, seed, prev):
               ("dissolve", "grow"), ("dissolve", "bridge"), ("dissolve", "swap")) if len(wheel) < 8
              else (("swap8", "swap"),))
     res, tried = None, 0
-    for mode, cmode in chain:
-        cands = next_wheels(G, wheel, tabu, cmode)
-        cands.sort(key=lambda kv: (rng.unit(), kv[0]))
-        for x, ch in cands[:NEXT_MAX]:
-            tried += 1
-            trial, dissolved = rebuild(words), []
-            if mode == "swap8":            # the oldest part dissolves at 8 letters
-                t2, gone = dissolve(trial)
-                if t2:
-                    trial, dissolved = t2, list(gone)
-            added = attach(lex, trial, x, ch, rng, ops, ban)
-            while not added and mode in ("swap8", "dissolve"):
-                t2, gone = dissolve(trial)
-                if t2 is None:
+    swapping = len(wheel) == 8
+    minimums = (2 if s < 16 else 3, 1) if swapping else (1,)
+    max_new = 4 if swapping else 3
+    for min_new in minimums:
+        for mode, cmode in chain:
+            cands = next_wheels(G, wheel, tabu, cmode)
+            cands.sort(key=lambda kv: (rng.unit(), kv[0]))
+            for x, ch in cands[:NEXT_MAX]:
+                tried += 1
+                trial, dissolved = rebuild(words), []
+                if mode == "swap8":            # the oldest part dissolves at 8 letters
+                    t2, gone = dissolve(trial)
+                    if t2:
+                        trial, dissolved = t2, list(gone)
+                added = attach(lex, trial, x, ch, rng, ops, ban, min_new, max_new)
+                while not added and mode in ("swap8", "dissolve"):
+                    t2, gone = dissolve(trial)
+                    if t2 is None:
+                        break
+                    trial = t2
+                    dissolved += gone
+                    added = attach(lex, trial, x, ch, rng, ops, ban, min_new, max_new)
+                if added:
+                    # label by net change: a bridge that re-adds the dropped letter is a grow
+                    res = ("grow" if mode == "bridge" and not Counter(wheel) - Counter(x) else mode, x, trial, added, dissolved)
                     break
-                trial = t2
-                dissolved += gone
-                added = attach(lex, trial, x, ch, rng, ops, ban)
-            if added:
-                # label by net change: a bridge that re-adds the dropped letter is a grow
-                res = ("grow" if mode == "bridge" and not Counter(wheel) - Counter(x) else mode, x, trial, added, dissolved)
+            if res:
                 break
         if res:
             break
-    if res is None:                       # terminal never-fail resort: fresh small board (FINAL §8.2 for the rate)
-        fresh = start(lex, G, rng, ops, ban)
-        if fresh is None:
-            used = []
-            fresh = start(lex, G, rng, ops)
-        wheel, st, added = fresh
+    if res is None:
+        wheel, st, added = start(lex, G, rng, ops, ban) or unused_board(lex, wheel, ban)
         res = ("reset", wheel, st, added, [w[0] for w in words])
     kind, wheel, st, added, dissolved = res
     return dict(stage=s, kind=kind, wheel=wheel, added=added, dissolved=dissolved, ops=ops[0], tried=tried,

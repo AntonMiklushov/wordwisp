@@ -60,8 +60,10 @@ def crc8(v, nbits):
     return crc
 
 
-def encode(cells, seed, gv=gen.GEN_VERSION, dv=1):
+def encode(cells, seed, gv=gen.GEN_VERSION, dv=None, russian=False):
     """gen version 4 | dict version 4 | W-1 4 | H-1 3 | W*H cells | seed 24 | crc8."""
+    if dv is None:
+        dv = 3 if russian else 1
     r0, c0 = min(p[0] for p in cells), min(p[1] for p in cells)
     H, W = max(p[0] for p in cells) - r0 + 1, max(p[1] for p in cells) - c0 + 1
     v, n = 0, 0
@@ -71,14 +73,16 @@ def encode(cells, seed, gv=gen.GEN_VERSION, dv=1):
         for c in range(W):
             v, n = (v << 1) | ((r + r0, c + c0) in cells), n + 1
     v, n = (v << 24) | (seed & 0xFFFFFF), n + 24
-    v, n = (v << 8) | crc8(v, n), n + 8
+    v, n = (v << 8) | (crc8(v, n) ^ russian), n + 8
     pad = (-n) % 5
     v, n = v << pad, n + pad
-    return "".join(B32[(v >> (n - 5 * (i + 1))) & 31] for i in range(n // 5))
+    return ("U" if russian else "") + "".join(B32[(v >> (n - 5 * (i + 1))) & 31] for i in range(n // 5))
 
 
 def decode(code):
     code = code.upper().replace("I", "1").replace("L", "1").replace("O", "0").replace("-", "")
+    russian = code.startswith("U")
+    code = code.removeprefix("U")
     v = 0
     for ch in code:
         v = (v << 5) | B32.index(ch)
@@ -88,10 +92,10 @@ def decode(code):
     used = 15 + W * H + 24
     if len(code) != (used + 8 + 4) // 5:
         raise ValueError("length does not match the encoded size")
-    if crc8(v >> (n - used), used) != bits(used, 8):
+    if (crc8(v >> (n - used), used) ^ russian) != bits(used, 8):
         raise ValueError("bad checksum")
     cells = {(i // W, i % W) for i in range(W * H) if bits(15 + i, 1)}
-    return dict(gen_version=gv, dict_version=dv, cells=cells, seed=bits(15 + W * H, 24))
+    return dict(gen_version=gv, dict_version=dv, language="ru" if russian else "en", cells=cells, seed=bits(15 + W * H, 24))
 
 
 # ------------------------------------------------------------------ fill
@@ -121,7 +125,7 @@ def fill(lex, cells, seed, sample=None):
             nbr[j].append((q, i, p))
     rng = gen.Rng(gen.mix(gen.GEN_VERSION, 5, seed, *sorted(r * 16 + c for r, c in cells)))
     t = dict(CAP, root_rank=ROOT_RANK)
-    roots = [ws[0] for k, ws in sorted(lex.by_key.items()) if len(k) == L
+    roots = [next(w for w in ws if lex.rank[w] > 0) for k, ws in sorted(lex.by_key.items()) if len(k) == L
              and any(lex.ok(w, t, ROOT_RANK) for w in ws)]
     # rank a seeded sample of roots by slack per needed slot length
     sample = [r for _, r in sorted((rng.unit(), r) for r in roots)[:sample or SAMPLE]]

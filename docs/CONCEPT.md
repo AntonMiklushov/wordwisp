@@ -86,28 +86,30 @@ Controls besides tracing:
 
 Working name. A survival mode where the grid grows.
 
-- Starts with a 4-letter wheel and a small grid.
+- Starts with a 4-letter wheel and two or three grid words.
 - When the grid is filled, one letter joins the wheel. The new wheel is a
   word one letter longer whose letters contain the previous ones. New
   words attach to the already filled grid and cross its letters. When no
   such word fits the grid, the stage may drop one old letter and add two
   (still one letter longer), and as a last resort the oldest part of the
-  grid may dissolve before 8 letters (about 6–8% of growth stages in
-  prototype runs). A new letter that duplicates an old one may be used
-  through either copy.
+  grid may dissolve before 8 letters. Growth stages add one to three
+  words. A new letter that duplicates an old one may be used through
+  either copy.
 - At 8 letters the wheel stops growing: each stage swaps one letter (one
   leaves, one arrives), and the oldest part of the grid dissolves, so the
   grid always fits the screen. Bloom's grid is at most 10 columns × 8
-  rows and never rotates. The mode never runs out: if no next stage fits
-  at all, the run continues on a fresh small board (never observed in
-  prototype runs).
+  rows and never rotates. Swaps add two to four words through stage 15
+  and three to four from stage 16. If none of the candidate boards meets
+  the minimum, the swap retries with a minimum of one. If no next stage
+  fits, the run continues on a fresh board of unused words.
 - No word is placed twice in one run, even after it dissolves; the run
   keeps a list of used words. A bonus word scores once per run.
-- An HP bar drains continuously: a full bar lasts 45 s at stage 1, and
-  the drain grows ×1.08 per stage. A grid word restores 0.03 of the bar
-  per letter; a bonus word restores half that. A miss costs nothing.
-  There are no hints. Shuffle is free. These are starting values for
-  playtesting.
+- HP starts at half a bar and drains continuously at
+  `(1 + 2.5 × ln(stage)) / 300` bars per second. A grid word restores a
+  tenth of the bar per letter after the first. Bonus words restore half
+  as much. A word found earlier as a bonus restores full grid HP when it
+  later fills a slot and scores only once. A miss costs nothing. There
+  are no hints. Shuffle is free.
 - Words get longer and rarer with each stage.
 - There is no pause. Time keeps running while the app is in the
   background or closed: on return, HP is recomputed from the elapsed time,

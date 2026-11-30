@@ -11,9 +11,10 @@ from collections import Counter
 from functools import lru_cache
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LEX_PATH = os.path.join(HERE, "..", "data", "lexicon.tsv")
+LEX_PATH = os.path.join(HERE, "..", "data", "lexicon-hybrid.tsv")
 ALPHABET = "".join(chr(ord("а") + i) for i in range(32))
 GEN_VERSION = 1
+PRIMARY_ONLY = 127
 MASK = (1 << 64) - 1
 BOX = (9, 7)          # columns x rows; levels may be transposed to fit, Bloom may not
 
@@ -50,17 +51,17 @@ def mix(*parts):
 # root_rank: cap for the root (most visible word); box: (columns, rows).
 # Dense tiers with min_len 4 place 3-letter words only as incidental runs.
 TIERS = {
-    "easy":   dict(id=1, dense=False, box=BOX, wheel=(5, 6), n=(4, 7), min_len=3, rank=12000, scowl=35, scowl3=35,
-                   root_rank=12000, s3=4, family=1, ndup=1, reveal=15, beam=8, moves=6, restarts=192,
+    "easy":   dict(id=1, dense=False, box=BOX, wheel=(5, 6), n=(4, 7), min_len=3, rank=17000, scowl=35, scowl3=35,
+                   root_rank=17000, s3=4, family=1, ndup=1, reveal=15, beam=8, moves=6, restarts=192,
                    budget=90_000, gate=dict(loops=-99, elbow=0.5, fullx=0)),
-    "medium": dict(id=2, dense=False, box=BOX, wheel=(6, 6), n=(6, 9), min_len=3, rank=20000, scowl=35, scowl3=35,
-                   root_rank=18000, s3=3, family=1, ndup=1, reveal=5, beam=8, moves=6, restarts=192,
+    "medium": dict(id=2, dense=False, box=BOX, wheel=(6, 6), n=(6, 9), min_len=3, rank=40000, scowl=35, scowl3=35,
+                   root_rank=40000, s3=3, family=1, ndup=1, reveal=5, beam=8, moves=6, restarts=192,
                    budget=120_000, gate=dict(loops=-99, elbow=0.5, fullx=0)),
-    "hard":   dict(id=3, dense=True, box=BOX, wheel=(7, 8), n=(8, 11), min_len=3, rank=25000, scowl=50, scowl3=35,
-                   root_rank=18000, s3=3, family=2, ndup=1, reveal=0, beam=8, moves=6, restarts=192,
+    "hard":   dict(id=3, dense=True, box=BOX, wheel=(7, 8), n=(8, 11), min_len=3, rank=40000, scowl=50, scowl3=35,
+                   root_rank=32000, s3=3, family=2, ndup=1, reveal=0, beam=8, moves=6, restarts=192,
                    budget=450_000, gate=dict(loops=-99, blocks=1, fullx=2)),
-    "expert": dict(id=4, dense=True, box=(10, 8), wheel=(8, 8), n=(10, 14), min_len=4, rank=40000, scowl=50, scowl3=35,
-                   root_rank=40000, s3=0, family=2, ndup=0, reveal=0, beam=8, moves=6, restarts=192,
+    "expert": dict(id=4, dense=True, box=(10, 8), wheel=(8, 8), n=(10, 14), min_len=4, rank=85000, primary=True, scowl=50, scowl3=35,
+                   root_rank=85000, s3=0, family=2, ndup=0, reveal=0, beam=8, moves=6, restarts=192,
                    budget=600_000, gate=dict(loops=-99, blocks=1, fullx=3)),
 }
 # ndup counts every inflection pair (plural pairs included), so there is no
@@ -97,7 +98,7 @@ def key(w):
 
 class Lexicon:
     def __init__(self, path=LEX_PATH):
-        self.scowl, self.rank = {}, {}
+        self.scowl, self.rank, self.primary_rank = {}, {}, {}
         self.by_key = {}        # sorted letters -> answer words (sorted)
         self.bonus_key = {}     # sorted letters -> listed bonus words (flag B)
         self.hidden = {}        # accepted and scored as bonus, never listed (flag H)
@@ -107,6 +108,10 @@ class Lexicon:
             self.scowl[w] = int(sc)
             self.rank[w] = int(rk)
             if "A" in fl:
+                delta = self.scowl[w]
+                self.primary_rank[w] = self.rank[w] + (delta if delta < PRIMARY_ONLY else 0)
+                if delta == PRIMARY_ONLY:
+                    self.rank[w] = 0
                 self.by_key.setdefault(key(w), []).append(w)
             if "B" in fl:
                 self.bonus_key.setdefault(key(w), []).append(w)
@@ -126,8 +131,11 @@ class Lexicon:
             return "BONUS"
         return "HIDDEN" if w in self.hidden else "NONE"
 
+    def answer_rank(self, w, t):
+        return (self.primary_rank if t.get("primary") else self.rank)[w]
+
     def ok(self, w, t, rank_cap=None):
-        return self.rank[w] <= (rank_cap or t["rank"]) and self.scowl[w] <= t["scowl3" if len(w) == 3 and "scowl3" in t else "scowl"]
+        return 0 < self.answer_rank(w, t) <= (rank_cap or t["rank"])
 
     def spell(self, letters, min_len=3, idx=None):
         """Words spellable from the multiset `letters` (sub-multiset lookups)."""
@@ -147,7 +155,7 @@ class Lexicon:
 
 def obvious(lex, t, w):
     cap = 12000 if len(w) >= 5 else 5000
-    return len(w) >= t["min_len"] and lex.rank[w] > 0 and lex.ok(w, t, cap)
+    return len(w) >= t["min_len"] and lex.ok(w, t, cap)
 
 
 def obvious_coverage(lex, t, lv):
@@ -156,8 +164,9 @@ def obvious_coverage(lex, t, lv):
 
 
 def effort(lex, lv):
+    t = TIERS[lv["tier"]]
     def order(w):
-        return (lex.rank[w] or 1 << 24, w)
+        return (lex.answer_rank(w, t) or 1 << 24, w)
     rarest = {}
     automatic = {lv["words"][i][0] for i in lv["autoFound"]}
     # Noun-first effort counts the slots a player was told to look for.
@@ -322,7 +331,7 @@ def word_cells(w, r, c, d):
     return [(r + dr * j, c + dc * j) for j in range(len(w))]
 
 
-def metrics(words, lex):
+def metrics(words, lex, t=None):
     """All metrics from the word list only. Used by search, gates and oracles."""
     cells = {}
     for w, r, c, d in words:
@@ -353,6 +362,7 @@ def metrics(words, lex):
     for w in ws:
         fam[key(w)] = fam.get(key(w), 0) + 1
     lens = [len(w) for w in ws]
+    ranks = lex.primary_rank if t and t.get("primary") else lex.rank
     return dict(
         n=n, neff=n - fullx, cells=len(cells), W=max(h, wd), H=min(h, wd), X=X, blocks=blocks,
         loops=X - n + 1 - blocks, hang=hang, leaves4=leaves4, fullx=fullx,
@@ -360,7 +370,7 @@ def metrics(words, lex):
         s3=s3, mean_len=sum(lens) / n,
         family=max(fam.values()),
         ndup=sum(near_dup(ws[i], ws[j]) for i in range(n) for j in range(i + 1, n)),
-        lrank=sum(log_rank(lex.rank[w]) for w in ws) / (20 * n),   # mean log10(rank) in 1/20 decades
+        lrank=sum(log_rank(ranks[w]) for w in ws) / (20 * n),   # mean log10(rank) in 1/20 decades
     )
 
 
@@ -437,7 +447,7 @@ def search(lex, t, root, rng, ops, off=(), start=None, must=None, target=None, c
     for _restart in range(t["restarts"]):
         if ops[0] >= t["budget"]:
             break
-        pref = {w: (len(w) - 2) - rank_weight * log_rank(lex.rank[w]) + 1.5 * rng.unit() + 3 * common.get(w, 0) - 1.0 * infl[w] for w in cands}
+        pref = {w: (len(w) - 2) - rank_weight * log_rank(lex.answer_rank(w, t)) + 1.5 * rng.unit() + 3 * common.get(w, 0) - 1.0 * infl[w] for w in cands}
         order = sorted(cands, key=lambda w: (-pref[w], w))
         beam = [start.copy()]
         seen = {}
@@ -509,11 +519,12 @@ def search(lex, t, root, rng, ops, off=(), start=None, must=None, target=None, c
                     continue
                 seen[k] = 1
                 ops[0] += 2 * len(ch.words)        # metrics pass (+ strip/metrics on the stripped copy)
-                m = metrics(ch.words, lex)
+                m = metrics(ch.words, lex, t)
                 sc = score(m)
                 ws, mm = (strip_hangs(ch.words, lex), None) if m["hang"] and "strip" not in off else (ch.words, m)
-                mm = mm or metrics(ws, lex)
-                if mm["neff"] >= t["n"][0] and ws[0][0] == first and (not must or any(must in x[0] for x in ws[n0:])):
+                mm = mm or metrics(ws, lex, t)
+                if (len(ws) - n0 >= t.get("min_new", 1) and mm["neff"] >= t["n"][0] and ws[0][0] == first
+                        and (not must or any(must in x[0] for x in ws[n0:]))):
                     fails = gate_fails(mm, t, off)
                     log.append((mm["neff"], fails))
                     neff = mm["neff"]
@@ -545,7 +556,7 @@ def roots(lex, tier):
     out = []
     seen = {}
     for w in lex.words:
-        if (t["wheel"][0] <= len(w) <= t["wheel"][1] and lex.rank[w] and key(w) in lex.by_key
+        if (t["wheel"][0] <= len(w) <= t["wheel"][1] and key(w) in lex.by_key
                 and wheel_ok(w) and w in lex.by_key[key(w)] and lex.ok(w, t, t["root_rank"]) and key(w) not in seen
                 and len({key(x): 1 for x in lex.spell(w, t["min_len"]) if lex.ok(x, t)}) >= t["n"][0]):
             seen[key(w)] = 1

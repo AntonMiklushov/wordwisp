@@ -41,7 +41,7 @@ def lexicon(lex):
     grown = bloom.grow_keys(lex)
     flags = {}
     for r in rows:
-        if gen.key(r[0]) in grown.get(len(r[0]), {}):
+        if int(r[1]) != gen.PRIMARY_ONLY and gen.key(r[0]) in grown.get(len(r[0]), {}):
             r[4] += "G"
         flags[r[4]] = flags.get(r[4], 0) + 1
     ans = sorted(f"{r[0]}\t{r[3]}\t{r[1]}\t{r[4]}" for r in rows if "A" in r[4])
@@ -102,10 +102,10 @@ if __name__ == "__main__":
     pairs = []
     for c in cf:
         cells = {tuple(x) for x in c["cells"]}
-        code = custom.encode(cells, c["seed"])
+        code = custom.encode(cells, c["seed"], russian=True)
         d = custom.decode(code)
         pairs.append(dict(cells=c["cells"], seed=c["seed"], code=code,
-                          decoded=dict(gen_version=d["gen_version"], dict_version=d["dict_version"],
+                          decoded=dict(gen_version=d["gen_version"], dict_version=d["dict_version"], language=d["language"],
                                        cells=sorted(list(p) for p in d["cells"]), seed=d["seed"])))
     bad = []
     for code in (pairs[0]["code"][:-1], pairs[0]["code"] + "0", pairs[0]["code"][:3] + ("1" if pairs[0]["code"][3] != "1" else "2") + pairs[0]["code"][4:]):

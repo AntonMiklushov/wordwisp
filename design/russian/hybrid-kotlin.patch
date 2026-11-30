@@ -1,0 +1,151 @@
+--- a/engine/src/main/kotlin/com/miklushov/wordwisp/engine/Generator.kt
++++ b/engine/src/main/kotlin/com/miklushov/wordwisp/engine/Generator.kt
+@@ -12,6 +12,7 @@
+     val restarts: Int = 192, val rankWeight: Double = 0.015,
+     val fixed: Boolean = false, val elbow: Double = if (dense) 1.0 else 0.5,
+     val lengthWeight: Double = 1.5, val growthPenalty: Double = 0.6,
++    val russianPrimary: Boolean = false,
+ ) {
+     val maxWords = effective.last + full
+ 
+@@ -21,7 +22,8 @@
+     }
+ 
+     fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean =
+-        lex.rank[id] in 1..rankCap && lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl)
++        lex.answerRank(id, russianPrimary) in 1..rankCap &&
++        (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl))
+ }
+ 
+ internal val Tier.rules: Rules get() = tiers[ordinal]
+@@ -35,10 +37,10 @@
+ )
+ 
+ private val russianTiers = listOf(
+-    tiers[0].copy(wheel = 5..6),
+-    tiers[1].copy(rank = 20_000, rootRank = 18_000),
+-    tiers[2].copy(wheel = 7..8, rootRank = 18_000),
+-    tiers[3].copy(wheel = 8..8, rootRank = 40_000),
++    tiers[0].copy(wheel = 5..6, rank = 17_000, rootRank = 17_000),
++    tiers[1].copy(rank = 40_000, rootRank = 40_000),
++    tiers[2].copy(wheel = 7..8, rank = 40_000, rootRank = 32_000),
++    tiers[3].copy(wheel = 8..8, rank = 85_000, rootRank = 85_000, russianPrimary = true),
+ )
+ 
+ internal fun rulesFor(tier: Tier, alphabet: Alphabet): Rules =
+@@ -145,7 +147,7 @@
+     val t = lex.rules(tier)
+     val reveal = List(minOf((t.reveal * state.size + 50) / 100, cross.size)) { cross.removeAt(rng.below(cross.size)) }
+     val autoFound = words.indices.filter { i -> state.words[i].let { w -> (0 until w.word.text.length).all { state.crossed(w.cell(it)) } } }
+-    val d = lex.effort(wheel, words, autoFound).toDouble()
++    val d = lex.effort(wheel, words, autoFound, t.russianPrimary).toDouble()
+     return Level(tier, wheel, root, words, reveal, autoFound, d, step, ops)
+ }
+ 
+--- a/engine/src/main/kotlin/com/miklushov/wordwisp/engine/Lexicon.kt
++++ b/engine/src/main/kotlin/com/miklushov/wordwisp/engine/Lexicon.kt
+@@ -23,6 +23,7 @@
+ internal const val BONUS = 2
+ internal const val HIDDEN = 4
+ internal const val GROWABLE = 8
++internal const val RUSSIAN_PRIMARY_ONLY = 127
+ 
+ internal enum class Alphabet(val letters: CharRange) {
+     ENGLISH('a'..'z'), RUSSIAN('а'..'я');
+@@ -119,8 +120,16 @@
+     fun spell(letters: String, minLen: Int = 3, index: Map<String, IntArray> = byKey): List<Int> =
+         buildList { for (key in subKeys(letters, minLen)) index[key]?.forEach { add(it) } }
+ 
+-    fun effort(wheel: String, placed: List<Placed>, autoFound: List<Int>): Int {
+-        fun order(id: Int): Long = ((rank[id].takeIf { it > 0 } ?: (1 shl 24)).toLong() shl 24) + id
++    // The Russian asset uses the SCOWL byte for the primary rank delta.
++    fun answerRank(id: Int, primary: Boolean = false): Int {
++        if (alphabet != Alphabet.RUSSIAN) return rank[id]
++        val delta = scowl[id].toInt()
++        if (delta == RUSSIAN_PRIMARY_ONLY) return if (primary) rank[id] else 0
++        return rank[id] + if (primary) delta else 0
++    }
++
++    fun effort(wheel: String, placed: List<Placed>, autoFound: List<Int>, primary: Boolean = false): Int {
++        fun order(id: Int): Long = ((answerRank(id, primary).takeIf { it > 0 } ?: (1 shl 24)).toLong() shl 24) + id
+         val ids = placed.map { id(it.word) }
+         val automatic = autoFound.map { ids[it] }.toSet()
+         val required = ids.filterNot(automatic::contains)
+--- a/engine/src/main/kotlin/com/miklushov/wordwisp/engine/Search.kt
++++ b/engine/src/main/kotlin/com/miklushov/wordwisp/engine/Search.kt
+@@ -42,7 +42,8 @@
+     val first = lex.id(frozen.first().word)
+     val ids = lex.spell(wheel).filter { it != first && rules.allows(lex, it) && lex.words[it] !in ban }
+     val words = (ids + frozen.map { lex.id(it.word) }).mapIndexed { i, id ->
+-        Candidate(id, lex.words[id], lex.keys[id], lex.logs[id], i, ids.size + frozen.size)
++        val log = if (rules.russianPrimary) logRank(lex.answerRank(id, primary = true)) else lex.logs[id]
++        Candidate(id, lex.words[id], lex.keys[id], log, i, ids.size + frozen.size)
+     }
+     for (i in words.indices) for (j in 0 until i) {
+         val duplicate = nearDuplicate(words[i].text, words[j].text)
+--- a/engine/src/main/kotlin/com/miklushov/wordwisp/engine/Bloom.kt
++++ b/engine/src/main/kotlin/com/miklushov/wordwisp/engine/Bloom.kt
+@@ -90,7 +90,7 @@
+ 
+     private fun fresh(rng: Rng, ops: Ops, ban: Set<String>): Pair<String, List<Placed>>? {
+         val available = startKeys.map { key -> key to lex.byKey.getValue(key)
+-            .filter { lex.rank[it] <= ranks[0] && lex.words[it] !in ban }.sortedBy { lex.rank[it] } }
++            .filter { lex.answerRank(it) in 1..ranks[0] && lex.words[it] !in ban }.sortedBy { lex.rank[it] } }
+         val starts = available.mapNotNull { (key, ids) ->
+             ids.firstOrNull()?.takeIf { lex.rank[it] <= bloomRules.rootRank }?.let { key to lex.words[it] }
+         }
+--- a/engine/src/main/kotlin/com/miklushov/wordwisp/engine/Custom.kt
++++ b/engine/src/main/kotlin/com/miklushov/wordwisp/engine/Custom.kt
+@@ -93,10 +93,14 @@
+     val rng = Rng(mix(GEN_VERSION.toLong(), 5, ShareCode.seedBits(seed).toLong(),
+         *cells.map { (16 * it.r + it.c).toLong() }.toLongArray()))
+     val hard = lex.rules(Tier.HARD)
+-    fun allowed(id: Int, cap: Int = hard.rank) = lex.rank[id] in 1..cap && lex.scowl[id] <= hard.scowl
++    fun allowed(id: Int, cap: Int = hard.rank) = lex.answerRank(id) in 1..cap &&
++        (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= hard.scowl)
+     val ascending = compareBy<RootOrder> { it.score }.thenBy { it.id }
+     val roots = lex.byKey.entries.filter { (key, ids) -> key.length == wheelSize && ids.any { allowed(it, hard.rootRank) } }
+-        .sortedBy { it.key }.map { RootOrder(it.value.first(), rng.unit()) }.sortedWith(ascending)
++        .sortedBy { it.key }.map { (_, ids) ->
++            val id = if (lex.alphabet == Alphabet.RUSSIAN) ids.first { lex.answerRank(it) > 0 } else ids.first()
++            RootOrder(id, rng.unit())
++        }.sortedWith(ascending)
+     var ops = 0
+     val order = roots.map { (id, _) ->
+         val counts = IntArray(9)
+--- a/tools/src/main/kotlin/com/miklushov/wordwisp/tools/RussianWords.kt
++++ b/tools/src/main/kotlin/com/miklushov/wordwisp/tools/RussianWords.kt
+@@ -7,7 +7,7 @@
+ import java.io.File
+ 
+ internal fun buildRussianLexicon(data: File): ByteArray {
+-    val source = data.resolve("lexicon.tsv")
++    val source = data.resolve("lexicon-hybrid.tsv")
+     require(source.isFile) { "Prepare Russian data with python3 -B design/russian/fetch.py" }
+     val alphabet = 'а'..'я'
+     val answers = ArrayList<Row>()
+@@ -16,10 +16,10 @@
+     var count = 0
+     var previous = ""
+     source.forEachLine(Charsets.UTF_8) { line ->
+-        val (word, _, _, rank, flag) = line.split('\t')
++        val (word, marker, _, rank, flag) = line.split('\t')
+         require(word.length in 3..8 && word > previous && word.all { it in alphabet })
+         require(flag in listOf("AB", "B", "H"))
+-        if (flag == "AB") answers.add(Row(word, rank.toInt(), 0, 3))
++        if (flag == "AB") answers.add(Row(word, rank.toInt(), marker.toInt().also { require(it in 0..127) }, 3))
+         val prefix = if (count % 32 == 0) {
+             offsets.add(body.size())
+             0
+@@ -36,7 +36,9 @@
+         offsets.forEach(out::writeInt)
+         body.writeTo(out)
+     }
+-    val grow = growable(answers, alphabet)
++    val strict = answers.filter { it.scowl != 127 }
++    val grow = growable(strict, alphabet)
+     println("Russian nouns ${answers.size}, bonus forms $count, growable keys ${grow.size}")
+-    return AssetBuilder.lexicon(markGrowable(answers, grow), packed.toByteArray())
++    return AssetBuilder.lexicon((markGrowable(strict, grow) + answers.filter { it.scowl == 127 }).sortedBy(Row::word),
++        packed.toByteArray())
+ }
