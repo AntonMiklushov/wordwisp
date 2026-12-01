@@ -525,8 +525,8 @@ Candidate metrics, to be tuned against levels the owner rates:
   short date, and whether the puzzle is solved, started, or unplayed. The grid
   scrolls with Home pinned below it.
 - **Settings:** two columns of pastel tiles show tap mode, sound, haptics,
-  theme, language, and their current values. How to play, About, and Licences
-  sit below in smaller tiles, with Home pinned at the bottom.
+  theme, language, and their current values, alongside How to play. About
+  and Licences sit below in smaller tiles, with Home pinned at the bottom.
 - **About:** version, licence identifier and the [source code repository](https://github.com/AntonMiklushov/wordwisp).
   The Source code action opens the link in the browser.
 

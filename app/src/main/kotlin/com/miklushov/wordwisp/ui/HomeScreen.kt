@@ -338,14 +338,14 @@ internal fun HomeGlyph(name: String, ink: Color, modifier: Modifier) = Canvas(mo
                 drawOval(ink, Offset(8.5f, 4f), Size(7f, 16f), style = line)
                 drawLine(ink, Offset(4f, 12f), Offset(20f, 12f), line.width)
             }
-            "setting:howto", "about" -> {
+            "howto", "about" -> {
                 drawCircle(ink, 8.5f, center, style = line)
-                if (name == "setting:howto") drawPath(Path().apply {
+                if (name == "howto") drawPath(Path().apply {
                     moveTo(9.4f, 9.4f); cubicTo(9.4f, 6.5f, 15f, 6.5f, 15f, 9.5f)
                     cubicTo(15f, 11.3f, 12f, 11.5f, 12f, 13.5f)
                 }, ink, style = line)
                 else drawLine(ink, Offset(12f, 11f), Offset(12f, 16.5f), line.width, StrokeCap.Round)
-                drawCircle(ink, 1f, Offset(12f, if (name == "setting:howto") 16.3f else 7.6f))
+                drawCircle(ink, 1f, Offset(12f, if (name == "howto") 16.3f else 7.6f))
             }
             "licences" -> {
                 drawRoundRect(ink, Offset(5.5f, 3.5f), Size(13f, 17f), CornerRadius(2.5f), style = line)
