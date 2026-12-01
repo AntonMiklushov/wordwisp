@@ -23,8 +23,9 @@ class F40BloomAssetsTest {
     private val indexedBonus = "негр"
 
     @Test fun o5OnlyApprovedRussianChanges() {
-        // Director ruling: all three English assets must remain byte-identical.
-        for (name in english) {
+        // English lexicon and Dailies stay byte-identical. certified.bin may differ in both languages:
+        // owner decision 2026-12-01 widened Endless openings to 40 roots (covered by EndlessSaltOracleTest).
+        for (name in english - "certified.bin") {
             assertArrayEquals(name, committed(BASE, name), project.resolve("$assets/$name").readBytes())
         }
 
