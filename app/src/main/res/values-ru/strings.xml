@@ -16,6 +16,12 @@
     <string name="archive">Архив</string>
     <string name="stats">Статистика</string>
     <string name="settings">Настройки</string>
+    <string name="how_to_play">Как играть</string>
+    <string name="tutorial_close">Закрыть</string>
+    <string name="tutorial_slide">Проведите по буквам, чтобы собрать слово.</string>
+    <string name="tutorial_tap">Нажмите буквы по порядку, затем нажмите на слово.</string>
+    <string name="tutorial_next">Слова заполняют сетку. Найдите второе.</string>
+    <string name="tutorial_done">Готово! Другие слова идут в бонус.</string>
     <string name="easy">Лёгкий</string>
     <string name="medium">Средний</string>
     <string name="hard">Сложный</string>

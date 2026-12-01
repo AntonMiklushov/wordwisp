@@ -451,8 +451,12 @@ setting and has its own off switch.
   reopens the open board, mid-level included.
 - Endless advances to the next level after a short pause, with no
   confirmation dialogs.
-- The first level teaches by doing: a ghost finger traces the first word.
-  There are no text tutorials.
+- On first launch, choosing a language opens a short interactive tutorial
+  before Home. A ghost finger demonstrates the first word twice on a
+  three-letter wheel. The player can close the tutorial with the X or
+  find the two crossing words and tap Play. Either action takes them to
+  Home and marks the tutorial done. Returning players can open it from
+  Settings → How to play. The instructions adapt to tap mode.
 - No dialogs during play. Settings changes apply immediately.
 
 ### Tuning
@@ -514,7 +518,7 @@ Candidate metrics, to be tuned against levels the owner rates:
   up to ten top runs ordered by date. Charts animate on entry and include
   TalkBack summaries. The Home button stays visible while the charts scroll.
 - **Archive:** past dailies.
-- **Settings:** theme, sound, haptics, tap mode, about and licences.
+- **Settings:** theme, sound, haptics, tap mode, How to play, about and licences.
 - **About:** version, licence identifier and the [source code repository](https://github.com/AntonMiklushov/wordwisp).
   The Source code action opens the link in the browser.
 

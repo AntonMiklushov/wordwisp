@@ -37,7 +37,7 @@ internal fun PlayArea(
     incomingLetters: String, side: Dp, width: Dp, wordHeight: Dp, controlsBelow: Boolean,
     bonus: Int, p: Palette, feedback: (Beat, Int) -> Unit,
     modifier: Modifier, onHint: (() -> Unit)?, onBonus: () -> Unit, acceptsInput: () -> Boolean = { true },
-    submit: (String, List<Offset>, (Trace) -> Unit) -> Unit,
+    demoWord: String? = null, submit: (String, List<Offset>, (Trace) -> Unit) -> Unit,
 ) {
     var letters by rememberSaveable { mutableStateOf(incomingLetters) }
     var order by rememberSaveable { mutableStateOf(ArrayList(letters.indices.toList())) }
@@ -211,6 +211,8 @@ internal fun PlayArea(
                 release.reach.animateTo(0f, retractSpring)
                 if (releasedTail == release) releasedTail = null
             }
+            val demo = if (demoWord != null) eventMotion(demoWord, 0f, 2f,
+                tween(2800, delayMillis = 360, easing = LinearEasing), initial = 0f) else null
             val path = remember { Path() }
             Canvas(Modifier.matchParentSize()) {
                 val offset = wheelOrigin - controlsOrigin
@@ -245,7 +247,16 @@ internal fun PlayArea(
                     if (toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f)
                         path.tailShape(tip.first, tip.second, end, radius, tailUnit)
                 }
-                translate(offset.x, offset.y) { drawPath(path, p.accent) }
+                translate(offset.x, offset.y) {
+                    drawPath(path, p.accent)
+                    val time = demo?.value ?: 0f
+                    if (time > 0f && time < 2f && selection.isEmpty() && !touching && !shuffling) {
+                        val points = checkNotNull(demoWord).map { letter ->
+                            drawnCenters[order.indexOf(letters.indexOf(letter))]
+                        }
+                        drawTutorialTrace(points, time % 1f, p.strong, tapMode)
+                    }
+                }
             }
 
             fun changeOrder() {
@@ -419,7 +430,7 @@ internal fun PlayArea(
                     .graphicsLayer { uniformScale(bonusBump.value) }
                     .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
                     .background(p.accent, CircleShape).padding(horizontal = 5.dp),
-                    contentAlignment = Alignment.Center) { Label(bonus.toString(), 12, p.onAccent, bold = true) }
+                    contentAlignment = Alignment.Center) { Label(bonus.toString(), 12, p.onAccent, bold = true, fixed = true) }
             }
             if (onHint != null) Control("hint", stringResource(R.string.hint), p, Modifier.align(Alignment.BottomEnd).size(52.dp), inputEnabled, onHint)
             for (flight in bonusFlights) key(flight) {
