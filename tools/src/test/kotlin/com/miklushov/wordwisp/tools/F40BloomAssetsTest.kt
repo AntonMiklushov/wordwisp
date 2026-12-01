@@ -2,6 +2,7 @@ package com.miklushov.wordwisp.tools
 
 import com.google.gson.JsonParser
 import com.miklushov.wordwisp.engine.AssetBuilder
+import com.miklushov.wordwisp.engine.DailyAssetBuilder
 import java.io.DataInputStream
 import java.io.File
 import java.nio.file.Files
@@ -16,24 +17,44 @@ class F40BloomAssetsTest {
         .first { it.resolve("tools/data").isDirectory }
     private val assets = "app/src/main/assets"
     private val russianLexicon = "ru/lexicon.bin"
-    private val unchanged = listOf("certified.bin", "dailies.bin", "lexicon.bin", "ru/certified.bin", "ru/dailies.bin")
+    private val english = listOf("certified.bin", "dailies.bin", "lexicon.bin")
+    // Owner ruling 2026-12-01: these words stay bonus-only in every mode.
+    private val demoted = setOf("очко", "оргия", "кал", "рвота", "труп", "наркотик", "оспа", "попка")
+    private val indexedBonus = "негр"
 
-    @Test fun o5OnlyRussianGrowableFlagsMayChange() {
-        for (name in unchanged) {
+    @Test fun o5OnlyApprovedRussianChanges() {
+        // Director ruling: all three English assets must remain byte-identical.
+        for (name in english) {
             assertArrayEquals(name, committed(BASE, name), project.resolve("$assets/$name").readBytes())
         }
 
         val base = decodeRussian(committed(BASE, russianLexicon))
         val current = decodeRussian(project.resolve("$assets/$russianLexicon").readBytes())
         assertArrayEquals("Russian lexicon header", base.header, current.header)
-        assertEquals("Russian lexicon row count", base.rows.size, current.rows.size)
-        fun withoutGrowable(entry: Row) = entry.copy(flags = entry.flags and GROWABLE.inv())
-        for ((index, row) in base.rows.withIndex()) {
-            assertEquals("Russian lexicon row $index (${row.word}), ignoring GROWABLE",
-                withoutGrowable(row), withoutGrowable(current.rows[index]))
+        val baseByWord = base.rows.associateBy(Row::word)
+        val currentByWord = current.rows.associateBy(Row::word)
+        assertEquals("Russian rows added", setOf(indexedBonus), currentByWord.keys - baseByWord.keys)
+        assertEquals("Russian rows removed", emptySet<String>(), baseByWord.keys - currentByWord.keys)
+        val indexed = currentByWord.getValue(indexedBonus)
+        assertEquals("Indexed Russian bonus flags for $indexedBonus", BONUS, indexed.flags)
+        assertEquals("Indexed Russian bonus primary rank delta for $indexedBonus", 0, indexed.primaryRankDelta)
+        assertTrue("Russian base rows missing reviewed words", baseByWord.keys.containsAll(demoted))
+        var growableChanges = 0
+        for (row in base.rows) {
+            val actual = currentByWord.getValue(row.word)
+            val flags = row.flags and GROWABLE.inv()
+            val expected = if (row.word in demoted) {
+                assertEquals("${row.word} base ANSWER and BONUS flags", ANSWER or BONUS, flags and (ANSWER or BONUS))
+                // Demotion stores the old primary rank with no strict-answer rank delta.
+                row.copy(rank = row.rank + row.primaryRankDelta, primaryRankDelta = 0, flags = flags and ANSWER.inv())
+            } else row.copy(flags = flags)
+            assertEquals("Russian row ${row.word}, ignoring GROWABLE",
+                expected, actual.copy(flags = actual.flags and GROWABLE.inv()))
+            if ((row.flags xor actual.flags) and GROWABLE != 0) growableChanges++
         }
         assertArrayEquals("Russian bonus forms", base.bonusForms, current.bonusForms)
-        println("O5: five assets byte-identical to d2e109c, ${base.rows.size} Russian rows match outside GROWABLE")
+        println("O5: 3 English assets byte-identical to d2e109c, ${base.rows.size} Russian rows checked, " +
+            "${demoted.size} ANSWER demotions, 1 indexed bonus, $growableChanges GROWABLE changes")
     }
 
     @Test fun o5ToolsRegenerateCommittedAssets() {
@@ -44,19 +65,21 @@ class F40BloomAssetsTest {
                 assertTrue("Missing $input", project.resolve(input).isDirectory)
                 assertTrue("Could not copy $input", project.resolve(input).copyRecursively(scratch.resolve(input)))
             }
-            val expected = (unchanged + russianLexicon).associateWith { committed("HEAD", it) }
-            for (name in listOf("dailies.bin", "ru/dailies.bin")) {
-                scratch.resolve("$assets/$name").apply {
-                    parentFile.mkdirs()
-                    writeBytes(expected.getValue(name))
-                }
+            val expected = (english + listOf(russianLexicon, "ru/certified.bin", "ru/dailies.bin"))
+                .associateWith { committed("HEAD", it) }
+            // Owner ruling 2026-12-01: rebuild the 3,650 Russian preview Dailies and preserve English Dailies.
+            val russianDaily = expected.getValue("ru/dailies.bin")
+            assertEquals("Russian preview Daily count", 3_650, DailyAssetBuilder(russianDaily, russian = true).count)
+            scratch.resolve("$assets/dailies.bin").apply {
+                parentFile.mkdirs()
+                writeBytes(expected.getValue("dailies.bin"))
             }
 
-            // The default :tools:run entry point writes into its project directory.
             val cli = "com.miklushov.wordwisp.tools.MainKt"
             val classpath = listOf(Class.forName(cli), AssetBuilder::class.java, JsonParser::class.java, Unit::class.java)
                 .joinToString(File.pathSeparator) { File(it.protectionDomain.codeSource.location.toURI()).path }
-            val generator = ProcessBuilder("${System.getProperty("java.home")}/bin/java", "-Xmx1g", "-cp", classpath, cli)
+            val generator = ProcessBuilder("${System.getProperty("java.home")}/bin/java", "-Xmx1g", "-cp", classpath,
+                cli, "--regenerate-ru-dailies")
                 .directory(scratch).redirectErrorStream(true).start()
             val output = generator.inputStream.bufferedReader().use { it.readText() }
             println(output)
@@ -107,6 +130,8 @@ class F40BloomAssetsTest {
 
     companion object {
         private const val BASE = "d2e109c2acbb62e297c1f7ed69c56ed8ed5e0c08"
+        private const val ANSWER = 1
+        private const val BONUS = 2
         private const val GROWABLE = 8
     }
 }

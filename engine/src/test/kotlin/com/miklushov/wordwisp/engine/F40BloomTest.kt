@@ -33,12 +33,13 @@ class F40BloomTest(private val language: String) {
         val dissolves = stages.count { it.kind == BloomKind.DISSOLVE }
         val ops = stages.sumOf { it.ops.toLong() }
         val (baseDissolves, baseOps) = baseline.getValue(language)
+        // 2026-12-01 ruling: Russian dissolves may reach 2% of all stages.
+        val dissolveCap = if (language == "ru") stages.size / 50 else 2 * baseDissolves
         val result = "O4 $language: $resets/${stages.size} RESET, $dissolves/${stages.size} DISSOLVE, " +
             "${ops.toDouble() / stages.size} mean ops ($ops total)"
         println(result)
         assertTrue("$result (RESET at most 0.5%)", resets * 200 <= stages.size)
-        assertTrue("$result (DISSOLVE at most ${2 * baseDissolves}/${stages.size})",
-            dissolves <= 2 * baseDissolves)
+        assertTrue("$result (DISSOLVE at most $dissolveCap/${stages.size})", dissolves <= dissolveCap)
         assertTrue("$result (ops total at most ${1.5 * baseOps})", ops * 2 <= baseOps * 3)
     }
 

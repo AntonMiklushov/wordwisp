@@ -209,6 +209,8 @@ class RussianTest {
         "design/russian/proto/golden/$name.json contains non-Russian fixture '$word'", russianWord.matches(word),
     )
 
+    // Owner ruling 2026-12-01: Bloom, certified, Custom and Endless snapshot the shipped preview engine.
+    // They no longer have golden.py parity: its certified lists differ and its Endless probe can fail.
     private fun russianGolden(name: String) = repo.resolve("design/russian/proto/golden/$name.json")
         .reader(Charsets.UTF_8).use { JsonParser.parseReader(it) }
 
