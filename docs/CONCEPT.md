@@ -63,7 +63,7 @@ Controls besides tracing:
   and keeps any repeat at least 60 days apart.
 - Dailies are pre-generated (see Stability contract). A published daily
   record holds its whole puzzle and stays unchanged in later builds. The
-  Russian 0.5.3 preview is the exception described in the stability contract.
+  Russian 0.6.0 preview is the exception described in the stability contract.
 - The archive lists past dailies. Archive solves count in Played,
   Completed, and solve times, but never in streaks.
 
@@ -309,7 +309,7 @@ never depends on hash-map iteration order or on `java.util.Random`.
   kilobytes. Published archives are append-only across generator and
   dictionary changes. A test checks the file against the generator version
   that produced it. On 2026-12-01, the Russian archive was regenerated for
-  0.5.3 because the preview had no players. The append-only rule resumes
+  0.6.0 because the preview had no players. The append-only rule resumes
   with the next public release.
 - **Endless levels are generated on the device.** They may change between
   app versions. A saved, in-progress level stores its full content, so an
