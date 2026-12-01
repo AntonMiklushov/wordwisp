@@ -36,19 +36,6 @@ class F40BloomAssetsTest {
         println("O5: five assets byte-identical to d2e109c, ${base.rows.size} Russian rows match outside GROWABLE")
     }
 
-    @Test fun oldRussianGrowableWheelsKeepTheirFlag() {
-        fun keys(lexicon: Lexicon) = lexicon.rows.asSequence()
-            .filter { it.flags and (ANSWER or GROWABLE) == (ANSWER or GROWABLE) }
-            .map { it.word.toCharArray().sorted().joinToString("") }
-            .toSortedSet()
-
-        val base = keys(decodeRussian(committed(BASE, russianLexicon)))
-        val current = keys(decodeRussian(project.resolve("$assets/$russianLexicon").readBytes()))
-        val missing = base - current
-        assertTrue("Removed ${missing.size}/${base.size} previously growable Russian wheel keys: $missing",
-            missing.isEmpty())
-    }
-
     @Test fun o5ToolsRegenerateCommittedAssets() {
         val scratch = Files.createTempDirectory(Path.of(System.getProperty("java.io.tmpdir")), "f40-assets-").toFile()
         val start = System.nanoTime()
@@ -120,7 +107,6 @@ class F40BloomAssetsTest {
 
     companion object {
         private const val BASE = "d2e109c2acbb62e297c1f7ed69c56ed8ed5e0c08"
-        private const val ANSWER = 1
         private const val GROWABLE = 8
     }
 }

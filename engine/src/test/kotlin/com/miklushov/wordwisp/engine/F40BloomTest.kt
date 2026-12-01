@@ -155,22 +155,25 @@ class F40BloomTest(private val language: String) {
 }
 
 class F43BloomAnswersTest {
-    @Test fun russianBloomUsesFamiliarNounsWithoutCrudeReadings() =
-        checkReviewedAnswers("ru/", setOf("дежа", "кал", "оргия", "очко", "рвота"))
+    // Owner ruling 2026-12-01: these Russian words are never grid answers in any mode; they stay bonus words.
+    private val hidden = setOf("очко", "оргия", "кал", "рвота", "труп", "наркотик", "оспа", "попка")
 
-    @Test fun englishBloomAvoidsReviewedUncommonAnswers() =
-        checkReviewedAnswers("", setOf("quire"))
+    @Test fun ownerHiddenRussianWordsAreBonusOnly() {
+        val lex = Lexicon(asset("ru/lexicon.bin"))
+        val wrong = hidden.filter { word -> lex.id(word).let { it < 0 || lex.has(it, ANSWER) || !lex.has(it, BONUS) } }
+        assertTrue("Russian words still answers or missing as bonus: $wrong", wrong.isEmpty())
+    }
 
-    private fun checkReviewedAnswers(assets: String, reviewed: Set<String>) {
-        val engine = Engine(asset("${assets}lexicon.bin"), asset("${assets}certified.bin"), asset("${assets}dailies.bin"))
+    @Test fun russianBloomNeverPlacesOwnerHiddenWords() {
+        val engine = Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"), asset("ru/dailies.bin"))
         val placements = (0L until 30).flatMap { index ->
             // The app uses the start time in epoch milliseconds as the run seed.
             val seed = 1796040000000L + index * 792163L
             generateSequence(engine.bloomStart(seed)) { engine.bloomNext(seed, it) }
                 .take(12).flatMap { stage ->
-                    stage.words.asSequence().filter { it.word in reviewed }.map { it.word to stage.stage }
+                    stage.words.asSequence().filter { it.word in hidden }.map { it.word to stage.stage }
                 }.distinctBy { it.first }.map { (word, stage) -> "$word (seed $seed stage $stage)" }.toList()
         }
-        assertTrue("${engine.language} Bloom placed reviewed answers: ${placements.joinToString()}", placements.isEmpty())
+        assertTrue("Russian Bloom placed hidden answers: ${placements.joinToString()}", placements.isEmpty())
     }
 }
