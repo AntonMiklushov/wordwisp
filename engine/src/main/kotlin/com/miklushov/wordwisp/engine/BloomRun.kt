@@ -19,10 +19,11 @@ object BloomRules {
     /** HP lost per second at [stage]. A full bar lasts 300 s at stage 1. */
     fun drainPerSecond(stage: Int): Double = (1 + 2.5 * ln(stage.toDouble())) / 300.0
 
-    /** Grid or main-answer bonus HP gain, with a logarithmic reduction by stage. */
+    /** HP gain of a grid word, or with [bonus] of an off-grid answer-list word. */
     fun restore(length: Int, bonus: Boolean, stage: Int): Double =
         restore(length, if (bonus) 0.5 else 1.0, stage)
 
+    /** Grid gains start at 75% or more and fall logarithmically with stage; [factor] is 1.0, 0.5 or 0.3. */
     internal fun restore(length: Int, factor: Double, stage: Int): Double =
         (0.75 + 0.1 * (length - 3)).coerceAtMost(1.0) / (1 + 0.6 * ln(stage.toDouble())) * factor
 
