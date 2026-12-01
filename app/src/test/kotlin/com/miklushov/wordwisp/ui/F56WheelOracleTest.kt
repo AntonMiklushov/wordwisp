@@ -1,0 +1,396 @@
+package com.miklushov.wordwisp.ui
+
+import android.graphics.Bitmap
+import android.graphics.Path
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import com.miklushov.wordwisp.engine.Level
+import com.miklushov.wordwisp.engine.Placed
+import com.miklushov.wordwisp.engine.Tier
+import com.miklushov.wordwisp.engine.Trace
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.sqrt
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.nativeruntime.PathNatives
+import org.robolectric.shadows.ShadowNativePath
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi", shadows = [F56WheelPath::class])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class F56WheelOracleTest {
+    @Test fun studyDrag() = study("A")
+    @Test fun studyGrid() = study("B")
+    @Test fun studyBonus() = study("C")
+
+    private fun study(sequence: String) {
+        assumeTrue("Set F56_RECORD_FRAMES=1 to export PNGs and CSV", System.getenv("F56_RECORD_FRAMES") == "1")
+        val dir = File("/srv/ai-kit/word tracer/.omnigent/frames", sequence)
+        check(dir.mkdirs() || dir.isDirectory)
+        File(dir, "frames.csv").bufferedWriter().use { csv ->
+            csv.appendLine("frame,ms,event,item,id,x_px,y_px,width_px,height_px,scale_x,scale_y,alpha,radius_px,detail")
+            capture(sequence, dir, { csv.appendLine(it) })
+        }
+    }
+
+    @Test fun stationaryPressGrowsWithoutShrinking() = capture("A") { frames ->
+        val radii = frames.takeWhile { it.event in listOf("idle", "down", "hold") }
+            .map { it.discs.maxOfOrNull { disk -> disk.r } ?: 0f }
+        assertTrue("Stationary press radius per frame must grow: $radii",
+            radii.last() > 10f && radii.zipWithNext().all { (a, b) -> a - b <= 2f })
+    }
+
+    @Test fun selectingNextLetterDoesNotBlinkTheTravelingCap() = capture("A") { frames ->
+        val blinks = frames.windowed(3).mapNotNull { (a, b, c) ->
+            val previous = a.tail ?: return@mapNotNull null
+            val next = c.tail ?: return@mapNotNull null
+            val finger = b.finger ?: return@mapNotNull null
+            if (a.event != b.event || b.event != c.event || !b.event.startsWith("toward-")) return@mapNotNull null
+            val awayFromDiscs = b.discs.none { (x, y, radius) ->
+                (finger - Offset(x, y)).getDistance() < radius + 2f
+            }
+            if (awayFromDiscs && b.tail == null) "${b.number}: ${previous.r} → 0 → ${next.r} px" else null
+        }
+        assertTrue("The moving cap blinked out at $blinks", blinks.isEmpty())
+    }
+
+    @Test fun aMergedCapDoesNotPopOutOnRelease() = capture("A") { frames ->
+        val release = frames.indexOfFirst { it.event == "up" }
+        assertTrue("The cap must already be merged on the preceding frame", frames[release - 1].tail == null)
+        val largest = frames.drop(release).filter { it.tail != null }.maxByOrNull { it.tail!!.r }
+        assertTrue("A released cap popped out at frame ${largest?.number}, radius ${largest?.tail?.r} px",
+            largest == null || largest.tail!!.r < 2f)
+    }
+
+    @Test fun firstGridFlightStartsAtTheSelectedDiscSize() = capture("B") { frames ->
+        val launch = frames.indexOfFirst { it.flights.any { flight -> flight.alpha > .05f } }
+        assertTrue("A flight must launch after release", launch > 0)
+        val disc = frames[launch - 1].discs.first().r * 2
+        val flight = frames[launch].flights.first { it.alpha > .05f }
+        val diameter = flight.width * flight.scale
+        assertTrue("Frame $launch departure diameter $disc → $diameter px", abs(diameter - disc) <= .15f * disc)
+    }
+
+    @Test fun eachGridHandoffKeepsTheLetterVisible() = capture("B") { frames ->
+        val flights = frames.first { it.flights.size == 5 }.flights
+        val misses = mutableListOf<String>()
+        flights.forEachIndexed { i, flight ->
+            fun flying(frame: Frame) = frame.flights.any { it.id == flight.id && it.alpha > .05f }
+            val start = frames.indexOfFirst(::flying)
+            assertTrue("No flight launched for cell $i", start >= 0)
+            val active = frames.drop(start)
+            assertTrue("Cell $i must settle visibly", active.last().cells[i] > .95f)
+            val missing = active.filter { !flying(it) && it.cells[i] <= .05f }
+            val overlap = active.filter { flying(it) && it.cells[i] > .05f }
+            if (missing.isNotEmpty() || overlap.size > 1)
+                misses += "cell $i: both alpha=0 at ${missing.map(Frame::number)}, overlap at ${overlap.map(Frame::number)}"
+        }
+        assertTrue(misses.joinToString("\n"), misses.isEmpty())
+    }
+
+    @Test fun acceptedTraceChipFadesOnRelease() = capture("B") { frames ->
+        val release = frames.indexOfFirst { it.event == "up" }
+        val opacity = frames.subList(release - 1, release + 12).map(Frame::chip)
+        assertTrue("Accepted word chip opacity from frame ${release - 1}: $opacity",
+            opacity.first() > .9f && opacity.last() < .1f &&
+                opacity.zipWithNext().all { (a, b) -> a - b <= .5f })
+    }
+
+    @Test fun bonusBadgeBumpStartsContinuously() = capture("C") { frames ->
+        val biggest = frames.zipWithNext().maxBy { (a, b) -> abs(a.badge - b.badge) }
+        val (a, b) = biggest
+        assertTrue("The bonus badge must animate", frames.any { abs(it.badge - 1f) > .02f })
+        assertTrue("Bonus badge frame ${a.number} → ${b.number} scaled ${a.badge} → ${b.badge}",
+            abs(a.badge - b.badge) <= .12f)
+    }
+
+    @Test fun settledStartAndFingerCapAreAtLeast125PercentOfBaseRadius() = withBoard {
+        val wheel = motionTag("wheel")
+        val bounds = wheel.fetchSemanticsNode().boundsInRoot
+        val start = motionTag("letter:0").fetchSemanticsNode().boundsInRoot.center - bounds.topLeft
+        val distance = 75f
+        fun settle(frames: Int) {
+            repeat(frames) {
+                mainClock.advanceTimeByFrame()
+                onRoot().captureToImage()
+            }
+        }
+        mainClock.autoAdvance = false
+        wheel.performTouchInput { down(start) }
+        settle(25)
+        wheel.performTouchInput { moveTo(start + Offset(distance, 0f), delayMillis = 0) }
+        settle(4)
+        val circles = runOnUiThread { F56WheelPath.latest() }
+        val head = checkNotNull(circles.firstOrNull { it.kind == "disc" }) { "No start disc painted: $circles" }.r
+        val tail = checkNotNull(circles.firstOrNull { it.kind == "tail" }) { "No finger cap painted: $circles" }.r
+        val unit = bounds.width / 300f
+        val headMinimum = 1.25f * 25.5f * unit
+        val tailMinimum = 1.25f * maxOf(14f * unit, 17f * unit - distance / 28)
+        wheel.performTouchInput { up() }
+        assertTrue("Start radius $head px (minimum $headMinimum); tail radius $tail px (minimum $tailMinimum)",
+            head + .05f >= headMinimum && tail + .05f >= tailMinimum)
+    }
+
+    @Test fun straightDragsRespectTheVisibleDisc() {
+        val failures = mutableListOf<String>()
+        var cases = 0
+        var missedInner = 0
+        for (size in listOf(188, 230, 300, 319)) for (count in 3..8) {
+            runAndroidComposeUiTest<ComponentActivity> {
+                setContent {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        PlayArea("KEYBOARD".take(count), size.dp, 390.dp, 48.dp, false, 0,
+                            rememberPalette(1), { _, _ -> }, Modifier, null, {}) { _, _, reply -> reply(Trace.None) }
+                    }
+                }
+                val wheel = motionTag("wheel")
+                val bounds = wheel.fetchSemanticsNode().boundsInRoot
+                val points = (0 until count).map { motionTag("letter:$it").fetchSemanticsNode().boundsInRoot.center - bounds.topLeft }
+                val radius = 25.5f * bounds.width / 300f
+                for (from in points.indices) for (sign in listOf(-1, 1)) {
+                    val target = (from + sign + count) % count
+                    val start = points[from]
+                    val chord = points[target] - start
+                    val length = chord.getDistance()
+                    val along = chord / length
+                    val normal = Offset(along.y, -along.x)
+                    for (inside in listOf(false, true)) {
+                        // Stay one pixel inside 60% or one pixel clear of the drawn disc to allow subpixel layout rounding.
+                        val clearance = if (inside) .60f * radius - 1f else radius + 1f
+                        val sine = clearance / length
+                        val cosine = sqrt(1f - sine * sine)
+                        val direction = along * cosine + normal * sine
+                        val end = start + direction * (length * cosine + 32f)
+                        wheel.performTouchInput { down(start); moveTo(end, delayMillis = 8) }
+                        val selected = motionTag("letter:$target").fetchSemanticsNode().config[SemanticsProperties.Selected]
+                        wheel.performTouchInput { up() }
+                        if (inside && !selected) missedInner++
+                        if (selected != inside) failures += "${size}dp/$count $from→$target, disc=$radius px, clearance=$clearance: selected=$selected"
+                        cases++
+                    }
+                }
+            }
+        }
+        assertTrue("${failures.size - missedInner} outside selections and $missedInner inner misses in $cases cases (first 12): ${failures.take(12)}", failures.isEmpty())
+    }
+
+    private data class FlightSample(val id: String, val width: Int, val scale: Float, val alpha: Float)
+    private data class Frame(
+        val number: Int, val event: String, val finger: Offset?, val discs: List<F56WheelPath.Circle>,
+        val flights: List<FlightSample>, val cells: List<Float>, val badge: Float, val chip: Float,
+    ) {
+        val tail get() = discs.lastOrNull { it.kind == "tail" }
+    }
+
+    private fun capture(
+        sequence: String, dir: File? = null, csv: ((String) -> Unit)? = null, verify: (List<Frame>) -> Unit = {},
+    ) = withBoard { result ->
+        val samples = mutableListOf<Frame>()
+        val wheel = motionTag("wheel")
+        val origin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
+        val points = "STONE".indices.map {
+            motionTag("letter:$it").fetchSemanticsNode().boundsInRoot.center - origin
+        }
+        val zero = mainClock.currentTime
+        mainClock.autoAdvance = false
+        var frame = 0
+        var finger: Offset? = null
+        fun record(event: String) {
+            val shot = onRoot().captureToImage().asAndroidBitmap()
+            if (dir != null) File(dir, "frame-%03d.png".format(frame)).outputStream().use {
+                check(shot.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            check(mainClock.currentTime - zero == frame * 16L) { "Input advanced the clock before frame $frame" }
+            val prefix = "$frame,${mainClock.currentTime - zero},$event"
+            finger?.let { csv?.invoke("$prefix,finger,-,${it.x + origin.x},${it.y + origin.y},,,,,,,") }
+            // The draw pass records the actual circles delivered to the native path.
+            val discs = runOnUiThread { F56WheelPath.latest() }.map {
+                it.copy(x = it.x + origin.x, y = it.y + origin.y)
+            }
+            for ((index, disc) in discs.withIndex()) {
+                csv?.invoke("$prefix,goo,$index,${disc.x},${disc.y},,,,,,${disc.r},${disc.kind}")
+            }
+            val grid = motionTag("grid").fetchSemanticsNode()
+            val cellNodes = listOf("0:0", "0:1", "0:2", "0:3", "0:4", "1:3", "2:3", "3:3").map {
+                motionTag("cell:$it").fetchSemanticsNode()
+            }
+            val wheelNode = wheel.fetchSemanticsNode()
+            val selected = "STONE".indices.map {
+                motionTag("letter:$it").fetchSemanticsNode().config[SemanticsProperties.Selected]
+            }
+            val badge = onAllNodes(hasText("0") or hasText("1"), useUnmergedTree = true)
+                .fetchSemanticsNodes().single()
+            runOnUiThread {
+                fun row(info: LayoutInfo, item: String, id: String, detail: String = "", hasGlyph: Boolean = true): FlightSample {
+                    val coords = info.coordinates
+                    val middle = coords.localToRoot(Offset(coords.size.width / 2f, coords.size.height / 2f))
+                    val layers = info.layers()
+                    val scaleX = layers.fold(1f) { product, layer -> product * layer.scaleX }
+                    val scaleY = layers.fold(1f) { product, layer -> product * layer.scaleY }
+                    val alpha = layers.fold(if (hasGlyph) 1f else 0f) { product, layer -> product * layer.alpha }
+                    csv?.invoke("$prefix,$item,$id,${middle.x},${middle.y},${info.width},${info.height},$scaleX,$scaleY,$alpha,,$detail")
+                    return FlightSample(id, info.width, scaleX, alpha)
+                }
+                row(wheelNode.layoutInfo, "layout", "wheel")
+                row(grid.layoutInfo, "layout", "grid")
+                row(wheelNode.layoutInfo.parentInfo!!, "layout", "controls")
+                val playArea = wheelNode.layoutInfo.parentInfo!!.parentInfo!!
+                row(playArea, "layout", "playArea")
+                val chip = playArea.children().first().children().firstOrNull()
+                    ?.let { row(it, "wordChip", "current").alpha } ?: 0f
+                wheelNode.layoutInfo.children().forEachIndexed { i, info ->
+                    row(info, "wheelGlyph", "STONE"[i].toString(), "selected=${selected[i]}")
+                }
+                val cells = grid.layoutInfo.children().mapIndexed { i, cell ->
+                    val glyph = cell.children().last()
+                    row(cell, "cell", "$i")
+                    val state = cellNodes[i].config[SemanticsProperties.StateDescription]
+                    val center = cell.coordinates.localToRoot(Offset.Zero)
+                    val corner = shot.getPixel(center.x.toInt() + 10, center.y.toInt() + 10)
+                    row(glyph, "cellGlyph", "$i", "$state fillARGB=$corner", hasGlyph = state != "Empty").alpha
+                }
+                val board = grid.layoutInfo.parentInfo!!
+                val flights = board.children().filter { it.layers().any { layer -> layer.translationX != 0f } }
+                    .mapIndexed { i, info -> row(info, "gridFlight", info.semanticsId.toString(),
+                        "order=$i") }
+                wheelNode.layoutInfo.parentInfo!!.children()
+                    .filter { it.layers().any { layer -> layer.translationX != 0f } }
+                    .forEachIndexed { i, info -> row(info, "bonusFlight", info.semanticsId.toString(),
+                        "order=$i") }
+                val count = badge.config[SemanticsProperties.Text].single().text
+                val scale = row(badge.layoutInfo.parentInfo!!, "badge", count).scale
+                samples += Frame(frame, event, finger?.plus(origin), discs, flights, cells, scale, chip)
+            }
+            frame++
+        }
+
+        fun tick(event: String = "hold") {
+            mainClock.advanceTimeByFrame()
+            record(event)
+        }
+        fun press(point: Offset) {
+            finger = point
+            wheel.performTouchInput { down(point) }
+            tick("down")
+        }
+        fun move(point: Offset, event: String) {
+            finger = point
+            wheel.performTouchInput { moveTo(point, delayMillis = 0) }
+            tick(event)
+        }
+        fun slide(to: Offset, event: String, steps: Int) {
+            val start = requireNotNull(finger)
+            for (step in 1..steps) move(start + (to - start) * (step.toFloat() / steps), event)
+        }
+        record("idle")
+        val trace = when (sequence) { "A" -> listOf(0, 1, 2); "B" -> listOf(0, 1, 2, 3, 4); else -> listOf(1, 2, 3) }
+        press(points[trace.first()])
+        repeat(8) { tick() }
+        trace.drop(1).forEach { slide(points[it], "toward-${"STONE"[it]}", 10) }
+        repeat(8) { tick() }
+        if (sequence == "A") {
+            val t = points[1]
+            val o = points[2]
+            val along = o - t
+            val inward = Offset(-along.y, along.x)
+            slide(t + along * .38f + inward * .40f, "backtrack-curve", 8)
+            slide(t, "backtrack-T", 8)
+            repeat(8) { tick() }
+        }
+        finger = null
+        wheel.performTouchInput { up() }
+        repeat(42) { tick(if (it == 0) "up" else "settle") }
+        val expected = when (sequence) { "A" -> Trace.None; "B" -> Trace.Grid(0); else -> Trace.Bonus }
+        assertEquals(listOf(expected), result)
+        verify(samples)
+    }
+
+    private fun withBoard(check: ComposeUiTest.(List<Trace>) -> Unit) =
+        runAndroidComposeUiTest<ComponentActivity> {
+            val host = requireNotNull(activity)
+            runOnUiThread {
+                WindowCompat.setDecorFitsSystemWindows(host.window, false)
+                F56WheelPath.reset()
+            }
+            val engine = host.motionEngine()
+            val level = Level(Tier.MEDIUM, "stone", "stone",
+                listOf(Placed("stone", 0, 0, 0), Placed("note", 0, 3, 1)),
+                emptyList(), emptyList(), 0.0, 0, 0)
+            val result = mutableListOf<Trace>()
+            setContent {
+                CompositionLocalProvider(LocalGameSettings provides GameSettings(sound = false, haptics = false)) {
+                    GameScreen(level, { word, found ->
+                        engine.classify(level, word, found).also { result += it }
+                    }, {})
+                }
+            }
+            check(result)
+        }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun LayoutInfo.children(): List<LayoutInfo> =
+        javaClass.methods.first { it.name.startsWith("getChildren\$") }.invoke(this) as List<LayoutInfo>
+
+    private fun LayoutInfo.layers(): List<GraphicsLayer> = getModifierInfo().mapNotNull { entry ->
+        val owner = entry.extra ?: return@mapNotNull null
+        owner.javaClass.declaredFields.firstOrNull { it.type == GraphicsLayer::class.java }
+            ?.apply { isAccessible = true }?.get(owner) as? GraphicsLayer
+    }.distinct()
+}
+
+@Implements(value = Path::class, minSdk = 26, isInAndroidSdk = false, callNativeMethodsByDefault = true)
+class F56WheelPath : ShadowNativePath() {
+    data class Circle(val x: Float, val y: Float, val r: Float, val kind: String)
+
+    companion object {
+        private val circles = linkedMapOf<Long, MutableList<Circle>>()
+        fun reset() = circles.clear()
+        fun latest(): List<Circle> = circles.values.lastOrNull().orEmpty().toList()
+
+        @JvmStatic
+        @Implementation(methodName = "nRewind")
+        fun captureRewind(path: Long) {
+            circles[path]?.clear()
+            PathNatives.nRewind(path)
+        }
+
+        @JvmStatic
+        @Implementation(methodName = "nAddCircle")
+        fun captureCircle(path: Long, x: Float, y: Float, r: Float, direction: Int) {
+            val stack = Thread.currentThread().stackTrace
+            if (stack.any { it.className == "com.miklushov.wordwisp.ui.WheelKt" && it.methodName.startsWith("circlePath") }) {
+                val kind = if (stack.any { it.methodName.startsWith("tailShape") }) "tail" else "disc"
+                circles.getOrPut(path, ::mutableListOf).add(Circle(x, y, r, kind))
+            }
+            PathNatives.nAddCircle(path, x, y, r, direction)
+        }
+    }
+}
