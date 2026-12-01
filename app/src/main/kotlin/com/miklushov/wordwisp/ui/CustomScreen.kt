@@ -129,7 +129,7 @@ internal fun CustomScreen(
                             play(result.level, canonical)
                         }
                     }
-                    is CustomResult.Invalid -> codeError = result.errors.joinToString("\n") { it.localized(resources) }
+                    is CustomResult.Invalid -> codeError = result.errors.map { it.localized(resources) }.distinct().joinToString("\n")
                     is CustomResult.NoFill -> {
                         val top = cells.minOf { it.r }
                         val left = cells.minOf { it.c }
@@ -145,9 +145,50 @@ internal fun CustomScreen(
         }
     }
 
-    Column(modifier.widthIn(max = 456.dp).fillMaxSize().background(palette.bg)
-        .verticalScroll(rememberScrollState()).padding(12.dp), Arrangement.spacedBy(8.dp)) {
-        Label(stringResource(R.string.custom_grid), 27, palette.ink, bold = true)
+    val messages: @Composable () -> Unit = {
+        if (errors.isNotEmpty()) {
+            val messages = errors.map { it.localized(resources) }.distinct()
+            EditorMessage("shape-errors", messages.joinToString("\n"), palette)
+        }
+        codeError?.let { EditorMessage("code-error", it, palette) }
+    }
+    val generationActions: @Composable () -> Unit = {
+        Menu("generate", stringResource(if (busy) R.string.generating else R.string.generate), palette, accent = true,
+            enabled = !busy && shape.isNotEmpty() && errors.isEmpty(), alignment = Alignment.Center) {
+            fill(shape, Random.nextInt(1 shl 24))
+        }
+        filled?.let { (level, canonical) ->
+            ShareMenu(palette, level.shareCode(canonical))
+            Menu("play-custom", stringResource(R.string.play), palette, accent = true) { play(level, canonical) }
+        }
+    }
+
+    Page("custom-screen", palette, stringResource(R.string.custom_grid),
+        modifier = modifier.widthIn(max = 456.dp).background(palette.bg), actions = { compact ->
+            if (!compact) messages()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(code, Modifier.weight(1f).testTag("code-input")
+                    .semantics { contentDescription = shareCode }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
+                    textStyle = TextStyle(color = palette.ink, fontSize = 16.sp), cursorBrush = SolidColor(palette.ink),
+                    decorator = { field ->
+                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.surface, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                            if (input.isEmpty()) Label(shareCode, 16, palette.ink, Modifier.clearAndSetSemantics {})
+                            field()
+                        }
+                    })
+                Menu("import", stringResource(R.string.import_code), palette, accent = true, enabled = !busy,
+                    modifier = Modifier, alignment = Alignment.Center) {
+                    val decoded = runCatching { ShareCode.decode(input) }.getOrNull()
+                    if (decoded == null || decoded.cells.isEmpty()) codeError = resources.getString(R.string.invalid_code)
+                    else if (!ShareCode.isCurrent(decoded))
+                        codeError = resources.getString(R.string.old_code)
+                    else fill(decoded.cells, decoded.seed, decoded)
+                }
+            }
+            if (!compact) generationActions()
+        }) { compact ->
+        if (compact) messages()
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val side = with(LocalDensity.current) { (maxWidth.roundToPx() / EDITOR_COLS).toDp() }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -199,37 +240,8 @@ internal fun CustomScreen(
                 }
             }
         }
-        if (errors.isNotEmpty()) EditorMessage("shape-errors", errors.joinToString("\n") { it.localized(resources) }, palette)
         if (constrained != null) EditorMessage("no-fill", stringResource(R.string.shape_no_fill), palette)
-        Menu("generate", stringResource(if (busy) R.string.generating else R.string.generate), palette, accent = true,
-            enabled = !busy && shape.isNotEmpty() && errors.isEmpty(), alignment = Alignment.Center) {
-            fill(shape, Random.nextInt(1 shl 24))
-        }
-        filled?.let { (level, canonical) ->
-            Menu("play-custom", stringResource(R.string.play), palette, accent = true) { play(level, canonical) }
-            ShareMenu(palette, level.shareCode(canonical))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicTextField(code, Modifier.weight(1f).testTag("code-input")
-                .semantics { contentDescription = shareCode }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
-                textStyle = TextStyle(color = palette.ink, fontSize = 16.sp), cursorBrush = SolidColor(palette.ink),
-                decorator = { field ->
-                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.surface, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                        if (input.isEmpty()) Label(shareCode, 16, palette.ink, Modifier.clearAndSetSemantics {})
-                        field()
-                    }
-                })
-            Menu("import", stringResource(R.string.import_code), palette, accent = true, enabled = !busy,
-                modifier = Modifier, alignment = Alignment.Center) {
-                val decoded = runCatching { ShareCode.decode(input) }.getOrNull()
-                if (decoded == null || decoded.cells.isEmpty()) codeError = resources.getString(R.string.invalid_code)
-                else if (!ShareCode.isCurrent(decoded))
-                    codeError = resources.getString(R.string.old_code)
-                else fill(decoded.cells, decoded.seed, decoded)
-            }
-        }
-        codeError?.let { EditorMessage("code-error", it, palette) }
+        if (compact) generationActions()
     }
 }
 

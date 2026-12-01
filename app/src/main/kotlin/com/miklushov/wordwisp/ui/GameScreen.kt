@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
@@ -184,37 +185,22 @@ internal fun App(
                     val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
                     store.rememberLevel(route, level)
                     open(route)
-                }, Modifier.testTag("custom-screen"), previewFill = true, store = store)
-                "archive" -> LazyColumn(Modifier.widthIn(max = 540.dp).fillMaxSize().testTag("archive-screen"),
-                    contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { Label(stringResource(R.string.archive), 27, palette.ink, bold = true) }
-                    val archiveSize = date.archiveSize()
-                    if (archiveSize == 0) item { Label(stringResource(R.string.no_past_dailies), 16, palette.muted) }
-                    items(archiveSize) { offset ->
-                        val index = archiveSize - offset - 1
-                        Menu("archive:${index + 1}", dailyTitle(index), palette) { open("archive:$index") }
-                    }
-                    item { Menu("home", stringResource(R.string.home), palette, onClick = home) }
-                }
-                "stats" -> {
-                    val history by produceState<Pair<DailyStats, List<Long>>?>(null, store, date) {
-                        value = withContext(Dispatchers.Default) { store.history(date) }
-                    }
-                    val loaded = history
-                    if (loaded == null) Loading(R.string.loading) else Page("stats-screen", palette, stringResource(R.string.stats), home) {
-                        val (stats, times) = loaded
-                        for (text in listOf(stringResource(R.string.played, stats.played), stringResource(R.string.completed, stats.completed),
-                            stringResource(R.string.current_streak, stats.current), stringResource(R.string.max_streak, stats.longest),
-                            stringResource(R.string.current_clean_streak, stats.clean), stringResource(R.string.max_clean_streak, stats.longestClean))) {
-                            Label(text, 17, palette.ink)
+                }, Modifier, previewFill = true, store = store)
+                "archive" -> Page("archive-screen", palette, stringResource(R.string.archive), home, scroll = false) {
+                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val archiveSize = date.archiveSize()
+                        if (archiveSize == 0) item { Label(stringResource(R.string.no_past_dailies), 16, palette.muted) }
+                        items(archiveSize) { offset ->
+                            val index = archiveSize - offset - 1
+                            Menu("archive:${index + 1}", dailyTitle(index), palette) { open("archive:$index") }
                         }
-                        Label(stringResource(R.string.solve_times), 17, palette.ink, bold = true)
-                        Label(stringResource(R.string.under_one_minute, times.count { it < 60 }), 16, palette.ink)
-                        Label(stringResource(R.string.one_to_four_minutes, times.count { it in 60L..<300L }), 16, palette.ink)
-                        Label(stringResource(R.string.five_minutes_or_more, times.count { it >= 300 }), 16, palette.ink)
                     }
                 }
-                "settings" -> Page("settings-screen", palette, stringResource(R.string.settings), home) {
+                "stats" -> StatsScreen(store, date, palette, home)
+                "settings" -> Page("settings-screen", palette, stringResource(R.string.settings), home, actions = {
+                    Menu("about", stringResource(R.string.about), palette) { open("about") }
+                    Menu("licences", stringResource(R.string.licences), palette) { open("notices") }
+                }) {
                     Toggle("tapMode", stringResource(R.string.tap_mode), settings.tapMode, palette) { update(settings.copy(tapMode = it)) }
                     Toggle("sound", stringResource(R.string.sound), settings.sound, palette) { update(settings.copy(sound = it)) }
                     Toggle("haptics", stringResource(R.string.haptics), settings.haptics, palette) { update(settings.copy(haptics = it)) }
@@ -227,8 +213,6 @@ internal fun App(
                     Menu("setting:language", stringResource(R.string.language_current, languageName), palette, multiline = true) {
                         chooseLanguage(if (language == "ru") "en" else "ru")
                     }
-                    Menu("about", stringResource(R.string.about), palette) { open("about") }
-                    Menu("licences", stringResource(R.string.licences), palette) { open("notices") }
                 }
                 "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home) {
                     @Suppress("DEPRECATION")
@@ -351,19 +335,10 @@ private fun PuzzleScreen(
             alpha = resultMotion.value
             if (!reducedMotion) translationY = 36.dp.toPx() * (1f - resultMotion.value)
         }, contentAlignment = Alignment.TopCenter) {
-            Page("result", palette, home = home) {
-                Label(stringResource(R.string.solved), 30, palette.ink, bold = true, multiline = true)
-                Label(subtitle, 17, palette.muted, multiline = true)
-                val total = level.words.size
-                val ratio = stringResource(R.string.count_out_of, total, total)
-                val bonus = pluralStringResource(R.plurals.bonus_count, progress.bonusCount, progress.bonusCount)
-                Label(stringResource(R.string.puzzle_summary,
-                    pluralStringResource(R.plurals.solved_words, total, ratio), bonus), 17, palette.ink, multiline = true)
-                if (calendar) {
-                    val hints = progress.hinted.size
-                    Label(pluralStringResource(R.plurals.hints, hints, hints), 17, palette.ink)
-                }
-                Label(solved.seconds.minutesSeconds(), 17, palette.ink)
+            val total = level.words.size
+            val ratio = stringResource(R.string.count_out_of, total, total)
+            val bonus = pluralStringResource(R.plurals.bonus_count, progress.bonusCount, progress.bonusCount)
+            Page("result", palette, stringResource(R.string.solved), home, actions = {
                 if (code != null) ShareMenu(palette, level.shareCode(code), code = true) else if (calendar) {
                     val squares = level.words.joinToString("") { word ->
                         if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
@@ -377,6 +352,15 @@ private fun PuzzleScreen(
                     store.closeBoard()
                     navigate("endless:${tier.name}:${index + 1}")
                 }
+            }) {
+                Label(subtitle, 17, palette.muted, multiline = true)
+                Label(stringResource(R.string.puzzle_summary,
+                    pluralStringResource(R.plurals.solved_words, total, ratio), bonus), 17, palette.ink, multiline = true)
+                if (calendar) {
+                    val hints = progress.hinted.size
+                    Label(pluralStringResource(R.plurals.hints, hints, hints), 17, palette.ink)
+                }
+                Label(solved.seconds.minutesSeconds(), 17, palette.ink)
             }
         }
     }
@@ -431,13 +415,25 @@ internal fun ShareMenu(p: Palette, text: String, code: Boolean = false) {
 }
 
 @Composable
-internal fun Page(tag: String, p: Palette, title: String? = null, home: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.widthIn(max = 540.dp).fillMaxSize().testTag(tag)
-        .verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(8.dp)) {
-        if (title != null) Label(title, 27, p.ink, bold = true)
-        content()
+internal fun Page(
+    tag: String, p: Palette, title: String, home: (() -> Unit)? = null, modifier: Modifier = Modifier,
+    scroll: Boolean = true, actions: @Composable ColumnScope.(compact: Boolean) -> Unit = {},
+    content: @Composable ColumnScope.(compact: Boolean) -> Unit,
+) = BoxWithConstraints(modifier.widthIn(max = 540.dp).fillMaxSize().testTag(tag)) {
+    val compact = scroll && maxHeight < 240.dp
+    val heading: @Composable () -> Unit = { Label(title, 27, p.ink, bold = true, multiline = true) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = if (compact) 4.dp else 16.dp),
+        Arrangement.spacedBy(8.dp)) {
+        if (!compact) heading()
+        val body = Modifier.weight(1f).fillMaxWidth()
+        Column(if (scroll) body.verticalScroll(rememberScrollState()) else body, Arrangement.spacedBy(8.dp)) {
+            if (compact) heading()
+            content(compact)
+        }
         if (home != null) Menu("home", stringResource(R.string.home), p, onClick = home)
+        actions(compact)
     }
+}
 
 @Composable
 internal fun Menu(tag: String, text: String, p: Palette, accent: Boolean = false,
@@ -498,12 +494,11 @@ private fun Modifier.pressScale(interaction: MutableInteractionSource, clicks: I
 
 @Composable
 private fun LanguagePicker(p: Palette, choose: (String) -> Unit) {
-    Column(Modifier.widthIn(max = 360.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Label(stringResource(R.string.wordmark), 31, p.ink, bold = true)
-        Menu("lang:en", stringResource(R.string.english), p, alignment = Alignment.Center) { choose("en") }
-        Menu("lang:ru", stringResource(R.string.russian), p, alignment = Alignment.Center) { choose("ru") }
-    }
+    Page("language-picker", p, stringResource(R.string.wordmark), modifier = Modifier.widthIn(max = 360.dp),
+        actions = {
+            Menu("lang:en", stringResource(R.string.english), p, alignment = Alignment.Center) { choose("en") }
+            Menu("lang:ru", stringResource(R.string.russian), p, alignment = Alignment.Center) { choose("ru") }
+        }) {}
 }
 
 @Composable
@@ -1045,8 +1040,8 @@ private val lexend = FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold).m
 @Composable
 internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = Modifier,
                    bold: Boolean = false, spaced: Boolean = false, fixed: Boolean = false,
-                   multiline: Boolean = false, autoSize: TextAutoSize? = null) {
-    val style = TextStyle(color = color, fontFamily = lexend,
+                   multiline: Boolean = false, autoSize: TextAutoSize? = null, textAlign: TextAlign = TextAlign.Unspecified) {
+    val style = TextStyle(color = color, fontFamily = lexend, textAlign = textAlign,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
         fontSize = if (fixed) with(LocalDensity.current) { size.dp.toSp() } else size.sp,
         letterSpacing = if (spaced) (size * .1f).sp else 0.sp)

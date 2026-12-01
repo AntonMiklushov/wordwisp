@@ -187,9 +187,13 @@ private fun BloomContent(
         }
     } else {
         BackHandler(onBack = home)
-        Page("bloom-result", p) {
+        val words = pluralStringResource(R.plurals.words, run.words, run.words)
+        val stage = stringResource(R.string.bloom_stage, run.stage.stage)
+        Page("bloom-result", p, stringResource(R.string.bloom), home, actions = {
+            ShareMenu(p, stringResource(R.string.bloom_share, run.score, stage, words))
+            Menu("bloom-again", stringResource(R.string.bloom_again), p, accent = true, onClick = again)
+        }) {
             val scores = remember(run) { store.bloomScores() }
-            Label(stringResource(R.string.bloom), 30, p.ink, bold = true)
             Label(run.score.toString(), 30, p.ink, Modifier.testTag("score"), bold = true)
             Label(stringResource(R.string.bloom_best, scores.firstOrNull()?.score ?: run.score), 18, p.muted, Modifier.testTag("best"))
             if (save.personalBest) {
@@ -198,17 +202,12 @@ private fun BloomContent(
                 val pop = eventMotion(run.seed, .7f, 1f, spring(.48f, 430f))
                 Label(stringResource(R.string.bloom_personal_best), 20, p.strong, Modifier.graphicsLayer { uniformScale(pop.value) }, bold = true)
             }
-            Label(stringResource(R.string.bloom_stage, run.stage.stage), 17, p.ink, Modifier.testTag("stage"))
-            val words = pluralStringResource(R.plurals.words, run.words, run.words)
+            Label(stage, 17, p.ink, Modifier.testTag("stage"))
             Label(words, 17, p.ink)
             Label(stringResource(R.string.bloom_longest, run.longest.uppercase().ifEmpty { "–" }), 17, p.ink, multiline = true)
             Label(stringResource(R.string.bloom_best_flow, (run.bestFlow * 100).roundToInt()), 17, p.ink)
             val seconds = ((end - run.startedAt) / 1000).coerceAtLeast(0)
             Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
-            ShareMenu(p, stringResource(R.string.bloom_share, run.score,
-                stringResource(R.string.bloom_stage, run.stage.stage), words))
-            Menu("bloom-again", stringResource(R.string.bloom_again), p, onClick = again)
-            Menu("home", stringResource(R.string.home), p, onClick = home)
             if (scores.isNotEmpty()) Label(stringResource(R.string.bloom_scores), 21, p.ink, bold = true)
             val datePattern = stringResource(R.string.score_date_pattern)
             val locale = LocalResources.current.configuration.locales[0]

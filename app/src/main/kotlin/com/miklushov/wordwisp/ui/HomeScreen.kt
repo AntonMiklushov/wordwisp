@@ -87,7 +87,7 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
             HomeTiles(store, best, palette, dark, wide, entrance, modifier, open)
         }
         Column(Modifier.widthIn(max = 1080.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = if (wide) 32.dp else 22.dp, vertical = if (wide) 38.dp else 24.dp),
+            .padding(horizontal = if (wide) 32.dp else 22.dp, vertical = if (wide) 38.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             HomeRow(Modifier.heightIn(min = 48.dp)) {
                 Row(Modifier.padding(end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {

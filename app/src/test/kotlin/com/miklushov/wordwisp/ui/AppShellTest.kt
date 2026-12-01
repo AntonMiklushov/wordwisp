@@ -429,13 +429,9 @@ class AppShellTest {
         click("stats")
         waitUntilAtLeastOneExists(hasTestTag("stats-screen"), timeoutMillis = 5_000, useUnmergedTree = true)
         tag("stats-screen").assertIsDisplayed()
-        val screen = label("stats-screen")
-        fun value(metric: String): Int {
-            val pattern = Regex("(?i)\\b(?:$metric)\\b\\s*[:·=]?\\s*(\\d+)\\b")
-            return checkNotNull(pattern.find(screen)) { "Missing $metric in stats: $screen" }.groupValues[1].toInt()
-        }
-        return Stats(value("played"), value("completed"), value("current streak"), value("(?:max|best) streak"),
-            value("current clean streak"), value("(?:max|best) clean streak"))
+        fun value(id: String) = tag("stats-tile:$id").fetchSemanticsNode().labels().firstNotNullOf(String::toIntOrNull)
+        return Stats(value("played"), value("completed"), value("streak"), value("best-streak"),
+            value("clean-streak"), value("best-clean"))
     }
 
     private fun ComposeUiTest.toggle(name: String): Boolean {

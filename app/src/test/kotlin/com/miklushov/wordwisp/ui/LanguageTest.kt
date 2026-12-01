@@ -231,7 +231,7 @@ class LanguageTest {
         switchFromHome("ru")
         assertHomeProgress("Russian before play", 1, 0)
         val emptyHistory = stats()
-        val counts = emptyHistory.mapNotNull { Regex("\\d+$").find(it.trim())?.value?.toInt() }
+        val counts = emptyHistory.mapNotNull(String::toIntOrNull)
         assertTrue("Russian stats must start at zero: $emptyHistory", counts.isNotEmpty() && counts.all { it == 0 })
 
         click("tier:EASY")

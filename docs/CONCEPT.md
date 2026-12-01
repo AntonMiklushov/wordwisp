@@ -502,8 +502,14 @@ Candidate metrics, to be tuned against levels the owner rates:
 - **Grid editor:** draw a shape, see rule violations live, generate,
   share or enter a shape code.
 - **Game:** grid, current word, wheel, Shuffle, Hint, bonus counter.
-- **Result:** words, bonus count, time, Share (daily), Next (endless).
-- **Stats:** the daily stats above.
+- The **Result** screen puts words, bonus count, and time at the top. Home
+  sits above the primary action in the bottom thumb zone. Daily and custom
+  puzzles offer Share, Endless offers Next, and Bloom offers Play again.
+- **Stats** shows Daily totals and streaks in six tiles, followed by a
+  Monday-first calendar for the last five weeks and a solve-time histogram.
+  Endless shows levels finished by tier. Bloom shows the best score and
+  up to ten top runs ordered by date. Charts animate on entry and include
+  TalkBack summaries. The Home button stays visible while the charts scroll.
 - **Archive:** past dailies.
 - **Settings:** theme, sound, haptics, tap mode, about and licences.
 

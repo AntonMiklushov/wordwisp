@@ -330,6 +330,24 @@ internal class ProgressStore(
             maxRun(completed), currentRun(clean, end), maxRun(clean)) to results.values.toList()
     }
 
+    fun endlessSolved(tier: Tier): Int {
+        val index = endlessIndex(tier)
+        return if (result("endless:${tier.name}:$index") != null) index + 1 else index
+    }
+
+    // Off-date solves keep their hint state in saved progress, outside the streak sets.
+    fun dailyActivity(visibleDays: IntRange): Pair<Set<Int>, Map<Int, Boolean?>> {
+        val completed = days("completed")
+        val clean = days("clean")
+        val hintFreeByDay = buildMap {
+            for (day in visibleDays) {
+                if (day in completed) put(day, day in clean)
+                else if (hasDailyResult(day)) put(day, savedProgress("daily:$day")?.hinted?.isEmpty())
+            }
+        }
+        return days("played") to hintFreeByDay
+    }
+
     private fun savedBloom() = bloomSnapshot("bloom-confirmed") ?: bloomSnapshot("bloom-run")
 
     private fun bloomSnapshot(key: String) =
