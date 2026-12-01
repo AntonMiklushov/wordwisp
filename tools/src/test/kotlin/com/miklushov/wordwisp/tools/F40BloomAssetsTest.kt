@@ -27,15 +27,30 @@ class F40BloomAssetsTest {
         val current = decodeRussian(project.resolve("$assets/$russianLexicon").readBytes())
         assertArrayEquals("Russian lexicon header", base.header, current.header)
         assertEquals("Russian lexicon row count", base.rows.size, current.rows.size)
+        fun withoutGrowable(entry: Row) = entry.copy(flags = entry.flags and GROWABLE.inv())
         for ((index, row) in base.rows.withIndex()) {
-            assertEquals("Russian lexicon row $index (${row.word}), ignoring GROWABLE", row, current.rows[index])
+            assertEquals("Russian lexicon row $index (${row.word}), ignoring GROWABLE",
+                withoutGrowable(row), withoutGrowable(current.rows[index]))
         }
         assertArrayEquals("Russian bonus forms", base.bonusForms, current.bonusForms)
         println("O5: five assets byte-identical to d2e109c, ${base.rows.size} Russian rows match outside GROWABLE")
     }
 
+    @Test fun oldRussianGrowableWheelsKeepTheirFlag() {
+        fun keys(lexicon: Lexicon) = lexicon.rows.asSequence()
+            .filter { it.flags and (ANSWER or GROWABLE) == (ANSWER or GROWABLE) }
+            .map { it.word.toCharArray().sorted().joinToString("") }
+            .toSortedSet()
+
+        val base = keys(decodeRussian(committed(BASE, russianLexicon)))
+        val current = keys(decodeRussian(project.resolve("$assets/$russianLexicon").readBytes()))
+        val missing = base - current
+        assertTrue("Removed ${missing.size}/${base.size} previously growable Russian wheel keys: $missing",
+            missing.isEmpty())
+    }
+
     @Test fun o5ToolsRegenerateCommittedAssets() {
-        val scratch = Files.createTempDirectory(Path.of("/home/admin/toolchain/tmp"), "f40-assets-").toFile()
+        val scratch = Files.createTempDirectory(Path.of(System.getProperty("java.io.tmpdir")), "f40-assets-").toFile()
         val start = System.nanoTime()
         try {
             for (input in listOf("tools/data", "design/russian/data")) {
@@ -96,7 +111,7 @@ class F40BloomAssetsTest {
             }.concatToString()
             assertTrue("Invalid Russian word $word after $previous", word > previous && word.all { it in 'а'..'я' })
             previous = word
-            Row(word, input.u24(), input.readUnsignedByte(), input.readUnsignedByte() and GROWABLE.inv())
+            Row(word, input.u24(), input.readUnsignedByte(), input.readUnsignedByte())
         }
         Lexicon(header, rows, input.readBytes())
     }
@@ -105,6 +120,7 @@ class F40BloomAssetsTest {
 
     companion object {
         private const val BASE = "d2e109c2acbb62e297c1f7ed69c56ed8ed5e0c08"
+        private const val ANSWER = 1
         private const val GROWABLE = 8
     }
 }

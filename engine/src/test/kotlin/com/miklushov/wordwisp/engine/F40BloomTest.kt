@@ -153,3 +153,24 @@ class F40BloomTest(private val language: String) {
         fun languages() = listOf("en", "ru")
     }
 }
+
+class F43BloomAnswersTest {
+    @Test fun russianBloomUsesFamiliarNounsWithoutCrudeReadings() =
+        checkReviewedAnswers("ru/", setOf("дежа", "кал", "оргия", "очко", "рвота"))
+
+    @Test fun englishBloomAvoidsReviewedUncommonAnswers() =
+        checkReviewedAnswers("", setOf("quire"))
+
+    private fun checkReviewedAnswers(assets: String, reviewed: Set<String>) {
+        val engine = Engine(asset("${assets}lexicon.bin"), asset("${assets}certified.bin"), asset("${assets}dailies.bin"))
+        val placements = (0L until 30).flatMap { index ->
+            // The app uses the start time in epoch milliseconds as the run seed.
+            val seed = 1796040000000L + index * 792163L
+            generateSequence(engine.bloomStart(seed)) { engine.bloomNext(seed, it) }
+                .take(12).flatMap { stage ->
+                    stage.words.asSequence().filter { it.word in reviewed }.map { it.word to stage.stage }
+                }.distinctBy { it.first }.map { (word, stage) -> "$word (seed $seed stage $stage)" }.toList()
+        }
+        assertTrue("${engine.language} Bloom placed reviewed answers: ${placements.joinToString()}", placements.isEmpty())
+    }
+}
