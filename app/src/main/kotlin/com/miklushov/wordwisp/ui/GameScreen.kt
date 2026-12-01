@@ -381,14 +381,16 @@ private fun PuzzleScreen(
     }
     if (showResult) {
         val solved = checkNotNull(result)
-        Box(Modifier.fillMaxSize().graphicsLayer {
+        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
             alpha = resultMotion.value
             if (!reducedMotion) translationY = 36.dp.toPx() * (1f - resultMotion.value)
         }, contentAlignment = Alignment.TopCenter) {
             val total = level.words.size
             val ratio = stringResource(R.string.count_out_of, total, total)
             val bonus = pluralStringResource(R.plurals.bonus_count, progress.bonusCount, progress.bonusCount)
-            Page("result", palette, stringResource(R.string.solved), home, actions = {
+            val scrollBody = progress.bonus.isEmpty() ||
+                maxHeight < 320.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            Page("result", palette, stringResource(R.string.solved), home, scroll = scrollBody, actions = {
                 if (code != null) ShareMenu(palette, level.shareCode(code), code = true) else if (calendar) {
                     val squares = level.words.joinToString("") { word ->
                         if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
@@ -411,6 +413,13 @@ private fun PuzzleScreen(
                     Label(pluralStringResource(R.plurals.hints, hints, hints), 17, palette.ink)
                 }
                 Label(solved.seconds.minutesSeconds(), 17, palette.ink)
+                if (progress.bonus.isNotEmpty()) {
+                    val viewport = if (scrollBody) Modifier
+                        else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                    Column(Modifier.fillMaxWidth().testTag("result-bonus").then(viewport)) {
+                        BonusWords(progress.bonus, palette, Modifier.testTag("result-bonus-word"))
+                    }
+                }
             }
         }
     }
@@ -840,12 +849,17 @@ internal fun PlayGame(
                 properties = PopupProperties(focusable = true)) {
                 Column(Modifier.widthIn(min = 160.dp).heightIn(max = height * .7f).background(p.surface, RoundedCornerShape(16.dp))
                     .clickable(onClick = ::closeBonus).verticalScroll(rememberScrollState()).padding(20.dp)) {
-                    Label(stringResource(R.string.bonus_words), 17, p.ink, bold = true)
-                    for (word in progress.bonus.ifEmpty { listOf(stringResource(R.string.no_bonus_words)) }) Label(word, 16, p.ink)
+                    BonusWords(progress.bonus.ifEmpty { listOf(stringResource(R.string.no_bonus_words)) }, p)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun BonusWords(words: List<String>, p: Palette, wordModifier: Modifier = Modifier) {
+    Label(stringResource(R.string.bonus_words), 17, p.ink, bold = true)
+    for (word in words) Label(word, 16, p.ink, wordModifier)
 }
 
 @Composable

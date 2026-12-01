@@ -514,6 +514,8 @@ Candidate metrics, to be tuned against levels the owner rates:
 - The **Result** screen puts words, bonus count, and time at the top. Home
   sits above the primary action in the bottom thumb zone. Daily and custom
   puzzles offer Share, Endless offers Next, and Bloom offers Play again.
+  Daily (including the archive), Endless, and Custom results list the
+  visible bonus words in the order the player found them, when present.
 - **Stats** shows Daily totals and streaks in six tiles, followed by a
   Monday-first calendar for the last five weeks and a solve-time histogram.
   Endless shows levels finished by tier. Bloom shows the best score and
