@@ -161,9 +161,20 @@ internal class ProgressStore(
         val entropy = endlessSaltForTests ?: SecureRandom()::nextLong
         var salt: Long
         do { salt = entropy() } while (salt == 0L)
-        if (!prefs.edit().putLong(ENDLESS_SALT_KEY, salt).commit()) {
+        val drafts = mutableMapOf<String, String>()
+        for ((name, value) in prefs.all) {
+            val localName = name.removePrefix("ru:")
+            if (value !is String || !localName.startsWith("level:endless:")) continue
+            val languagePrefix = name.removeSuffix(localName)
+            if (!hasStarted(languagePrefix, localName.removePrefix("level:"))) drafts[name] = value
+        }
+        val edit = prefs.edit().putLong(ENDLESS_SALT_KEY, salt)
+        drafts.keys.forEach(edit::remove)
+        if (!edit.commit()) {
             // A failed commit still changes in-memory preferences.
-            prefs.edit().remove(ENDLESS_SALT_KEY).apply()
+            prefs.edit().remove(ENDLESS_SALT_KEY).apply {
+                drafts.forEach { (name, value) -> putString(name, value) }
+            }.apply()
             error("Could not save the Endless install salt")
         }
         salt
@@ -227,7 +238,12 @@ internal class ProgressStore(
     }
 
     fun advance(tier: Tier, index: Int, key: String) = prefs.edit().putInt(prefKey("index:${tier.name}"), index + 1)
-        .remove(prefKey("level:$key")).remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key")).apply()
+        .remove(prefKey("level:$key")).remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
+        .apply {
+            // Next may be pressed before background prefetch has migrated the old draft.
+            val next = "endless:${tier.name}:${index + 1}"
+            if (prefs.getLong(ENDLESS_SALT_KEY, 0L) == 0L && !hasStarted(prefix, next)) remove(prefKey("level:$next"))
+        }.apply()
 
     private fun String.matchesAlphabet(): Boolean {
         val alphabet = if (isRussian) 'а'..'я' else 'a'..'z'
@@ -237,11 +253,16 @@ internal class ProgressStore(
     // Custom share codes can intentionally open a board in another language.
     private fun Level.matchesLanguage(key: String) = key.startsWith("custom:") || wheel.matchesAlphabet()
     private fun savedLevel(key: String) = array("level:$key", JSONArray::level)
+    private fun hasStarted(languagePrefix: String, key: String): Boolean =
+        prefs.contains("${languagePrefix}progress:$key") || prefs.contains("${languagePrefix}elapsed:$key") ||
+            prefs.contains("${languagePrefix}result:$key")
+
     fun level(key: String) = savedLevel(key)?.takeIf { it.matchesLanguage(key) }
     suspend fun endless(engine: Engine, tier: Tier, index: Int): Level = endlessLoad.withLock {
         val key = "endless:${tier.name}:$index"
-        level(key) ?: withContext(Dispatchers.Default + NonCancellable) {
-            engine.endless(tier, index, endlessSalt()).also { rememberLevel(key, it) }
+        withContext(Dispatchers.Default + NonCancellable) {
+            val salt = endlessSalt()
+            level(key) ?: engine.endless(tier, index, salt).also { rememberLevel(key, it) }
         }
     }
     fun activeRoute() = read("active-board") { it }
@@ -258,7 +279,10 @@ internal class ProgressStore(
                 // A replaced wrong-language board takes its progress and result with it.
                 if (stored != null) remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
             }
-            if (route != null) putString(prefKey("active-board"), route)
+            if (route != null) {
+                putString(prefKey("active-board"), route)
+                if (key.startsWith("endless:") && !hasStarted(prefix, key)) putLong(prefKey("elapsed:$key"), 0L)
+            }
         }.apply()
     }
 
