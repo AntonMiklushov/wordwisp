@@ -47,8 +47,7 @@ class F54PagesOracleTest {
         languages.associateWith(RuntimeEnvironment.getApplication().assets::readEngine)
     }
 
-    @Test fun settingsLayout() = checkMatrix("settings", windows = matrix + Window(360, 1f, "light")) {
-        checks, words, window, language ->
+    @Test fun settingsLayout() = checkMatrix("settings") { checks, words, window, language ->
         val tiles = settingsTiles.map { tag(it).fetchSemanticsNode() }
         checks.verify("Settings starts under the title") {
             val first = settingsTiles.minBy { tag(it).getUnclippedBoundsInRoot().top }
@@ -240,7 +239,7 @@ class F54PagesOracleTest {
 
     private data class Window(val width: Int, val scale: Float, val theme: String, val height: Int = 720)
 
-    private val matrix = listOf(320, 411).flatMap { width ->
+    private val matrix = listOf(320, 360, 368, 411).flatMap { width ->
         listOf(1f, 1.3f).flatMap { scale -> themes.map { Window(width, scale, it) } }
     }
 
