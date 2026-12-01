@@ -647,6 +647,8 @@ internal fun PlayGame(
     val gameKey = if (timed) "bloom" else listOf(level.tier.name, level.wheel, level.root, level.words, level.reveal,
         level.difficulty, level.step, level.ops)
     key(gameKey) {
+        val localMenu = remember { GameMenuState() }
+        val menu = bloomMenu ?: localMenu
         val wordCells = remember(level.words) { level.words.map(Placed::cells) }
         val cells = remember(level.words) {
             level.words.flatMapIndexed { i, word -> wordCells[i].zip(word.word.map(Char::uppercase)) }.toMap()
@@ -870,7 +872,6 @@ internal fun PlayGame(
                 }
             }
             if (hasMenu && !finishing()) {
-                val menu = bloomMenu ?: remember { GameMenuState() }
                 GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
                 if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart)
             }

@@ -186,7 +186,9 @@ internal class ProgressStore(
             }
             edit.apply()
             return bloomCheckpoints.async {
-                for (code in listOf("en", "ru")) ProgressStore(prefs, code, bloomPrefs).endBloom(clock)
+                for (code in listOf("en", "ru")) {
+                    ProgressStore(prefs, code, bloomPrefs).endBloom(clock, discardOnFailure = true)
+                }
             }
         }
     }
@@ -418,16 +420,24 @@ internal class ProgressStore(
     suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
         bloomWrites.withLock { writeBloom(state, record, confirmed) }
 
-    suspend fun endBloom(clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true) {
+    suspend fun endBloom(
+        clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true, discardOnFailure: Boolean = false,
+    ) {
         withContext(Dispatchers.IO) {
             bloomWrites.withLock {
-                val current = visible ?: savedBloom() ?: return@withLock
-                if (current.run.ended != null) return@withLock
-                val stamp = clock()
-                val run = current.run.advance(current.time(stamp))
-                if (run.ended == null && !abandon) return@withLock
-                val ended = if (run.ended != null) run else run.copy(hp = 0.0, ended = run.at)
-                writeBloom(current.update(ended, stamp), true, null, consume = abandon)
+                try {
+                    val current = visible ?: savedBloom() ?: return@withLock
+                    if (current.run.ended != null) return@withLock
+                    val stamp = clock()
+                    val run = current.run.advance(current.time(stamp))
+                    if (run.ended == null && !abandon) return@withLock
+                    val ended = if (run.ended != null) run else run.copy(hp = 0.0, ended = run.at)
+                    writeBloom(current.update(ended, stamp), true, null, consume = abandon)
+                } catch (failure: Exception) {
+                    if (!discardOnFailure) throw failure
+                    currentCoroutineContext().ensureActive()
+                    runCatching { clearBloom() }
+                }
             }
         }
     }

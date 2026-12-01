@@ -46,7 +46,6 @@ internal fun GameMenuButton(p: Palette, menu: GameMenuState, modifier: Modifier)
             for (dot in -1..1) drawCircle(p.ink, 1.65.dp.toPx(), center + Offset(dot * 6.dp.toPx(), 0f))
         }
     }
-
 }
 
 @Composable
@@ -61,13 +60,13 @@ internal fun GameMenuSheet(p: Palette, menu: GameMenuState, home: () -> Unit, re
     }
 
     val feedback = rememberFeedback()
-    fun dismiss() {
+    fun dismiss(feedbackAlreadyPlayed: Boolean = false) {
         if (!menu.open) return
-        feedback(Beat.Back, 0)
+        if (!feedbackAlreadyPlayed) feedback(Beat.Back, 0)
         close()
     }
 
-    BackHandler(onBack = ::dismiss)
+    BackHandler { dismiss() }
     LaunchedEffect(menu.open) {
         progress.animateTo(if (menu.open) 1f else 0f, tween(185))
         if (!menu.open) {
@@ -77,11 +76,11 @@ internal fun GameMenuSheet(p: Palette, menu: GameMenuState, home: () -> Unit, re
     }
 
     val slide = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
-    Popup(Alignment.Center, onDismissRequest = ::dismiss, properties = PopupProperties(focusable = true)) {
+    Popup(Alignment.Center, onDismissRequest = { dismiss() }, properties = PopupProperties(focusable = true)) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { alpha = progress.value },
             contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .44f))
-                .clickable(interactionSource = null, indication = null, onClick = ::dismiss)
+                .clickable(interactionSource = null, indication = null, onClick = { dismiss() })
                 .clearAndSetSemantics {})
             Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().graphicsLayer {
                 if (slide) translationY = size.height * (1f - progress.value)
@@ -89,7 +88,9 @@ internal fun GameMenuSheet(p: Palette, menu: GameMenuState, home: () -> Unit, re
                 .pointerInput(Unit) { detectTapGestures {} }
                 .verticalScroll(rememberScrollState()).padding(16.dp),
                 Arrangement.spacedBy(8.dp)) {
-                Menu("menu-continue", stringResource(R.string.continue_game), p, accent = true) { close() }
+                Menu("menu-continue", stringResource(R.string.continue_game), p, accent = true) {
+                    dismiss(feedbackAlreadyPlayed = true)
+                }
                 Menu("menu-restart", stringResource(R.string.menu_restart), p) { close(restart) }
                 Menu("menu-home", stringResource(R.string.menu_home), p) { close(home) }
             }
