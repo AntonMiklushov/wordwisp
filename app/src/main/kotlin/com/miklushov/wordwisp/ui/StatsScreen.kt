@@ -26,6 +26,7 @@ import com.miklushov.wordwisp.BloomScore
 import com.miklushov.wordwisp.DailyStats
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
+import com.miklushov.wordwisp.archiveSize
 import com.miklushov.wordwisp.dailyDate
 import com.miklushov.wordwisp.dailyIndex
 import com.miklushov.wordwisp.launchDate
@@ -48,10 +49,14 @@ private val timeLabels = listOf("<1", "1–2", "2–3", "3–5", "5–10", "10+"
 
 @Composable
 internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, home: () -> Unit) {
+    val first = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(4)
     val loaded by key(store, today) {
-        load(Unit, Dispatchers.Default) { store.history(today) to store.dailyActivity() }
+        load(Unit, Dispatchers.Default) {
+            store.history(today) to store.dailyActivity(first.archiveSize()..today.dailyIndex())
+        }
     }
     val (history, activity) = loaded?.getOrThrow() ?: return Loading(R.string.loading)
+    val (played, hintFreeByDay) = activity
     val (daily, times) = history
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(entrance) { entrance.animateTo(1f, tween(620, easing = LinearEasing)) }
@@ -62,7 +67,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
     }
     val tierTitles = Tier.entries.map { it.title() }
     val endlessBars = remember(store, tierTitles) {
-        Tier.entries.zip(tierTitles) { tier, title -> Bar(tier.name, store.endlessIndex(tier), title) }
+        Tier.entries.zip(tierTitles) { tier, title -> Bar(tier.name, store.endlessSolved(tier), title) }
     }
     val scores = remember(store) { store.bloomScores().sortedBy { it.date } }
     val bloomBars = scores.mapIndexed { index, score -> Bar(index.toString(), score.score) }
@@ -71,7 +76,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
     Page("stats-screen", p, stringResource(R.string.stats), home) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             DailyTiles(daily, p, entrance)
-            Calendar(activity, today, p, entrance)
+            Calendar(first, today, played, hintFreeByDay, p, entrance)
             Chart("time", R.string.stats_time, R.string.stats_empty_time, timeBars, p) {
                 VerticalBars("time", timeBars, p, entrance.value, height = 94.dp, labeled = true)
             }
@@ -89,11 +94,13 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
                     }
                 }
             }
-            Chart("bloom", R.string.bloom, R.string.stats_empty_bloom, bloomBars, p) {
-                val best = bloomBars.maxOf { it.value }
-                Label(stringResource(R.string.stats_bloom_best), 13, p.muted, multiline = true)
-                Label((best * entrance.value.phase(0, 0f)).roundToInt().toString(), 33, p.ink,
-                    Modifier.testTag("stats-bloom-best"), bold = true, multiline = true)
+            Chart("bloom", R.string.bloom, R.string.stats_empty_bloom, bloomBars, p, empty = scores.isEmpty()) {
+                if (scores.isNotEmpty()) {
+                    val best = bloomBars.maxOf { it.value }
+                    Label(stringResource(R.string.stats_bloom_best), 13, p.muted, multiline = true)
+                    Label((best * entrance.value.phase(0, 0f)).roundToInt().toString(), 33, p.ink,
+                        Modifier.testTag("stats-bloom-best"), bold = true, multiline = true)
+                }
                 VerticalBars("bloom", bloomBars, p, entrance.value, height = 68.dp)
                 if (scores.isNotEmpty()) {
                     val locale = LocalResources.current.configuration.locales[0]
@@ -140,15 +147,15 @@ private fun DailyTiles(stats: DailyStats, p: Palette, entrance: Animatable<Float
 
 private enum class DayState(val caption: Int) {
     UNAVAILABLE(R.string.stats_unavailable), UNPLAYED(R.string.stats_unplayed), PLAYED(R.string.stats_played),
-    HINTED(R.string.stats_hinted), CLEAN(R.string.stats_clean),
+    HINTED(R.string.stats_hinted), CLEAN(R.string.stats_clean), COMPLETED(R.string.stats_completed),
 }
 
 @Composable
 private fun Calendar(
-    activity: Triple<Set<Int>, Set<Int>, Set<Int>>, today: LocalDate, p: Palette, entrance: Animatable<Float, *>,
+    first: LocalDate, today: LocalDate, played: Set<Int>, hintFreeByDay: Map<Int, Boolean?>,
+    p: Palette, entrance: Animatable<Float, *>,
 ) {
-    val first = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(4)
-    val (played, completed, clean) = activity
+    val dark = LocalGameSettings.current.dark()
     val locale = LocalResources.current.configuration.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
     val gap = 5.dp
@@ -169,8 +176,9 @@ private fun Calendar(
                     val index = date.dailyIndex()
                     val state = when {
                         date < launchDate || date > today || dailyDate(index) != date -> DayState.UNAVAILABLE
-                        index in clean -> DayState.CLEAN
-                        index in completed -> DayState.HINTED
+                        hintFreeByDay[index] == true -> DayState.CLEAN
+                        hintFreeByDay[index] == false -> DayState.HINTED
+                        index in hintFreeByDay -> DayState.COMPLETED
                         index in played -> DayState.PLAYED
                         else -> DayState.UNPLAYED
                     }
@@ -186,18 +194,18 @@ private fun Calendar(
                         scaleX = .76f + .24f * progress
                         scaleY = scaleX
                     }.then(if (date == today) Modifier.border(1.5.dp, p.strong, dayShape).padding(3.dp) else Modifier)
-                        .calendarCell(state, p))
+                        .calendarCell(state, p, dark))
                 }
             }
         }
     }
 }
 
-private fun Modifier.calendarCell(state: DayState, p: Palette) = when (state) {
-    DayState.UNAVAILABLE -> background(p.bg.copy(alpha = .37f), dayShape)
-    DayState.UNPLAYED -> background(p.bg, dayShape)
-    DayState.PLAYED -> border(1.dp, p.strong, dayShape)
-    DayState.HINTED -> background(lerp(p.surface, p.accent, .47f), dayShape)
+private fun Modifier.calendarCell(state: DayState, p: Palette, dark: Boolean) = when (state) {
+    DayState.UNAVAILABLE -> background(if (dark) p.bg else p.bg.copy(alpha = .37f), dayShape)
+    DayState.UNPLAYED -> background(if (dark) lerp(p.surface, p.hairline, .4f) else p.bg, dayShape)
+    DayState.PLAYED -> border(if (dark) 1.5.dp else 1.dp, p.strong, dayShape)
+    DayState.HINTED, DayState.COMPLETED -> background(lerp(p.surface, p.accent, .52f), dayShape)
     DayState.CLEAN -> background(p.accent, dayShape)
 }
 
@@ -215,10 +223,11 @@ private fun Float.phase(index: Int, step: Float): Float =
     LinearOutSlowInEasing.transform(((this - index * step) / .4f).coerceIn(0f, 1f))
 
 @Composable
-private fun Chart(id: String, titleId: Int, emptyHint: Int, bars: List<Bar>, p: Palette,
-                  content: @Composable ColumnScope.() -> Unit) {
+private fun Chart(
+    id: String, titleId: Int, emptyHint: Int, bars: List<Bar>, p: Palette,
+    empty: Boolean = bars.all { it.value == 0 }, content: @Composable ColumnScope.() -> Unit,
+) {
     val title = stringResource(titleId)
-    val empty = bars.all { it.value == 0 }
     val values = bars.joinToString { if (it.label.isEmpty()) it.value.toString() else "${it.label}: ${it.value}" }
     Column(Modifier.fillMaxWidth().background(p.surface, panelShape).padding(14.dp), Arrangement.spacedBy(6.dp)) {
         Label(title, 19, p.ink, bold = true, multiline = true)
@@ -243,15 +252,15 @@ private fun VerticalBars(id: String, bars: List<Bar>, p: Palette, entrance: Floa
             else -> 1f
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = height + if (labeled) 24.dp else 0.dp), Arrangement.spacedBy(gap),
-        Alignment.Bottom) {
+    val plotHeight = if (max == 0) 0.dp else height + if (labeled) 24.dp else 0.dp
+    Row(Modifier.fillMaxWidth().heightIn(min = plotHeight), Arrangement.spacedBy(gap), Alignment.Bottom) {
         for ((index, bar) in bars.withIndex()) {
             val progress = entrance.phase(index, .06f)
             val weight = weights[index]
             Column(Modifier.weight(weight), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
                 if (labeled) Label((bar.value * progress).roundToInt().toString(), 12, p.ink, multiline = true)
-                ChartBar(id, bar, index == peak, p,
-                    Modifier.fillMaxWidth(if (labeled) .76f / weight else 1f).height(bar.length(height, max, progress)))
+                val width = if (labeled) Modifier.fillMaxWidth(.76f / weight) else Modifier.widthIn(max = 28.dp).fillMaxWidth()
+                ChartBar(id, bar, index == peak, p, width.height(bar.length(height, max, progress)))
             }
         }
     }

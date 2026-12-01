@@ -417,15 +417,22 @@ internal fun ShareMenu(p: Palette, text: String, code: Boolean = false) {
 @Composable
 internal fun Page(
     tag: String, p: Palette, title: String, home: (() -> Unit)? = null, modifier: Modifier = Modifier,
-    scroll: Boolean = true, actions: @Composable ColumnScope.() -> Unit = {},
-    content: @Composable ColumnScope.() -> Unit,
-) = Column(modifier.widthIn(max = 540.dp).fillMaxSize().testTag(tag)
-    .padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(8.dp)) {
-    Label(title, 27, p.ink, bold = true, multiline = true)
-    val body = Modifier.weight(1f).fillMaxWidth()
-    Column(if (scroll) body.verticalScroll(rememberScrollState()) else body, Arrangement.spacedBy(8.dp), content = content)
-    if (home != null) Menu("home", stringResource(R.string.home), p, onClick = home)
-    actions()
+    scroll: Boolean = true, actions: @Composable ColumnScope.(compact: Boolean) -> Unit = {},
+    content: @Composable ColumnScope.(compact: Boolean) -> Unit,
+) = BoxWithConstraints(modifier.widthIn(max = 540.dp).fillMaxSize().testTag(tag)) {
+    val compact = scroll && maxHeight < 240.dp
+    val heading: @Composable () -> Unit = { Label(title, 27, p.ink, bold = true, multiline = true) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = if (compact) 4.dp else 16.dp),
+        Arrangement.spacedBy(8.dp)) {
+        if (!compact) heading()
+        val body = Modifier.weight(1f).fillMaxWidth()
+        Column(if (scroll) body.verticalScroll(rememberScrollState()) else body, Arrangement.spacedBy(8.dp)) {
+            if (compact) heading()
+            content(compact)
+        }
+        if (home != null) Menu("home", stringResource(R.string.home), p, onClick = home)
+        actions(compact)
+    }
 }
 
 @Composable

@@ -145,13 +145,27 @@ internal fun CustomScreen(
         }
     }
 
+    val messages: @Composable () -> Unit = {
+        if (errors.isNotEmpty()) {
+            val messages = errors.map { it.localized(resources) }.distinct()
+            EditorMessage("shape-errors", messages.joinToString("\n"), palette)
+        }
+        codeError?.let { EditorMessage("code-error", it, palette) }
+    }
+    val generationActions: @Composable () -> Unit = {
+        Menu("generate", stringResource(if (busy) R.string.generating else R.string.generate), palette, accent = true,
+            enabled = !busy && shape.isNotEmpty() && errors.isEmpty(), alignment = Alignment.Center) {
+            fill(shape, Random.nextInt(1 shl 24))
+        }
+        filled?.let { (level, canonical) ->
+            ShareMenu(palette, level.shareCode(canonical))
+            Menu("play-custom", stringResource(R.string.play), palette, accent = true) { play(level, canonical) }
+        }
+    }
+
     Page("custom-screen", palette, stringResource(R.string.custom_grid),
-        modifier = modifier.widthIn(max = 456.dp).background(palette.bg), actions = {
-            if (errors.isNotEmpty()) {
-                val messages = errors.map { it.localized(resources) }.distinct()
-                EditorMessage("shape-errors", messages.joinToString("\n"), palette)
-            }
-            codeError?.let { EditorMessage("code-error", it, palette) }
+        modifier = modifier.widthIn(max = 456.dp).background(palette.bg), actions = { compact ->
+            if (!compact) messages()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(code, Modifier.weight(1f).testTag("code-input")
                     .semantics { contentDescription = shareCode }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
@@ -172,15 +186,9 @@ internal fun CustomScreen(
                     else fill(decoded.cells, decoded.seed, decoded)
                 }
             }
-            Menu("generate", stringResource(if (busy) R.string.generating else R.string.generate), palette, accent = true,
-                enabled = !busy && shape.isNotEmpty() && errors.isEmpty(), alignment = Alignment.Center) {
-                fill(shape, Random.nextInt(1 shl 24))
-            }
-            filled?.let { (level, canonical) ->
-                ShareMenu(palette, level.shareCode(canonical))
-                Menu("play-custom", stringResource(R.string.play), palette, accent = true) { play(level, canonical) }
-            }
-        }) {
+            if (!compact) generationActions()
+        }) { compact ->
+        if (compact) messages()
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val side = with(LocalDensity.current) { (maxWidth.roundToPx() / EDITOR_COLS).toDp() }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -233,6 +241,7 @@ internal fun CustomScreen(
             }
         }
         if (constrained != null) EditorMessage("no-fill", stringResource(R.string.shape_no_fill), palette)
+        if (compact) generationActions()
     }
 }
 
