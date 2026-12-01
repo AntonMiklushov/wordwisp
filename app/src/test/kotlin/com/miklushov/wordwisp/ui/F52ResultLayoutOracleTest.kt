@@ -92,7 +92,6 @@ class F52ResultLayoutOracleTest {
         assertEquals(162, checked)
     }
 
-
     private fun ComposeUiTest.actionBounds(primary: String): List<Rect> {
         val page = motionTag("result").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val section = onAllNodesWithTag("result-bonus", useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
