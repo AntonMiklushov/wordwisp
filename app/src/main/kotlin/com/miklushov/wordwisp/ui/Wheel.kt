@@ -61,7 +61,7 @@ internal fun PlayArea(
     val spacing = (2 * ring * sin(PI / pitches.coerceAtLeast(2))).toFloat()
     val touchRadius = minOf(maxOf(44 * unit, target / 2), spacing / 2)
     val sampleHit by rememberUpdatedState(touchRadius)
-    val dragHit by rememberUpdatedState(minOf(.365f * spacing, touchRadius))
+    val dragHit by rememberUpdatedState(minOf(wheelDiscRadius(start = false) * unit, touchRadius))
     val center = Offset(wheelSize / 2, wheelSize / 2)
     fun position(turn: Float) = center + radial(ring, 2 * PI * turn - PI / 2)
     val centers = remember(wheelSize, ring, pitches) { letters.indices.map { position(it.toFloat() / pitches) } }
@@ -72,6 +72,7 @@ internal fun PlayArea(
     var selection by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     var finger by remember { mutableStateOf<Offset?>(null) }
     val touching by remember { derivedStateOf { finger != null } }
+    val cap = remember { FingerCap() }
     val trails = remember { mutableStateMapOf<Trail, TrailLink>() }
     var releasedTail by remember { mutableStateOf<ReleasedTail?>(null) }
     var glyphs by remember { mutableStateOf(letters.mapIndexed { id, letter ->
@@ -89,16 +90,16 @@ internal fun PlayArea(
     }
     val departing = remember { mutableStateListOf<WheelGlyph>() }
     fun visibleGlyph(slot: Int) = glyphs[order[slot]].scale.value > 0f
-    fun hitAt(point: Offset, slots: List<Int>): Int? {
+    fun hitAt(point: Offset, slots: List<Int>, hitRadius: Float = sampleHit): Int? {
         if (departing.any { glyph ->
             val radius = sampleHit * abs(glyph.scale.value)
             radius > 0f && (currentPosition(glyph.turn.value) - point).getDistanceSquared() <= radius * radius
         }) return null
         val positions = drawnCenters
         val slot = slots.minByOrNull { (positions[it] - point).getDistanceSquared() } ?: return null
-        return slot.takeIf { (positions[it] - point).getDistanceSquared() <= sampleHit * sampleHit }
+        return slot.takeIf { (positions[it] - point).getDistanceSquared() <= hitRadius * hitRadius }
     }
-    var miss by remember { mutableStateOf<String?>(null) }
+    var dismissed by remember { mutableStateOf<DismissedTrace?>(null) }
     val bonusFlights = remember { mutableStateListOf<BonusFlight>() }
     val bonusBump = remember { Animatable(1f) }
     val activeTrail = Trail(letters, selection)
@@ -149,6 +150,7 @@ internal fun PlayArea(
         return true
     }
     fun startTrace(slot: Int) {
+        cap.point = Offset.Unspecified
         selection = emptyList()
         select(slot)
     }
@@ -156,25 +158,32 @@ internal fun PlayArea(
     fun finish(submitWord: Boolean) {
         val traced = if (currentAcceptsInput()) selectedWord() else ""
         val slots = selection
-        if (slots.isNotEmpty()) finger?.let { releasedTail = ReleasedTail(Trail(letters, slots), it) }
+        releasedTail = if (finger != null && slots.isNotEmpty() && cap.point != Offset.Unspecified)
+            ReleasedTail(Trail(letters, slots), cap.point) else null
         selection = emptyList()
         finger = null
         if (traced.isNotEmpty()) {
             if (submitWord) {
+                val word = DismissedTrace(traced)
+                dismissed = word
                 val starts = slots.map { drawnCenters[it] + wheelOrigin }
                 currentSubmit(traced, starts) { verdict ->
-                    miss = traced.takeIf { verdict == Trace.None && selection.isEmpty() }
+                    word.shake = verdict == Trace.None
                     if (verdict == Trace.Bonus || verdict == Trace.Hidden) bonusFlights.add(BonusFlight(traced, starts))
                 }
             } else currentFeedback(Beat.Back, 0)
         }
     }
-    val dismiss = eventMotion(miss, 1f, 0f, tween(250), initial = 1f) { miss = null }
+    val dismissedTrace = dismissed
+    val shake = dismissedTrace?.shake == true
+    val dismiss = eventMotion(dismissedTrace, 1f, 0f, tween(if (shake) 250 else 150), initial = 1f) {
+        if (dismissed === dismissedTrace) dismissed = null
+    }
 
     Column(modifier.width(width), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.height(wordHeight).zIndex(1f), contentAlignment = Alignment.Center) {
             val tracing = selection.isNotEmpty()
-            val word = if (tracing) selectedWord() else miss.orEmpty()
+            val word = if (tracing) selectedWord() else dismissedTrace?.word.orEmpty()
             val shown by animateFloatAsState(if (word.isEmpty()) .8f else 1f, spring(.6f, 520f))
             if (word.isNotEmpty() || tapMode) {
                 val canSubmit = inputEnabled && tracing && !touching
@@ -184,7 +193,7 @@ internal fun PlayArea(
                 Label(word.ifEmpty { stringResource(R.string.submit) }, 24, p.onAccent, wordModifier.graphicsLayer {
                     uniformScale(shown)
                     alpha = if (tracing || word.isEmpty()) 1f else dismiss.value
-                    if (!tracing) translationX = (sin(dismiss.value * PI * 6) * dismiss.value * 8.dp.toPx()).toFloat()
+                    if (!tracing && shake) translationX = (sin(dismiss.value * PI * 6) * dismiss.value * 8.dp.toPx()).toFloat()
                 }.background(p.accent, CircleShape)
                     .padding(horizontal = 18.dp, vertical = if (wordHeight < 44.dp) 2.dp else 5.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite }.wrapContentSize(), spaced = true,
@@ -228,24 +237,40 @@ internal fun PlayArea(
                     val at = if (previous != null) {
                         previous.first + (target - positions[slots[slots.lastIndex - 1]]) * reach
                     } else target
-                    val radius = 25.5f * unit * reach
+                    val radius = wheelDiscRadius(start = slots.size == 1) * unit * reach
                     path.circlePath(at, radius)
                     if (previous != null) path.bridgePath(previous.first, previous.second, at, radius, .5f * reach)
                     discs[trail] = at to radius
                 }
                 val touch = finger?.takeIf { activeTrail.slots.isNotEmpty() }
                 val retracting = releasedTail
-                val tailTrail = if (touch != null) activeTrail else retracting?.trail
+                var tailTrail = if (touch != null) activeTrail else retracting?.trail
+                // The new link can arrive one composition after the live trail.
+                while (tailTrail != null && tailTrail !in discs) tailTrail = tailTrail.parent
+                cap.point = Offset.Unspecified
                 val blob = touch ?: retracting?.point
                 val reach = if (touch != null) 1f else retracting?.reach?.value?.coerceIn(0f, 1f) ?: 0f
                 if (tailTrail != null && blob != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
                     val used = generateSequence(tailTrail.parent) { it.parent }.mapNotNull(discs::get).toList()
+                    var anchor = tip
+                    var covered = 0
+                    // A growing link can sit entirely inside its predecessor for several frames.
+                    while (covered < used.size) {
+                        val parent = used[covered]
+                        val margin = parent.second - anchor.second
+                        if (margin < 0f || (parent.first - anchor.first).getDistanceSquared() > margin * margin) break
+                        anchor = parent
+                        covered++
+                    }
+                    val earlier = if (covered == 0) used else used.subList(covered, used.size)
                     val tailUnit = unit * reach
-                    val (end, radius) = tailEnd(tip.first, blob, reach, used, tailUnit)
-                    val toFinger = blob - tip.first
-                    val toEnd = end - tip.first
-                    if (toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f)
-                        path.tailShape(tip.first, tip.second, end, radius, tailUnit)
+                    val (end, radius) = tailEnd(anchor.first, blob, reach, earlier, tailUnit)
+                    val toFinger = blob - anchor.first
+                    val toEnd = end - anchor.first
+                    if (end == blob || toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f) {
+                        if (path.tailShape(anchor.first, anchor.second, end, radius, tailUnit) && touch != null)
+                            cap.point = end
+                    }
                 }
                 translate(offset.x, offset.y) {
                     drawPath(path, p.accent)
@@ -265,7 +290,7 @@ internal fun PlayArea(
                 if (next.indices.all { letters[next[it]] == letters[order[it]] })
                     java.util.Collections.swap(next, 0, next.indexOfFirst { letters[it] != letters[next[0]] })
                 selection = emptyList()
-                miss = null
+                dismissed = null
                 shuffling = true
                 order = next
                 scope.launch {
@@ -300,7 +325,7 @@ internal fun PlayArea(
                     // Letters appearing during this drag should not intercept it.
                     val visibleSlots = order.indices.reversed().filter(::visibleGlyph)
                     val first = hitAt(down.position, visibleSlots) ?: return@awaitEachGesture
-                    miss = null
+                    dismissed = null
                     finger = down.position
                     var dragging = !currentTapMode
                     if (dragging) startTrace(first)
@@ -324,9 +349,7 @@ internal fun PlayArea(
                                 // Avoid sweeping from a pre-resize finger position.
                                 dwell?.cancel()
                                 if (point.position != point.previousPosition)
-                                    hitAt(point.position, visibleSlots)?.let {
-                                        if ((drawnCenters[it] - point.position).getDistance() <= dragHit) select(it)
-                                    }
+                                    hitAt(point.position, visibleSlots, dragHit)?.let(::select)
                             } else if (dragging) {
                                 val positions = drawnCenters
                                 point.segments { from, to ->
@@ -338,15 +361,18 @@ internal fun PlayArea(
                                             val toward = positions[slot] - to
                                             val ahead = move.x * toward.x + move.y * toward.y
                                             val across = abs(move.x * toward.y - move.y * toward.x)
-                                            if (ahead > across) select(slot)
+                                            if (ahead > across && across <= dragHit * move.getDistance())
+                                                select(slot)
                                         }
                                     }
                                 }
                             }
+                            // A deliberate stop can use the wider target, but a passing swipe cannot.
                             val slot = if (dragging) hitAt(point.position, visibleSlots) else null
                             val movingAway = slot?.let {
-                                val at = drawnCenters[it]
-                                (at - point.position).getDistance() > (at - lastSample).getDistance() + slop / 8
+                                val move = point.position - lastSample
+                                val toward = drawnCenters[it] - point.position
+                                move.x * toward.x + move.y * toward.y < -slop / 8 * move.getDistance()
                             } == true
                             if (!point.pressed && slot != null && !movingAway &&
                                 (point.position != lastSample || (dwell?.isActive == true && slot == dwellSlot))
@@ -410,7 +436,7 @@ internal fun PlayArea(
                                 role = Role.Button
                                 if (!inputEnabled) disabled() else onClick {
                                     if (!currentAcceptsInput() || shuffling || finger != null) false else {
-                                        miss = null
+                                        dismissed = null
                                         select(slot, tap = true)
                                         true
                                     }
@@ -440,7 +466,7 @@ internal fun PlayArea(
                     elapsed.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
                     bonusFlights.remove(flight)
                     scope.launch {
-                        bonusBump.snapTo(.77f)
+                        bonusBump.animateTo(.84f, tween(85))
                         bonusBump.animateTo(1f, spring(.46f, 435f))
                     }
                 }
@@ -486,6 +512,14 @@ private class WheelGlyph(val letter: Char, turn: Float, scale: Float) {
 
 private class BonusFlight(val word: String, val starts: List<Offset>)
 
+private class DismissedTrace(val word: String) {
+    var shake by mutableStateOf(false)
+}
+
+private class FingerCap {
+    var point = Offset.Unspecified
+}
+
 internal suspend inline fun AwaitPointerEventScope.trackPointer(
     down: PointerInputChange, visit: (PointerInputChange) -> Unit,
 ): Offset? {
@@ -523,6 +557,8 @@ private inline fun sweep(from: Offset, to: Offset, centers: List<Offset>, hit: F
     }.sortedBy { it.first }.forEach { select(it.second) }
 }
 
+internal fun wheelDiscRadius(start: Boolean) = if (start) 25.5f * 1.25f else 25.5f
+
 internal fun wheelGlyphSize(side: Dp) = (side.value * (34f / 300)).roundToInt().coerceIn(1, 36)
 
 internal val controlsRowHeight = 60.dp
@@ -544,7 +580,7 @@ internal fun tailEnd(
 ): Pair<Offset, Float> {
     var end = if (reach == 1f) blob else tip + (blob - tip) * reach
     val distance = (tip - end).getDistance()
-    val radius = maxOf(14f * tailUnit, 17f * tailUnit - distance / 28)
+    val radius = 1.25f * maxOf(14f * tailUnit, 17f * tailUnit - distance / 28)
     val back = if (distance > 0f) (tip - end) / distance else Offset(1f, 0f)
     // Each step exits an overlapping disc along the same ray, so it cannot reenter that disc.
     repeat(used.size) {
@@ -560,12 +596,13 @@ internal fun tailEnd(
     return end to radius
 }
 
-private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float, unit: Float) {
+private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float, unit: Float): Boolean {
     val d = (blob - last).getDistance()
-    if (d < radius - r * .5f) return
+    if (d + r <= radius) return false
     val spread = (.6f - (d - radius) / unit / 220).coerceIn(.1f, .55f)
     bridgePath(last, radius, blob, r, spread, neck = minOf(.40f * radius, .75f * r))
     circlePath(blob, r)
+    return true
 }
 
 // Two cubic curves tangent to the disc edges, using Sato's metaball construction.

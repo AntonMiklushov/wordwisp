@@ -811,7 +811,7 @@ internal fun PlayGame(
                                 flights += hit.zip(starts).mapIndexedNotNull { i, (cell, start) ->
                                     if (cell in progress.revealed) return@mapIndexedNotNull null
                                     Flight(level.step, cell, cells.getValue(cell), start - origin, play.wheel,
-                                        duration, i * stagger)
+                                        duration, i * stagger, startDisc = i == 0)
                                 }
                             }
                             update(progress.copy(revealed = progress.revealed + hit))
@@ -881,7 +881,8 @@ internal fun RuleHint(p: Palette, modifier: Modifier = Modifier) {
 }
 
 private data class Flight(
-    val step: Int, val cell: Cell, val letter: String, val from: Offset, val wheel: Dp, val duration: Int, val delay: Int,
+    val step: Int, val cell: Cell, val letter: String, val from: Offset, val wheel: Dp,
+    val duration: Int, val delay: Int, val startDisc: Boolean,
 ) {
     val landing get() = duration + delay
 }
@@ -893,7 +894,7 @@ private fun FlyLetter(flight: Flight, camera: BoardCamera, p: Palette, onLanded:
         elapsed.animateTo(flight.landing.toFloat(), tween(flight.landing, easing = LinearEasing))
         onLanded()
     }
-    val side = maxOf(1.dp, flight.wheel * (62f / 300))
+    val side = maxOf(1.dp, flight.wheel * (2 * wheelDiscRadius(flight.startDisc) / 300))
     Box(Modifier.size(side).graphicsLayer {
         val time = elapsed.value - flight.delay
         val t = motionFraction(elapsed.value, flight.delay, flight.duration)
@@ -902,7 +903,8 @@ private fun FlyLetter(flight: Flight, camera: BoardCamera, p: Palette, onLanded:
         translationX = center.x - size.width / 2
         translationY = center.y - size.height / 2
         uniformScale(1 + (camera.side.dp / side - 1) * t)
-        alpha = if (time in 0f..<flight.duration.toFloat()) 1f else 0f
+        // Removal reveals the matching grid glyph in the same composition.
+        alpha = if (time >= 0f) 1f else 0f
     }.background(p.accent, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         Label(flight.letter, wheelGlyphSize(flight.wheel), p.onAccent, fixed = true)
     }
