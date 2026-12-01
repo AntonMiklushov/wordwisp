@@ -253,21 +253,22 @@ class BloomTest {
         await("result")
     }
 
-    private fun AndroidComposeUiTest<ComponentActivity>.completeDailyAndReadStats(engine: Engine): String {
+    private fun AndroidComposeUiTest<ComponentActivity>.completeDailyAndReadStats(engine: Engine): List<String> {
         click("daily")
         awaitBoard()
         solve(engine.daily(0))
         home()
         val stats = readStats()
-        assertMetric(stats, "Current streak", 1)
+        assertEquals("1 Streak", text("stats-tile:streak"))
         home()
         return stats
     }
 
-    private fun ComposeUiTest.readStats(): String {
+    private fun ComposeUiTest.readStats(): List<String> {
         click("stats")
         await("stats-screen")
-        return text("stats-screen")
+        val tiles = taggedTexts("stats-tile:").toSortedMap().values
+        return tiles + tag("stats-chart:time").fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
     }
 
     private fun ComposeUiTest.hp(): Double {

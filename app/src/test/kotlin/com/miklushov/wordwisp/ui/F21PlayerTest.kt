@@ -276,7 +276,9 @@ class F21PlayerTest {
 
     private fun ComposeUiTest.click(tag: String) {
         await(tag)
-        motionTag(tag).performScrollTo().performClick()
+        val target = motionTag(tag)
+        if (!target.isDisplayed()) target.performScrollTo()
+        target.performClick()
         waitForIdle()
     }
 

@@ -286,6 +286,8 @@ internal class ProgressStore(
             maxRun(completed), currentRun(clean, end), maxRun(clean)) to results.values.toList()
     }
 
+    fun dailyActivity() = Triple(days("played"), days("completed"), days("clean"))
+
     private fun savedBloom() = bloomSnapshot("bloom-confirmed") ?: bloomSnapshot("bloom-run")
 
     private fun bloomSnapshot(key: String) =

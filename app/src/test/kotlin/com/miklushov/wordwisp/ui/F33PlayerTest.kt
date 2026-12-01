@@ -141,8 +141,8 @@ class F33PlayerTest {
         runEmptyComposeUiTest {
             ActivityScenario.launch(MainActivity::class.java).use {
                 open("mode:custom")
-                motionTag("code-input").performScrollTo().performTextReplacement(code)
-                open("import")
+                motionTag("code-input").assertIsDisplayed().performTextReplacement(code)
+                motionTag("import").assertIsDisplayed().performClick()
                 assertWheel(level.wheel)
             }
             ActivityScenario.launch(MainActivity::class.java).use { assertWheel(level.wheel) }

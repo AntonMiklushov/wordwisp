@@ -91,11 +91,11 @@ class F6PlayerTest {
         finishWithHints()
         tag("home").performClick()
         open("stats", "stats-screen")
-        val metrics = listOf("Played", "Completed", "Current streak", "Under 1 min").map { metric ->
-            onNodeWithText("$metric:", substring = true).text()
+        for ((id, value) in mapOf("played" to "1", "completed" to "1", "streak" to "0")) {
+            onNode(hasText(value) and hasAnyAncestor(hasTestTag("stats-tile:$id")), useUnmergedTree = true).assertExists()
         }
-        assertEquals("Archive solves should appear in the results and solve-time distribution",
-            listOf("Played: 1", "Completed: 1", "Current streak: 0", "Under 1 min: 1"), metrics)
+        val times = tag("stats-chart:time").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+        assertTrue("Archive solves should appear in the solve-time distribution: $times", "<1: 1," in times)
     }
 
     @Test fun customCodeSpellingVariantsResumeTheSamePuzzle() = withApp { session ->
@@ -322,7 +322,8 @@ class F6PlayerTest {
             repeat(1_000) { edit.putString("result:daily:$it", "[60,1]") }
         }.commit()
         open("stats", "stats-screen")
-        onNodeWithText("1–4 min: 1000").assertExists()
+        val times = tag("stats-chart:time").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+        assertTrue("The solve-time histogram should include the 1,000 results: $times", "1–2: 1000," in times)
         assertEquals("Opening Stats decoded saved Daily results on the UI thread", 0, session.mainResultReads.get())
     }
 
