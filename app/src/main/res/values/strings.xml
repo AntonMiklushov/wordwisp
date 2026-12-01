@@ -21,6 +21,12 @@
     <string name="archive">Archive</string>
     <string name="stats">Stats</string>
     <string name="settings">Settings</string>
+    <string name="how_to_play">How to play</string>
+    <string name="tutorial_close">Close</string>
+    <string name="tutorial_slide">Slide across the letters to make a word.</string>
+    <string name="tutorial_tap">Tap the letters in order, then tap the word.</string>
+    <string name="tutorial_next">Words fill the grid. Find the other one.</string>
+    <string name="tutorial_done">That’s it! Extra words count as bonus.</string>
     <string name="easy">Easy</string>
     <string name="medium">Medium</string>
     <string name="hard">Hard</string>

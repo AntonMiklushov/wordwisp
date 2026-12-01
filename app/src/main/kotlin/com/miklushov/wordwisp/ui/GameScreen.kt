@@ -121,6 +121,10 @@ internal fun App(
         screen = page
     }
     val home = { open("home") }
+    val closeTutorial = {
+        prefs.edit().putBoolean("tutorial-done", true).apply()
+        home()
+    }
     fun update(next: GameSettings) {
         store.saveSettings(next)
         settings = next
@@ -130,7 +134,11 @@ internal fun App(
         val firstLaunch = language == null
         prefs.edit().putString(LANGUAGE_KEY, next).apply()
         language = next
-        screen = ProgressStore(prefs, next).activeRoute() ?: if (firstLaunch) "home" else "settings"
+        screen = ProgressStore(prefs, next).activeRoute() ?: when {
+            !firstLaunch -> "settings"
+            prefs.getBoolean("tutorial-done", false) -> "home"
+            else -> "tutorial"
+        }
         date = today()
         navigated = true
     }
@@ -139,7 +147,7 @@ internal fun App(
     BackHandler(enabled = language == null || screen != "home") {
         if (language != null) {
             feedback(Beat.Back, 0)
-            home()
+            if (screen == "tutorial") closeTutorial() else home()
         }
     }
     CompositionLocalProvider(LocalResources provides resources,
@@ -169,6 +177,8 @@ internal fun App(
             val engine = engineResult?.getOrNull()
             when (page) {
                 "language" -> LanguagePicker(palette, ::chooseLanguage)
+                "tutorial" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
+                else TutorialScreen(engine, palette, closeTutorial)
                 "home" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
                 else HomeScreen(engine, store, date, palette, solved = store::hasDailyResult) { destination ->
                     if (destination == "daily") {
@@ -202,8 +212,12 @@ internal fun App(
                         val grouped = maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.2f
                         val gap = Arrangement.spacedBy(8.dp)
                         Column(verticalArrangement = gap) {
-                            Toggle("tapMode", stringResource(R.string.tap_mode), settings.tapMode, palette) {
-                                update(settings.copy(tapMode = it))
+                            FlowRow(Modifier.fillMaxWidth(), gap, gap, maxItemsInEachRow = if (grouped) 2 else 1) {
+                                Toggle("tapMode", stringResource(R.string.tap_mode), settings.tapMode, palette, Modifier.weight(1.2f)) {
+                                    update(settings.copy(tapMode = it))
+                                }
+                                Menu("setting:howto", stringResource(R.string.how_to_play), palette,
+                                    multiline = true, modifier = Modifier.weight(1f)) { open("tutorial") }
                             }
                             FlowRow(Modifier.fillMaxWidth(), gap, gap, maxItemsInEachRow = if (grouped) 2 else 1) {
                                 Toggle("sound", stringResource(R.string.sound), settings.sound, palette, Modifier.weight(1f), grouped) {
@@ -577,7 +591,7 @@ fun GameScreen(level: Level, classify: (String, Set<String>) -> Trace, onSolved:
     }
 }
 
-private val progressSaver = Saver<GameProgress, String>(
+internal val progressSaver = Saver<GameProgress, String>(
     save = { it.encode() }, restore = { runCatching { GameProgress.decode(it) }.getOrNull() },
 )
 
@@ -586,7 +600,7 @@ internal fun PlayGame(
     level: Level, modifier: Modifier, progressState: MutableState<GameProgress>, subtitle: String? = null,
     hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress) -> Unit = {}, onSolved: (() -> Unit)? = null,
     onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false, showRule: Boolean = false,
-    submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
+    demoWord: String? = null, submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
     val tapMode = LocalGameSettings.current.tapMode
@@ -682,7 +696,7 @@ internal fun PlayGame(
             fun y(px: Int) = with(density) { (px - origin.y).toDp() }.coerceIn(0.dp, height)
             val belowHinge = horizontal?.let { y(it.bottom) }
 
-            val fullHeader = minOf(height, if (height < 520.dp) 56.dp else 84.dp)
+            val fullHeader = if (demoWord != null) 0.dp else minOf(height, if (height < 520.dp) 56.dp else 84.dp)
             val minWord = if (tapMode) 48.dp else 32.dp
             val minGridHeight = (16 + 24 * rows + 4 * (rows - 1)).dp
             val compactHeader = (height - minGridHeight - minimumWheel - minWord).coerceIn(0.dp, fullHeader)
@@ -754,8 +768,10 @@ internal fun PlayGame(
                 feedback(Beat.Hint, 0)
             }
             PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
-                progress.bonusCount, p, feedback, Modifier.offset(playX, playY), onHint = if (timed) null else ::hint,
-                onBonus = { showBonus = true }, acceptsInput = { !finishing() }) { word, starts, respond ->
+                progress.bonusCount, p, feedback, Modifier.offset(playX, playY),
+                onHint = if (timed || demoWord != null) null else ::hint,
+                onBonus = { showBonus = true }, acceptsInput = { !finishing() },
+                demoWord = demoWord.takeIf { count == 0 }) { word, starts, respond ->
                 submit(word, found.names) { verdict ->
                     val result = when {
                         !timed && verdict is Trace.Grid && level.words[verdict.index].word in found.names -> Trace.Found
