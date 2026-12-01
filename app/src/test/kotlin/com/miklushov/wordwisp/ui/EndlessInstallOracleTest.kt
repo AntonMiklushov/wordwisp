@@ -53,6 +53,8 @@ class EndlessInstallOracleTest {
                 ActivityScenario.launch(MainActivity::class.java).use {
                     await("lang:en")
                     tag("lang:en").performClick()
+                    await("tutorial-close")
+                    tag("tutorial-close").performClick()
                     openTier("EASY")
                     onBoardTitle("Easy #1")
                     assertEquals("A fresh game starts at index 0", 0, prefs.getInt("index:EASY", 0))
@@ -79,6 +81,8 @@ class EndlessInstallOracleTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 await("lang:en")
                 tag("lang:en").performClick()
+                await("tutorial-close")
+                tag("tutorial-close").performClick()
                 openTier("EASY")
                 val before = board()
                 val initialSalt = prefs.getLong(SALT_KEY, 0L)

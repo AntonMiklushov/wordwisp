@@ -65,6 +65,7 @@ class LanguageTest {
                 back()
                 checkPicker()
                 click("lang:ru")
+                closeTutorial()
                 assertRussianHome()
                 app.restart()
                 assertRussianHome()
@@ -355,6 +356,7 @@ class LanguageTest {
         if (exists("lang:$code")) click("lang:$code")
         else if (languageChoiceExists(code)) languageChoice(code).onFirst().performClick()
         else return false
+        closeTutorial()
         return true
     }
 

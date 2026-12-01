@@ -86,6 +86,10 @@ class RussianAppTest {
         SystemClock.setCurrentTimeMillis(launch.toInstant().toEpochMilli())
         runAndroidComposeUiTest<MainActivity> {
             motionTag("lang:ru").assertIsDisplayed().assertTextEquals("Русский").performClick()
+            // A seeded active board opens directly; otherwise first launch shows the tutorial.
+            fun shown(tag: String) = onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            waitUntil(timeoutMillis = 10_000) { shown("tutorial-close") || shown("wheel") }
+            if (shown("tutorial-close")) closeTutorial()
             test(store)
         }
     }

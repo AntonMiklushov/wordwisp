@@ -94,6 +94,8 @@ class F21PlayerTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 await("lang:en")
                 click("lang:ru")
+                await("tutorial-close")
+                click("tutorial-close")
                 russianHome()
                 scenario.recreate()
                 russianHome()
