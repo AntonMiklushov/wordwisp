@@ -53,7 +53,7 @@ data class BloomStage(
 class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     private val lex = Lexicon(lexicon)
     val language: String get() = if (lex.alphabet == Alphabet.RUSSIAN) "ru" else "en"
-    private val roots = readCertified(certified, lex)
+    private val pools = readCertified(certified, lex)
     private val calendar = DailyArchive(dailies, lex.alphabet)
     private val bloom by lazy { Bloom(lex) }
     private var nextBloom: Pair<Pair<Long, BloomStage>, Lazy<BloomStage>>? = null
@@ -61,7 +61,7 @@ class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     fun endless(tier: Tier, index: Int): Level = endless(tier, index, 0L)
 
     fun endless(tier: Tier, index: Int, salt: Long): Level =
-        generate(lex, tier, roots[tier.ordinal], index, salt)
+        generate(lex, tier, pools[tier.ordinal], index, salt)
 
     /**
      * Returns a shipped Daily by zero-based index (0–3,649, with day 0 a Monday).

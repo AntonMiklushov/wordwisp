@@ -82,10 +82,11 @@ private fun obviousCoverage(lex: Lexicon, rules: Rules, root: String, state: Sta
     return if (total == 0) 1.0 else state.words.count { rules.isObvious(lex, it.word.id) }.toDouble() / total
 }
 
-internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int, salt: Long): Level {
+internal fun generate(lex: Lexicon, tier: Tier, pool: CertifiedTier, index: Int, salt: Long): Level {
     require(index >= 0)
-    val openingSize = minOf(10, certified.size)
-    val onboarding = index < openingSize
+    val (certified, openingCount) = pool
+    val openingLevels = minOf(10, openingCount)
+    val onboarding = index < openingLevels
     val phase = if (onboarding) minOf(index / 2, 2) else index % 5
     val phaseSize = certified.size / 5
     val cycle = index / certified.size
@@ -95,16 +96,17 @@ internal fun generate(lex: Lexicon, tier: Tier, certified: IntArray, index: Int,
         val phaseSeed = mix(tier.id, p.toLong())
         return p * phaseSize + permIndex(phaseSize, slot, if (salt == 0L) phaseSeed else mix(phaseSeed, salt))
     }
-    var j = if (!onboarding) rootIndex(index) else if (salt == 0L) index else {
-        // Spread the first pick over the certified openings, then permute the remaining slots.
-        val first = java.lang.Long.remainderUnsigned(salt, openingSize.toLong()).toInt()
-        if (index == 0) first else {
-            val slot = permIndex(openingSize - 1, index - 1, mix(tier.id, salt))
+    var j = if (onboarding) index else rootIndex(index)
+    // Skip occupied opening slots in the regular order by following their displaced roots.
+    while (!onboarding && cycle == 0 && j < openingLevels) j = rootIndex(j)
+    if (cycle == 0 && salt != 0L && j < openingCount) {
+        // Permute the whole opening pool so unused candidates still appear exactly once.
+        val first = java.lang.Long.remainderUnsigned(salt, openingCount.toLong()).toInt()
+        j = if (j == 0) first else {
+            val slot = permIndex(openingCount - 1, j - 1, mix(tier.id, salt))
             if (slot < first) slot else slot + 1
         }
     }
-    // Reassign the early slots' displaced roots to keep the first cycle a permutation.
-    while (!onboarding && cycle == 0 && j < 10) j = rootIndex(j)
     val range = lex.rules(tier).effective
     val target = range.first + (range.last - range.first) * (phase / 4.0)
     val seed = if (salt == 0L) index.toLong() else mix(salt, index.toLong())

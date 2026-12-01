@@ -80,7 +80,8 @@ Controls besides tracing:
   grouped by estimated solving effort. The final pick rewards obvious-word
   coverage and proximity to the target effective word count. The first ten
   levels stay in the lower phases and place every obvious answer.
-  Each install gets its own ordering of the ten certified opening roots.
+  Each install draws ten different roots from the forty lowest-effort roots
+  certified to place every obvious answer, or from all such roots if fewer qualify.
   After onboarding, every fifth level peaks before the next drops back.
 - Endless play never affects the daily streak.
 

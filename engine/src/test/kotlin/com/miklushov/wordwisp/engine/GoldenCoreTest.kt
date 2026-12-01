@@ -110,6 +110,8 @@ class GoldenCoreTest {
                 }
                 assertEquals(tier.name, expected[tier.name.lowercase(Locale.ROOT)].asJsonArray.map { it.asString }, roots)
             }
+            assertEquals("certified opening counts", List(Tier.entries.size) { 40 },
+                Tier.entries.map { input.readUnsignedByte() })
             assertEquals("certified EOF", -1, input.read())
         }
     }

@@ -5,12 +5,44 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EndlessSaltOracleTest {
-    @Test fun o1ExplicitZeroRetainsLegacyLevels() = forEachTier { ladder, tier, roots ->
+    @Test fun o1DefaultAndExplicitZeroMatch() = forEachTier { ladder, tier, roots ->
         val indices = (0 until 50).toList() + listOf(roots.lastIndex, roots.size, roots.size + 1)
         for (index in indices) {
             assertEquals("${ladder.language} $tier #${index + 1} with explicit salt 0",
                 ladder.engine.endless(tier, index), ladder.engine.endless(tier, index, 0L))
         }
+    }
+
+    @Test fun twoHundredInstallsDrawFromTheWiderOpeningPool() = forEachTier { ladder, tier, roots ->
+        val pool = ladder.pools[tier.ordinal]
+        val opening = roots.take(pool.openingCount).toSet()
+        assertEquals("Duplicate opening roots", pool.openingCount, opening.size)
+        val efforts = ladder.openingEfforts(tier)
+        val effortRange = tier.rules.effective.first.toDouble()..efforts.max().toDouble()
+        val obvious = ladder.obviousAnswers(tier)
+        val requiredByRoot = mutableMapOf<String, List<String>>()
+        val rng = Rng(20261201L)
+        val where = "${ladder.language} $tier"
+        val counts = List(200) {
+            val salt = rng.next()
+            val seen = mutableSetOf<String>()
+            List(10) { index ->
+                val level = ladder.engine.endless(tier, index, salt)
+                val at = "$where salt=$salt #${index + 1}"
+                assertTrue("$at root ${level.root} outside opening pool", level.root in opening)
+                assertTrue("$at repeated ${level.root}", seen.add(level.root))
+                assertTrue("$at effort ${level.difficulty} outside $effortRange", level.difficulty in effortRange)
+                val required = requiredByRoot.getOrPut(level.root) { obvious.filter { canSpell(it, level.wheel) } }
+                val missing = required - level.words.map { it.word }.toSet()
+                assertTrue("$at missing obvious answers $missing", missing.isEmpty())
+                level.root
+            }.first()
+        }.groupingBy { it }.eachCount()
+        val common = counts.values.max()
+        val minimum = minOf(pool.openingCount, 30)
+        println("$where K=${pool.openingCount}, effort=$effortRange, distinct=${counts.size}, most common=$common/200")
+        assertTrue("$where level 1: ${counts.size} distinct roots, need $minimum", counts.size >= minimum)
+        assertTrue("$where level 1: most common root appeared $common/200 times, limit 12", common <= 12)
     }
 
     @Test fun o2InstallLaddersVary() = forEachTier { ladder, tier, roots ->
@@ -19,8 +51,7 @@ class EndlessSaltOracleTest {
         val sequences = salts.associateWith { salt ->
             List(30) { index -> ladder.engine.endless(tier, index, salt).root }
         }
-        // Both shipped assets certify their first ten entries for full-coverage openings.
-        val minimum = minOf(10, roots.take(10).distinct().size)
+        val minimum = minOf(10, roots.take(ladder.pools[tier.ordinal].openingCount).distinct().size)
         val distinct = sequences.values.map { it.first() }.toSet()
         val where = "${ladder.language} $tier"
         assertTrue("$where level 1: ${distinct.size} distinct roots, need $minimum: $distinct", distinct.size >= minimum)
@@ -113,6 +144,17 @@ class EndlessSaltOracleTest {
             saltedMs <= 1.5 * zeroMs)
     }
 
+    @Test fun olderCertifiedAssetsDefaultToTenOpeningCandidates() {
+        val lex = Lexicon(asset("lexicon.bin"))
+        val current = readCertified(asset("certified.bin"), lex)
+        val legacy = readCertified(AssetBuilder.certified(current.map { it.roots }), lex)
+        for (tier in Tier.entries) {
+            val i = tier.ordinal
+            assertTrue(current[i].roots.contentEquals(legacy[i].roots))
+            assertEquals(10, legacy[i].openingCount)
+        }
+    }
+
     private fun medianMs(times: List<Long>): Double {
         val sorted = times.sorted()
         return (sorted[24] + sorted[25]) / 2_000_000.0
@@ -132,7 +174,17 @@ class EndlessSaltOracleTest {
         private val dailies = asset("${prefix}dailies.bin")
         private val lex = Lexicon(lexicon)
         val engine = newEngine()
-        val roots = readCertified(certified, lex).map { ids -> ids.map { lex.words[it] } }
+        val pools = readCertified(certified, lex)
+        val roots = pools.map { pool -> pool.roots.map { lex.words[it] } }
+
+        fun openingEfforts(tier: Tier): List<Int> {
+            val pool = pools[tier.ordinal]
+            return pool.roots.take(pool.openingCount).map { id ->
+                val fit = checkNotNull(probe(lex, tier, id))
+                assertEquals("$language $tier ${lex.words[id]} probe coverage", 1.0, fit.coverage, 0.0)
+                fit.effort
+            }.also { assertEquals("$language $tier opening effort order", it.sorted(), it) }
+        }
 
         fun newEngine() = Engine(lexicon, certified, dailies)
 

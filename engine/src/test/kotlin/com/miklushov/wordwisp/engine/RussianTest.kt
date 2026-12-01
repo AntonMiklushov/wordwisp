@@ -49,7 +49,7 @@ class RussianTest {
         val lexicon = Lexicon(asset("ru/lexicon.bin"))
         val roots = readCertified(asset("ru/certified.bin"), lexicon)
         for (tier in Tier.entries) {
-            assertEquals("$tier certified root order", expected[tier.ordinal], roots[tier.ordinal].map { lexicon.words[it] })
+            assertEquals("$tier certified root order", expected[tier.ordinal], roots[tier.ordinal].roots.map { lexicon.words[it] })
         }
     }
 

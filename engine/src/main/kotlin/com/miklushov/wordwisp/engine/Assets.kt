@@ -50,7 +50,9 @@ private fun DataOutputStream.u24(n: Int) {
     writeShort(n)
 }
 
-internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<IntArray> {
+internal data class CertifiedTier(val roots: IntArray, val openingCount: Int)
+
+internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<CertifiedTier> {
     val input = readAsset(bytes, "WWCR")
     val roots = Tier.entries.map { tier ->
         val count = input.readUnsignedShort()
@@ -61,8 +63,15 @@ internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<IntArray> {
             id
         }
     }
+    // Older tables end after the root IDs. New tables add one opening count per tier.
+    val legacy = input.available() == 0
+    val tiers = roots.map { ids ->
+        val openingCount = if (legacy) minOf(10, ids.size) else input.readUnsignedByte()
+        require(openingCount in 1..minOf(40, ids.size))
+        CertifiedTier(ids, openingCount)
+    }
     input.expectEnd()
-    return roots
+    return tiers
 }
 
 // These bytes and weekday tiers are part of the archive format across generator updates.
@@ -305,12 +314,19 @@ class AssetBuilder(lexicon: ByteArray) {
             }
         }
 
-        fun certified(roots: List<IntArray>): ByteArray = asset("WWCR") {
+        fun certified(roots: List<IntArray>, openingCounts: List<Int>? = null): ByteArray = asset("WWCR") {
             require(roots.size == Tier.entries.size)
             for (tier in roots) {
                 require(tier.size in 1..0xffff)
                 writeShort(tier.size)
                 tier.forEach { u24(it) }
+            }
+            if (openingCounts != null) {
+                require(openingCounts.size == roots.size)
+                for ((i, count) in openingCounts.withIndex()) {
+                    require(count in 1..minOf(40, roots[i].size))
+                    writeByte(count)
+                }
             }
         }
     }

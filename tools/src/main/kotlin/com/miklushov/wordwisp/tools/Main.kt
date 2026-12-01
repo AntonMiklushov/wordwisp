@@ -12,6 +12,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
 private const val DAYS = 3_650
+private const val OPENING_LIMIT = 40
 
 fun main(args: Array<String>) {
     val regenerate = args.toList() == listOf("--regenerate-dailies")
@@ -43,15 +44,19 @@ private fun buildAssets(assets: File, lexicon: ByteArray, regenerate: Boolean, r
             val count = fits.size / 5 * 5
             check(count >= 5) { "$tier needs a certified root for each ramp phase" }
             val ordered = fits.take(count).sortedWith(compareBy(AssetBuilder.RootFit::effort, AssetBuilder.RootFit::id))
-            val opening = ordered.filter { it.coverage == 1.0 }.take(10)
-            check(opening.size == 10) { "$tier needs ten fully covered opening levels" }
-            val roots = (opening + ordered.filterNot { it in opening }).map { it.id }.toIntArray()
-            println("$tier: ${roots.size}/${candidates.size} roots certified")
-            roots
+            val opening = ordered.filter { it.coverage == 1.0 }.take(OPENING_LIMIT)
+            check(opening.size >= 10) { "$tier needs ten fully covered opening levels" }
+            println("$tier: ${ordered.size}/${candidates.size} roots certified, ${opening.size} opening roots")
+            opening to ordered
+        }
+        fun rootOrder(limit: Int) = certified.map { (opening, ordered) ->
+            val first = opening.take(limit)
+            (first + ordered.filterNot { it in first }).map { it.id }.toIntArray()
         }
         val previous = if (dailies.count < DAYS) dailies.wheels() else emptyList()
         val days = if (dailies.count >= DAYS) emptyList() else {
-            val schedule = builder.dailySchedule(certified, previous, DAYS)
+            // Keep the Daily schedule stable when an archive is rebuilt.
+            val schedule = builder.dailySchedule(rootOrder(10), previous, DAYS)
             jobs.invokeAll((dailies.count until DAYS).filter { it == dailies.count || it % 7 % 2 == 0 }.map { day ->
                 val index = day - dailies.count
                 val second = if (day % 7 in listOf(0, 2, 4)) schedule.getOrNull(index + 1) else null
@@ -66,7 +71,7 @@ private fun buildAssets(assets: File, lexicon: ByteArray, regenerate: Boolean, r
             val seen = last.put(letterKey(level.wheel), day)
             check(seen == null || day - seen >= 60) { "Daily $day repeats wheel from day $seen" }
         }
-        val roots = AssetBuilder.certified(certified)
+        val roots = AssetBuilder.certified(rootOrder(OPENING_LIMIT), certified.map { it.first.size })
         val archiveBytes = dailies.append(days)
         val start = System.nanoTime()
         val engine = Engine(lexicon, roots, archiveBytes)
