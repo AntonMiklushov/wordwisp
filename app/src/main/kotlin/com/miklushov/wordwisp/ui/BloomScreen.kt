@@ -45,25 +45,26 @@ internal fun BloomScreen(
     engine: Engine, store: ProgressStore, now: () -> Long, monotonic: () -> Long, bootCount: () -> Int?,
     home: () -> Unit, dismiss: () -> Unit,
 ) {
-    var previousSeed by remember { mutableStateOf<Long?>(null) }
+    val menu = remember { GameMenuState() }
+    var restarting by remember { mutableStateOf(false) }
+    var restarted by remember { mutableStateOf(false) }
     var boot by remember { mutableStateOf<Int?>(null) }
     val clock by rememberUpdatedState { Stamp(now(), monotonic(), boot) }
-    val queue = remember(previousSeed) { Channel<Input>(Channel.UNLIMITED) }
-    val state = remember(previousSeed) { mutableStateOf<BloomSave?>(null) }
-    val points = remember(previousSeed) { mutableStateOf(Points()) }
-    val hpGain = remember(previousSeed) { mutableStateOf<HpGain?>(null) }
-    var failed by remember(previousSeed) { mutableStateOf(false) }
+    val queue = remember { Channel<Input>(Channel.UNLIMITED) }
+    val state = remember { mutableStateOf<BloomSave?>(null) }
+    val points = remember { mutableStateOf(Points()) }
+    val hpGain = remember { mutableStateOf<HpGain?>(null) }
+    var failed by remember { mutableStateOf(false) }
     val ready by remember(state) { derivedStateOf { state.value != null } }
     val live by remember(state) { derivedStateOf { state.value?.run?.ended == null } }
 
     LaunchedEffect(queue, engine) {
         boot = withContext(Dispatchers.IO) { bootCount() }
         val start = clock()
-        val seed = if (start.wall == previousSeed) start.wall + 1 else start.wall
         val loaded = withContext(Dispatchers.Default) {
             runCatching {
                 val saved = store.bloom()
-                (saved ?: BloomSave(BloomRun.start(engine, seed, start.wall), start)) to (saved == null)
+                (saved ?: BloomSave(BloomRun.start(engine, start.wall, start.wall), start)) to (saved == null)
             }
         }
         val (initial, fresh) = loaded.getOrElse { failed = true; return@LaunchedEffect }
@@ -97,12 +98,19 @@ internal fun BloomScreen(
         for (input in queue) {
             val current = checkNotNull(state.value)
             val run = current.run
-            if (run.ended != null) break
             if (input.restart) {
+                val stamp = clock()
+                val seed = if (stamp.wall == run.seed) stamp.wall + 1 else stamp.wall
+                val freshRun = withContext(Dispatchers.Default) { BloomRun.start(engine, seed, stamp.wall) }
                 store.endBloom({ input.stamp }, current)
-                previousSeed = run.seed
-                break
+                points.value = Points()
+                hpGain.value = null
+                restarted = true
+                if (!publish(BloomSave(freshRun, stamp))) break
+                restarting = false
+                continue
             }
+            if (run.ended != null) continue
             val at = current.time(input.stamp)
             val word = input.word
             if (word == null) {
@@ -157,17 +165,22 @@ internal fun BloomScreen(
         }
         if (lifecycle == null) ticks() else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { ticks() }
     }
-    BloomContent(engine, state, points, hpGain, store, home, dismiss,
-        restart = { queue.trySend(Input(clock(), restart = true)) },
-        again = { store.clearBloom(); previousSeed = checkNotNull(state.value).run.seed }) { word, reply ->
-        queue.trySend(Input(clock(), word, reply))
+    fun restart() {
+        if (restarting) return
+        restarting = true
+        queue.trySend(Input(clock(), restart = true))
     }
+    BloomContent(engine, state, points, hpGain, store, menu, restarting, restarted, dismiss, ::restart) { word, reply ->
+        if (restarting) reply(checkNotNull(state.value).run.stage.stage, Trace.None)
+        else queue.trySend(Input(clock(), word, reply))
+    }
+    GameMenuSheet(rememberPalette(Tier.EXPERT.ordinal), menu, home, ::restart)
 }
 
 @Composable
 private fun BloomContent(
     engine: Engine, runState: State<BloomSave?>, points: State<Points>, hpGain: State<HpGain?>, store: ProgressStore,
-    home: () -> Unit, dismiss: () -> Unit, restart: () -> Unit, again: () -> Unit,
+    menu: GameMenuState, restarting: Boolean, restarted: Boolean, dismiss: () -> Unit, again: () -> Unit,
     submit: (String, (Int, Trace) -> Unit) -> Unit,
 ) {
     val save = runState.value ?: return
@@ -175,8 +188,9 @@ private fun BloomContent(
     val p = rememberPalette(Tier.EXPERT.ordinal)
     val end = run.ended
     val showRule = remember(store, engine) { store.showRuleOnBoard(engine.language) }
-    if (end == null) {
+    if (end == null || menu.mounted || restarting) {
         val stage = run.stage
+        val entry = eventMotion(run.seed.takeIf { restarted }, .45f, 1f, tween(185))
         LaunchedEffect(engine, run.seed, stage) {
             withContext(Dispatchers.Default) { engine.bloomNext(run.seed, stage) }
         }
@@ -192,10 +206,13 @@ private fun BloomContent(
             mutableStateOf(GameProgress(run.solved.flatMapTo(mutableSetOf()) { stage.words[it].cells() },
                 bonus = listed.map { it.uppercase() }, hidden = hidden.map { it.uppercase() }))
         }
-        PlayGame(level, Modifier.testTag("game"), progress, hud = { BloomHud(run, points.value, hpGain.value, p) },
-            bloomReset = stage.kind == BloomKind.RESET, showRule = showRule, onHome = home, onRestart = restart) { word, _, respond ->
-            submit(word) { evaluatedStage, trace ->
-                respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
+        key(run.seed) {
+            PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = entry.value }, progress,
+                hud = { BloomHud(run, points.value, hpGain.value, p) },
+                bloomReset = stage.kind == BloomKind.RESET, showRule = showRule, bloomMenu = menu) { word, _, respond ->
+                submit(word) { evaluatedStage, trace ->
+                    respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
+                }
             }
         }
     } else {

@@ -6,6 +6,8 @@ import android.view.HapticFeedbackConstants as Haptic
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.*
 import kotlin.math.*
 import kotlin.random.Random
@@ -70,6 +72,7 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
 
 private class ClickPlayer {
     private var bank = emptyMap<Beat, List<AudioTrack?>>()
+    private var fallback: AudioTrack? = null
     @Volatile private var closed = false
 
     fun prepare() {
@@ -85,8 +88,13 @@ private class ClickPlayer {
 
     @Synchronized
     fun play(beat: Beat, index: Int) {
-        val clips = bank[beat] ?: return
-        val track = clips[index.coerceIn(0, clips.lastIndex)] ?: return
+        if (closed) return
+        val clips = bank[beat]
+        val track = if (clips != null) clips[index.coerceIn(0, clips.lastIndex)] else {
+            fallback?.stopAndRelease()
+            // The first tap can arrive before the asynchronous bank is ready.
+            loadClip(synthesize(beat, index.coerceIn(0, 7)), immediate = true).also { fallback = it }
+        } ?: return
         runCatching {
             track.stop()
             track.reloadStaticData()
@@ -97,15 +105,20 @@ private class ClickPlayer {
     @Synchronized
     fun close() {
         closed = true
-        bank.values.flatten().filterNotNull().forEach {
-            runCatching { it.stop() }
-            it.release()
-        }
+        bank.values.flatten().filterNotNull().forEach(AudioTrack::stopAndRelease)
+        fallback?.stopAndRelease()
+        fallback = null
         bank = emptyMap()
     }
 }
 
-private fun loadClip(pcm: ShortArray): AudioTrack? {
+private fun AudioTrack.stopAndRelease() {
+    runCatching { stop() }
+    release()
+}
+
+private fun loadClip(pcm: ShortArray, immediate: Boolean = false): AudioTrack? {
+    val bytes = pcm.size * 2
     val track = runCatching {
         AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
@@ -113,11 +126,18 @@ private fun loadClip(pcm: ShortArray): AudioTrack? {
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(pcm.size * 2)
+            .setBufferSizeInBytes(bytes)
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
     }.getOrNull() ?: return null
-    if (runCatching { track.write(pcm, 0, pcm.size) }.getOrDefault(0) == pcm.size) return track
+    val loaded = runCatching {
+        if (immediate) {
+            val buffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+            buffer.asShortBuffer().put(pcm)
+            track.write(buffer, bytes, AudioTrack.WRITE_NON_BLOCKING) == bytes
+        } else track.write(pcm, 0, pcm.size) == pcm.size
+    }.getOrDefault(false)
+    if (loaded) return track
     track.release()
     return null
 }

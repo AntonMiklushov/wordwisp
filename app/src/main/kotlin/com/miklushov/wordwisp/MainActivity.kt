@@ -26,6 +26,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        private val sessionClosures = WeakHashMap<SharedPreferences, Deferred<Unit>>()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -33,16 +37,21 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(PROGRESS_PREFS, MODE_PRIVATE)
         val app = applicationContext
         val bloomPrefs = bloomPreferences(prefs)
-        prefs.gameLanguage(bloomPrefs)?.let { EngineAssets.load(app, it) }
-        if (savedInstanceState == null) runBlocking {
-            ProgressStore.closeSession(prefs, bloomPrefs) {
-                Stamp(System.currentTimeMillis(), SystemClock.elapsedRealtime(), app.bootCount())
+        val language = prefs.gameLanguage(bloomPrefs)
+        language?.let { EngineAssets.load(app, it) }
+        if (savedInstanceState == null) {
+            val wall = System.currentTimeMillis()
+            val mono = SystemClock.elapsedRealtime()
+            sessionClosures[prefs] = ProgressStore.closeSession(prefs, bloomPrefs, language) {
+                Stamp(wall, mono, app.bootCount())
             }
         }
+        val cleanup = sessionClosures[prefs]
         setContent {
             App(prefs, LocalDate::now) { language ->
                 key(language) {
                     val loaded by produceState<Result<Engine>?>(null, language) {
+                        cleanup?.await()
                         value = EngineAssets.load(app, language).await()
                     }
                     loaded
@@ -161,9 +170,12 @@ internal class ProgressStore(
     companion object {
         @JvmField @Volatile internal var endlessSaltForTests: (() -> Long)? = null
 
-        suspend fun closeSession(prefs: SharedPreferences, bloomPrefs: SharedPreferences, clock: () -> Stamp) {
+        fun closeSession(
+            prefs: SharedPreferences, bloomPrefs: SharedPreferences, language: String?, clock: () -> Stamp,
+        ): Deferred<Unit> {
             val keys = prefs.all.keys
             val edit = prefs.edit()
+            if (language != null && prefs.getString(LANGUAGE_KEY, null) != language) edit.putString(LANGUAGE_KEY, language)
             for (name in keys) {
                 val key = name.removePrefix("ru:")
                 val prefix = name.removeSuffix(key)
@@ -173,7 +185,9 @@ internal class ProgressStore(
                 }
             }
             edit.apply()
-            for (language in listOf("en", "ru")) ProgressStore(prefs, language, bloomPrefs).endBloom(clock)
+            return bloomCheckpoints.async {
+                for (code in listOf("en", "ru")) ProgressStore(prefs, code, bloomPrefs).endBloom(clock)
+            }
         }
     }
 
@@ -404,15 +418,16 @@ internal class ProgressStore(
     suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
         bloomWrites.withLock { writeBloom(state, record, confirmed) }
 
-    suspend fun endBloom(clock: () -> Stamp, visible: BloomSave? = null) {
+    suspend fun endBloom(clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true) {
         withContext(Dispatchers.IO) {
             bloomWrites.withLock {
                 val current = visible ?: savedBloom() ?: return@withLock
                 if (current.run.ended != null) return@withLock
                 val stamp = clock()
                 val run = current.run.advance(current.time(stamp))
+                if (run.ended == null && !abandon) return@withLock
                 val ended = if (run.ended != null) run else run.copy(hp = 0.0, ended = run.at)
-                writeBloom(current.update(ended, stamp), true, null, consume = true)
+                writeBloom(current.update(ended, stamp), true, null, consume = abandon)
             }
         }
     }

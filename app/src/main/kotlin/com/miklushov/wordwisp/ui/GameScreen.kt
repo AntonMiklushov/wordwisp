@@ -211,7 +211,7 @@ internal fun App(
                         }
                     }
                 }
-                "stats" -> StatsScreen(store, date, palette, home)
+                "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
                 "settings" -> Page("settings-screen", palette, stringResource(R.string.settings), bottomAligned = true) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val grouped = maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.2f
@@ -637,7 +637,7 @@ internal fun PlayGame(
     hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress) -> Unit = {}, onSolved: (() -> Unit)? = null,
     onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false, showRule: Boolean = false,
     demoWord: String? = null, onHome: (() -> Unit)? = null, onRestart: () -> Unit = {},
-    submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
+    bloomMenu: GameMenuState? = null, submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
     val tapMode = LocalGameSettings.current.tapMode
@@ -780,12 +780,14 @@ internal fun PlayGame(
             val camera = if (growth == null || growth.fadeAt != null) fit else growth.old.camera.toward(fit, refit)
             val currentCamera by rememberUpdatedState(camera)
 
+            val hasMenu = onHome != null || bloomMenu != null
+            val reserveMenu = hasMenu && vertical == null
             val headerSize = Modifier.size(if (vertical != null) gridWidth else width, header)
-                .padding(end = if (onHome != null && vertical == null) 52.dp else 0.dp)
+                .padding(end = if (reserveMenu) 56.dp else 0.dp)
             if (hud != null) Box(headerSize, contentAlignment = Alignment.Center) { hud() }
-            else if (header >= 32.dp) Row(headerSize.padding(horizontal = 20.dp),
-                Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Column {
+            else if (header >= 32.dp) Row(headerSize.padding(start = if (reserveMenu) 12.dp else 20.dp,
+                end = if (reserveMenu) 4.dp else 20.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Column(if (reserveMenu) Modifier.weight(1f, fill = false) else Modifier) {
                     Label(stringResource(R.string.app_name), 17, p.ink, bold = true)
                     if (header >= 52.dp) Label(subtitle ?: level.tier.title(), 13, p.muted)
                 }
@@ -867,8 +869,11 @@ internal fun PlayGame(
                     BonusWords(progress.bonus.ifEmpty { listOf(stringResource(R.string.no_bonus_words)) }, p)
                 }
             }
-            if (onHome != null && !finishing()) GameMenu(p, onHome, onRestart,
-                Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
+            if (hasMenu && !finishing()) {
+                val menu = bloomMenu ?: remember { GameMenuState() }
+                GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
+                if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart)
+            }
         }
     }
 }
