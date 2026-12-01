@@ -153,7 +153,7 @@ class BloomRunTest {
         assertEquals(25, after.score)
         assertEquals(setOf("arse"), after.found)
         assertEquals(run.solved, after.solved)
-        assertEquals(0.5 + BloomRules.restore(4, bonus = true, stage = 4), after.hp, tolerance)
+        assertEquals(0.5 + BloomRules.restore(4, factor = 0.3, stage = 4), after.hp, tolerance)
         assertEquals(0.4525, after.flow, tolerance)
     }
 
