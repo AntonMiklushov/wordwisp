@@ -21,6 +21,7 @@ import com.miklushov.wordwisp.BloomSave
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.Stamp
 import com.miklushov.wordwisp.LANGUAGE_KEY
+import com.miklushov.wordwisp.engine.BloomKind
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
@@ -46,7 +47,13 @@ class F15PlayerTest {
         val prefs = host.getSharedPreferences("f15-bloom", Context.MODE_PRIVATE)
         val store = ProgressStore(prefs)
         val now = 12_000L
-        var before = BloomRun.start(engine, seed = 0L, now = 0L).advance(now)
+        val seed = checkNotNull((0L..500L).firstOrNull { seed ->
+            val opening = engine.bloomStart(seed)
+            val next = engine.bloomNext(seed, opening)
+            next.kind == BloomKind.GROW && next.wheel.length == 5 &&
+                next.wheel.drop(1) == opening.wheel && next.wheel.first() !in opening.wheel
+        }) { "No opening growth that moves the top letter to slot one" }
+        var before = BloomRun.start(engine, seed, now = 0L).advance(now)
         val last = before.stage.words.last().word
         for (word in before.stage.words.dropLast(1)) before = before.submit(engine, word.word, now).first
         val next = before.submit(engine, last, now).first
@@ -75,7 +82,7 @@ class F15PlayerTest {
         mainClock.advanceTimeBy(64)
 
         val image = wheel.captureToImage().toPixelMap()
-        // Seed 0 grows EILV into DEILV. The moving E is between the new D and its destination.
+        // The new letter takes slot zero and the old top letter moves toward slot one.
         val near = Offset(image.width / 2f, image.height / 2f) + oldTop + Offset(55f, 19f)
         val ink = buildList {
             for (y in near.y.roundToInt() - 24..near.y.roundToInt() + 24) {

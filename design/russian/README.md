@@ -9,7 +9,7 @@
 | [Google Books Russian 1-grams, shard 1](https://storage.googleapis.com/books/ngrams/books/20200217/rus/1-00001-of-00002.gz) | 20200217, 1,441,632,930 bytes. `966d2f3379d1c72ba5355046b1462cba0a697d5de79721e7e83ce872a6591573`. | Google Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). |
 | [LDNOOBW Russian](https://raw.githubusercontent.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/9a0c3d25120275e97e6974a8abb86caf3fb5fbd1/ru) | 2020-01-01, commit `9a0c3d25120275e97e6974a8abb86caf3fb5fbd1`. `2598adabd2b761733d72a68d8ee4fcc1d2c38f2f85b6ff489985c6ce1d93bf75` | LDNOOBW list contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
 | [Wordwisp review](reviewed.tsv) | F25, 2026-11-30. `7886799969ae978ae50c11929391be22d6a3fd5d6adf1681d6d74435c0102924` | Wordwisp contributors, CC BY-SA 4.0. |
-| [Wordwisp answer review](answer-review.tsv) | F27, 2026-11-30. `22fca0b935229d246d30ceb2fe5b523db13dbbed03f649631dbe233c1b9496f8` | Wordwisp contributors, CC BY-SA 4.0. |
+| [Wordwisp answer review](answer-review.tsv) | F43, 2026-12-01. `c71efb3df8ff027381cb9f0dea019c0eb1d2abb43c89548f2cc7a9c270b2c001` | Wordwisp contributors, CC BY-SA 4.0. |
 | [DAWG-Python reader](https://files.pythonhosted.org/packages/6a/84/ff1ce2071d4c650ec85745766c0047ccc3b5036f1d03559fd46bb38b5eeb/DAWG_Python-0.7.2-py2.py3-none-any.whl) | 0.7.2. `4941d5df081b8d6fcb4597e073a9f60d5c1ccc9d17cd733e8744d7ecfec94ef3` | Mikhail Korobov and contributors, MIT. |
 | [Russian Wiktionary via Kaikki](https://kaikki.org/ruwiktionary/rawdata.html) | 2026-11-01 dump, extraction 2026-11-02, Wiktextract `19f9a30` and wikitextprocessor `6f96ddf`. [Raw gzip](https://kaikki.org/ruwiktionary/raw-wiktextract-data.jsonl.gz), 285,783,049 bytes, SHA-256 `98bebfb8013064d23bc6f0981b64cd097f64e098c9e434ebb97684c9606cc2da`. | Russian Wiktionary contributors, [CC BY-SA 4.0](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use#7._Licensing_of_Content). Entry histories are under [Russian Wiktionary](https://ru.wiktionary.org/wiki/). |
 | [FrequencyWords Russian surface counts](https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/ru/ru_full.txt) | OpenSubtitles 2018, pinned 2022-02-07 at revision `525f9b560de45753a5ea01069454e72e9aa541c6`, 28,999,417 bytes, SHA-256 `32dfd94138aea2667ec455dcc8512029e39bd4b8ea70b09410d569b69d511a30`. | Hermit Dave, [CC BY-SA 4.0 for the count data](https://github.com/hermitdave/FrequencyWords#license). Uses derived counts only. |
@@ -47,10 +47,11 @@ sh ./gradlew :tools:run
 The fetch validates the small source files and, if the validated cache is
 missing, streams the two pinned Google Books shards. The build writes `data/surface-counts.tsv.gz` as a smaller cache of dictionary-matched counts. With that cache present, remove the two shard aggregates to reclaim disk space. To rebuild with an expanded dictionary or changed rejection policy, stream both shards again. Data files and benchmark caches are ignored by Git.
 
-Both Daily archives are append-only by default. For an authorized pre-release
-rebuild of the Russian archive, run
-`sh ./gradlew :tools:run --args=--regenerate-ru-dailies`. This preserves the
-English archive.
+Both Daily archives are append-only by default. The owner ruling of
+2026-12-01 authorized rebuilding all 3,650 Russian preview Dailies with
+`sh ./gradlew :tools:run --args=--regenerate-ru-dailies` after the answer
+review. This preserves the English archive. The Russian archive becomes
+append-only again starting with the next public release.
 
 - Normalize case and fold Ё to Е before lookup and deduplication. Proper
   names and abbreviations do not supply accepted forms, but matching
@@ -59,7 +60,8 @@ English archive.
 - Grid answers require a nominative singular noun analysis. The
   [answer review](answer-review.tsv) keeps marked slang, criminal argot,
   regional or archaic readings, rare units and name-like readings as
-  bonus words. The review follows the [English audit](../gameplay/F20-word-review.md).
+  bonus words. Sensitive entries with the `SB` flag are also indexed
+  in the asset with the bonus flag only. The review follows the [English audit](../gameplay/F20-word-review.md).
   The sources include [Gramota on archaic readings](https://gramota.ru/biblioteka/spravochniki/russkij-yazyk-kratkij-teoreticheskij-kurs-dlya-shkolnikov/staroslavyanizmy)
   and the [BIPM table of CGS units](https://www.bipm.org/documents/20126/41483022/si_brochure_8.pdf/632d85cd-cd9f-cfae-21d2-9ffcfc2bb198).
 - Sum untagged Google Books match counts for 1950–2019. Attribute
@@ -88,9 +90,9 @@ uses primary ranks. The hybrid TSV encodes the primary rank as a delta
 from the strict rank, or uses marker 127 with a primary-only rank.
 The [hybrid tier table](hybrid.md) gives the caps and measured pools.
 The hybrid TSV has SHA-256
-`97a0d8169827712be2a468308f2688135f9d83e53e8539f795d9fb16faabaec2`.
+`478ca3be3435ae08d4d8d225161f8e75547f726a1f62bfebbffa44a9e5185c7e`.
 The answer snapshot has SHA-256
-`8b643d864a91d22c738cde0bbcab01a7968596f88540aa9c08c3890424f11f75`.
+`c4bfe239637153541a58f3f045709329fbf3db5cf771485ba09055927b1dac15`.
 
 The Python and Kotlin ports use v5 effort ordering, full obvious-word
 coverage for onboarding, and Daily wheels spaced by at least 60 days

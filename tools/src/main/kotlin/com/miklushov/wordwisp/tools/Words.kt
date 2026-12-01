@@ -148,30 +148,55 @@ internal fun markGrowable(rows: List<Row>, grow: Set<String>): List<Row> =
     }
 
 internal fun growable(rows: List<Row>, alphabet: CharRange = 'a'..'z'): Set<String> {
-    val caps = intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
+    val russian = alphabet.first == 'а'
+    val caps = if (russian) intArrayOf(17_000, 25_000, 32_000, 40_000, 40_000)
+        else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
     val keys = Array(9) { HashSet<String>() }
     for ((word, rank, _, flags) in rows) {
         if (word.length >= 4 && flags and ANSWER != 0 && rank <= caps[word.length - 4]) keys[word.length].add(letterKey(word))
     }
-    var swaps: Set<String> = keys[8]
-    while (true) {
-        val current = swaps
-        swaps = current.filterTo(HashSet()) { key ->
-            val neighbors = HashSet<String>()
-            for (i in key.indices) {
-                val base = key.removeRange(i, i + 1)
-                for (letter in alphabet) {
-                    val neighbor = letterKey(base + letter)
-                    if (neighbor != key && neighbor in current) neighbors.add(neighbor)
-                }
-            }
-            neighbors.size >= 3
+    fun shorter(key: String) = key.indices.map { key.removeRange(it, it + 1) }
+    fun neighbors(key: String, pool: Set<String>) = buildSet {
+        for (base in shorter(key)) for (letter in alphabet) {
+            val neighbor = letterKey(base + letter)
+            if (neighbor != key && neighbor in pool) add(neighbor)
         }
-        if (swaps.size == current.size) break
+    }
+
+    var swaps: Set<String> = keys[8]
+    if (russian) {
+        // Keep the main swap network so new runs cannot start in isolated clusters.
+        val remaining = swaps.toSortedSet()
+        var largest = emptyList<String>()
+        while (remaining.isNotEmpty()) {
+            val first = remaining.first()
+            remaining.remove(first)
+            val component = mutableListOf(first)
+            var cursor = 0
+            while (cursor < component.size) {
+                val adjacent = neighbors(component[cursor++], remaining)
+                remaining.removeAll(adjacent)
+                component.addAll(adjacent)
+            }
+            if (component.size > largest.size) largest = component
+        }
+        swaps = largest.toSet()
+    } else {
+        while (true) {
+            val current = swaps
+            swaps = current.filterTo(HashSet()) { neighbors(it, current).size >= 3 }
+            if (swaps.size == current.size) break
+        }
     }
     val grown = swaps.toMutableSet()
-    for (length in 7 downTo 4) grown += keys[length].filter { key ->
-        alphabet.any { letterKey(key + it) in grown }
+    for (length in 7 downTo 4) {
+        if (russian) {
+            // A bridge shares all but one old letter with the next wheel.
+            val bases = keys[length + 1].filter { it in grown }.flatMap(::shorter).flatMap(::shorter).toHashSet()
+            grown += keys[length].filter { key -> shorter(key).any { it in bases } }
+        } else {
+            grown += keys[length].filter { key -> alphabet.any { letterKey(key + it) in grown } }
+        }
     }
     return grown
 }

@@ -8,6 +8,18 @@ Base: HEAD `3030d9c`, prototype pinned in `design/gameplay/scratch/bloom/`.
 **U** = unmeasured (arithmetic, assumption, or a figure that needs a device or
 a playtest).
 
+## Current growth rule
+
+Growth stages add two or three words with a wheel below eight letters.
+Bloom tries the full chain of wheel changes and dissolves at this minimum
+before retrying the chain with a minimum of one. If that pass also fails,
+the run continues on a fresh board of unused words. Russian Bloom uses
+a start rank cap of 12,000 and answer caps of 17,000, 25,000, 32,000,
+40,000 and 40,000 for wheel lengths four through eight. Its wheels can
+reach the main eight-letter swap network through growth and bridge
+moves. During growth, Bloom prefers Russian layouts that can still add
+two words at the next wheel length without dissolving the grid.
+
 ## Current HP restore rule
 
 At stage `s`, a grid word of length `L` restores
@@ -226,7 +238,7 @@ run minutes p50.
   stage is worth reaching, and the existing points formula needs no change.
   Late medians carry survivor bias (U).
 
-## 3. Code-level changes
+## 3. S4 implementation notes
 
 `BloomRun.kt`:
 - `drainPerSecond(stage) = (1 + 2.5 * ln(stage.toDouble())) / 300.0`.

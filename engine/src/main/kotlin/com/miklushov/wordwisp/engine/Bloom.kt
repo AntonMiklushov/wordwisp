@@ -6,13 +6,12 @@ private const val TABU = 6
 private const val NEXT_MAX = 30
 // Favor common answers when a swap adds more words to the denser English bonus pool.
 private const val ENGLISH_SWAP_RANK_WEIGHT = 0.23
-private val ranks = intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
 private val growthChain = listOf(GROW to GROW, BRIDGE to BRIDGE, SWAP to SWAP,
     DISSOLVE to GROW, DISSOLVE to BRIDGE, DISSOLVE to SWAP)
 private val swapChain = listOf(SWAP8 to SWAP)
 
-private val bloomRules = Rules(
-    4..8, 0..99, ranks[0], 2_000, 99, 0, 0, 20_000,
+private val englishRules = Rules(
+    4..8, 0..99, 8_000, 2_000, 99, 0, 0, 20_000,
     width = 10, height = 8, full = 99, scowl = 50, family = 2, beam = 1, moves = 1,
     restarts = 1, rankWeight = 0.1, fixed = true, elbow = 1.0, lengthWeight = 1.0, growthPenalty = 2.0,
 )
@@ -22,6 +21,10 @@ private val bloomRules = Rules(
 private const val START_MOVES = 48 * 16
 
 internal class Bloom(private val lex: Lexicon) {
+    private val russian = lex.alphabet == Alphabet.RUSSIAN
+    private val ranks = if (russian) intArrayOf(17_000, 25_000, 32_000, 40_000, 40_000)
+        else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
+    private val bloomRules = if (russian) englishRules.copy(rank = ranks[0], rootRank = 12_000) else englishRules
     private val alphabet = lex.alphabet.letters
     private val pairs = alphabet.flatMap { a -> (a..alphabet.last).map { b -> "$a$b" } }
     private val growable = lex.byKey.filterValues { ids -> ids.any { lex.has(it, GROWABLE) } }.keys
@@ -34,24 +37,33 @@ internal class Bloom(private val lex: Lexicon) {
         return BloomStage(1, START, wheel, words, added, emptyList(), listOf(wheel), added, ops.count, 1)
     }
 
-    fun next(seed: Long, prev: BloomStage): BloomStage {
+    fun next(seed: Long, prev: BloomStage): BloomStage =
+        checkNotNull(next(seed, prev, Ops(), intactGrowth = false))
+
+    private fun next(seed: Long, prev: BloomStage, ops: Ops, intactGrowth: Boolean): BloomStage? {
         val stage = prev.stage + 1
         val rng = rng(seed, stage)
-        val ops = Ops()
-        val ban = prev.used.toHashSet()
+        // The corpus ranks the rare noun reading of втора at 927.
+        val ban = prev.used.toHashSet().apply { if (russian) add("втора") }
         var tried = 0
         fun result(kind: BloomKind, wheel: String, words: List<Placed>, added: List<String>, gone: List<String>) =
             BloomStage(stage, kind, wheel, words, added, gone, (prev.tabu + wheel).takeLast(TABU),
                 prev.used + added, ops.count, tried)
 
         val swapping = prev.wheel.length == 8
-        val chain = if (swapping) swapChain else growthChain
-        val minimums = if (swapping) listOf(if (stage < 16) 2 else 3, 1) else listOf(1)
+        val chain = when {
+            swapping -> swapChain
+            intactGrowth -> growthChain.take(2)
+            else -> growthChain
+        }
+        val minimums = if (intactGrowth) listOf(2) else listOf(if (swapping && stage >= 16) 3 else 2, 1)
+        var firstFit: BloomStage? = null
         val maxNew = if (swapping) 4 else 3
-        val rules = if (swapping && lex.alphabet == Alphabet.ENGLISH)
+        val rules = if (swapping && !russian)
             bloomRules.copy(rankWeight = ENGLISH_SWAP_RANK_WEIGHT) else bloomRules
         for (minNew in minimums) {
             for ((mode, wheels) in chain) {
+                if (mode == DISSOLVE) firstFit?.let { return it.copy(ops = ops.count, tried = tried) }
                 for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels)
                     .map { it to rng.unit() }.sortedBy { it.second }.take(NEXT_MAX).map { it.first }) {
                     tried++
@@ -68,12 +80,32 @@ internal class Bloom(private val lex: Lexicon) {
                         val words = attach(board, wheel, must, rng, ops, ban, minNew, maxNew, rules)
                         if (words != null) {
                             val kind = if (mode == BRIDGE && canSpell(prev.wheel, wheel)) GROW else mode
-                            return result(kind, wheel, words, words.drop(board.size).map { it.word }, gone)
+                            fun placed(newBoard: List<Placed>) =
+                                result(kind, wheel, newBoard, newBoard.drop(board.size).map { it.word }, gone)
+
+                            val candidate = placed(words)
+                            // Prefer a Russian board with room to add two words at the next wheel length.
+                            val keepGrowing = russian && !intactGrowth && mode != DISSOLVE &&
+                                wheel.length < 8 && minNew == 2
+                            if (!keepGrowing) return candidate
+                            if (next(seed, candidate, ops, intactGrowth = true) != null)
+                                return candidate.copy(ops = ops.count)
+                            if (firstFit == null) firstFit = candidate
+                            if (candidate.added.size > 2) {
+                                val smallerBoard = attach(board, wheel, must, rng, ops, ban, 2, 2, rules)
+                                if (smallerBoard != null) {
+                                    val smaller = placed(smallerBoard)
+                                    if (next(seed, smaller, ops, intactGrowth = true) != null)
+                                        return smaller.copy(ops = ops.count)
+                                }
+                            }
+                            break
                         }
                     } while ((mode == SWAP8 || mode == DISSOLVE) && shrink())
                 }
             }
         }
+        if (intactGrowth) return null
         val (wheel, words) = fresh(rng, ops, ban) ?: unusedBoard(prev.wheel, ban)
         return result(RESET, wheel, words, words.map { it.word }, prev.words.map { it.word })
     }

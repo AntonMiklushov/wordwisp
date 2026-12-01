@@ -91,12 +91,12 @@ Working name. A survival mode where the grid grows.
 - Starts with a 4-letter wheel and two or three grid words.
 - When the grid is filled, one letter joins the wheel. The new wheel is a
   word one letter longer whose letters contain the previous ones. New
-  words attach to the already filled grid and cross its letters. When no
-  such word fits the grid, the stage may drop one old letter and add two
-  (still one letter longer), and as a last resort the oldest part of the
-  grid may dissolve before 8 letters. Growth stages add one to three
-  words. A new letter that duplicates an old one may be used through
-  either copy.
+  words attach to the already filled grid and cross its letters. The
+  stage can also drop one letter and add two, swap one at the same
+  length, or dissolve part of the old grid. Growth stages try to add two
+  or three words across those options. If they all fail, the stage
+  retries with a minimum of one before starting a fresh board. A new
+  letter that duplicates an old one may be used through either copy.
 - At 8 letters the wheel stops growing: each stage swaps one letter (one
   leaves, one arrives), and the oldest part of the grid dissolves, so the
   grid always fits the screen. Bloom's grid is at most 10 columns × 8

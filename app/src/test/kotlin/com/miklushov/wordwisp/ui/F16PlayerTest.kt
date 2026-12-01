@@ -21,6 +21,7 @@ import com.miklushov.wordwisp.BloomSave
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.Stamp
 import com.miklushov.wordwisp.LANGUAGE_KEY
+import com.miklushov.wordwisp.engine.BloomKind
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.launchDate
 import kotlin.math.roundToInt
@@ -47,7 +48,15 @@ class F16PlayerTest {
         val prefs = host.getSharedPreferences("f16-bloom-swap", Context.MODE_PRIVATE)
         val store = ProgressStore(prefs)
         val now = 12_000L
-        var run = BloomRun.start(engine, seed = 0L, now = now)
+        val seed = checkNotNull((0L..500L).firstOrNull { seed ->
+            var ninth = engine.bloomStart(seed)
+            repeat(8) { ninth = engine.bloomNext(seed, ninth) }
+            val tenth = engine.bloomNext(seed, ninth)
+            val changed = ninth.wheel.zip(tenth.wheel).singleOrNull { (old, new) -> old != new }
+            tenth.kind == BloomKind.SWAP8 && changed != null &&
+                changed.first !in tenth.wheel && changed.second !in ninth.wheel
+        }) { "No stage-nine swap with a replacement in the departing letter's slot" }
+        var run = BloomRun.start(engine, seed, now = now)
         while (run.stage.stage < 9) {
             val stage = run.stage.stage
             for (word in run.stage.added) {
@@ -59,15 +68,17 @@ class F16PlayerTest {
         for (word in run.stage.added.dropLast(1)) run = run.submit(engine, word, now).first
         val lastWord = run.stage.added.last()
         val next = run.submit(engine, lastWord, now).first
-        assertEquals("The fifth Bloom slot swaps L for P", "deeilrsv" to "deeiprsv",
-            run.stage.wheel to next.stage.wheel)
+        assertEquals(BloomKind.SWAP8, next.stage.kind)
+        val swapped = run.stage.wheel.indices.single { run.stage.wheel[it] != next.stage.wheel[it] }
+        val departingLetter = run.stage.wheel[swapped].uppercaseChar().toString()
+        val incomingLetter = next.stage.wheel[swapped].uppercaseChar().toString()
         runBlocking { store.saveBloom(BloomSave(run, Stamp(now, now, 1)), record = false, confirmed = null) }
         store.openBoard("bloom")
         store.saveSettings(GameSettings(tapMode = true, sound = false, haptics = false, theme = "light"))
         setContent { App(engine, prefs, today = { launchDate }, now = { now }, monotonic = { now }, bootCount = { 1 }) }
         waitUntil("The saved Bloom stage opens", 5_000) { motionTagExists("letter:7") }
         val wheel = motionTag("wheel")
-        val slot = motionTag("letter:4")
+        val slot = motionTag("letter:$swapped")
         val letters = run.stage.wheel.map(Char::uppercaseChar).map { it.toString() }.toMutableList()
         for (letter in lastWord.uppercase()) {
             val index = letters.indexOf(letter.toString())
@@ -83,8 +94,8 @@ class F16PlayerTest {
             runBlocking { store.bloom()?.run?.stage?.stage } == next.stage.stage
         }
         fun slotLetter() = slot.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
-        repeat(10) { if (slotLetter() == "L") mainClock.advanceTimeByFrame() }
-        assertEquals("The new wheel is installed", "P", slotLetter())
+        repeat(10) { if (slotLetter() == departingLetter) mainClock.advanceTimeByFrame() }
+        assertEquals("The new wheel is installed", incomingLetter, slotLetter())
         mainClock.advanceTimeBy(32)
 
         val wheelBounds = wheel.fetchSemanticsNode().boundsInRoot
@@ -103,8 +114,9 @@ class F16PlayerTest {
         val selected = onAllNodes(SemanticsMatcher("selected letter") {
             it.config.getOrNull(SemanticsProperties.Selected) == true
         }, useUnmergedTree = true).fetchSemanticsNodes().flatMap { it.config[SemanticsProperties.Text] }.map { it.text }
-        assertTrue("Tapping the still-visible L entered $selected ($departingInk dark pixels outside P)",
-            departingInk <= 12 || "P" !in selected)
+        assertTrue("The departing $departingLetter is visible at the tap point ($departingInk dark pixels)",
+            departingInk > 12)
+        assertTrue("Tapping the departing $departingLetter selected $selected", incomingLetter !in selected)
     }
 
     @Test
