@@ -38,7 +38,6 @@ import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private val panelShape = RoundedCornerShape(20.dp)
 private val tileShape = RoundedCornerShape(14.dp)
@@ -49,12 +48,11 @@ private val timeLabels = listOf("<1", "1–2", "2–3", "3–5", "5–10", "10+"
 
 @Composable
 internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, home: () -> Unit) {
-    val history by key(store, today) {
-        produceState<Pair<DailyStats, List<Long>>?>(null) {
-            value = withContext(Dispatchers.Default) { store.history(today) }
-        }
+    val loaded by key(store, today) {
+        load(Unit, Dispatchers.Default) { store.history(today) to store.dailyActivity() }
     }
-    val (daily, times) = history ?: return Loading(R.string.loading)
+    val (history, activity) = loaded?.getOrThrow() ?: return Loading(R.string.loading)
+    val (daily, times) = history
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(entrance) { entrance.animateTo(1f, tween(620, easing = LinearEasing)) }
     val timeBars = remember(times) {
@@ -62,15 +60,18 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
         for (seconds in times) counts[timeStarts.indexOfLast { seconds >= it }.coerceAtLeast(0)]++
         timeIds.indices.map { Bar(timeIds[it], counts[it], timeLabels[it]) }
     }
-    val endlessBars = Tier.entries.map { Bar(it.name, store.endlessIndex(it), it.title()) }
+    val tierTitles = Tier.entries.map { it.title() }
+    val endlessBars = remember(store, tierTitles) {
+        Tier.entries.zip(tierTitles) { tier, title -> Bar(tier.name, store.endlessIndex(tier), title) }
+    }
     val scores = remember(store) { store.bloomScores().sortedBy { it.date } }
     val bloomBars = scores.mapIndexed { index, score -> Bar(index.toString(), score.score) }
         .ifEmpty { List(10) { Bar(it.toString(), 0) } }
 
     Page("stats-screen", p, stringResource(R.string.stats), home) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            DailyTiles(daily, p, entrance.value)
-            Calendar(store, today, p, entrance)
+            DailyTiles(daily, p, entrance)
+            Calendar(activity, today, p, entrance)
             Chart("time", R.string.stats_time, R.string.stats_empty_time, timeBars, p) {
                 VerticalBars("time", timeBars, p, entrance.value, height = 94.dp, labeled = true)
             }
@@ -109,7 +110,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
 }
 
 @Composable
-private fun DailyTiles(stats: DailyStats, p: Palette, entrance: Float) {
+private fun DailyTiles(stats: DailyStats, p: Palette, entrance: Animatable<Float, *>) {
     val tiles = listOf(
         Triple("played", R.string.stats_played, stats.played),
         Triple("completed", R.string.stats_completed, stats.completed),
@@ -124,10 +125,10 @@ private fun DailyTiles(stats: DailyStats, p: Palette, entrance: Float) {
             Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
                 for ((column, tile) in group.withIndex()) {
                     val (id, caption, value) = tile
-                    val progress = entrance.phase(row * 3 + column, .045f)
                     Column(Modifier.weight(1f).fillMaxHeight().testTag("stats-tile:$id")
                         .background(p.surface, tileShape).padding(horizontal = 3.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
+                        val progress = entrance.value.phase(row * 3 + column, .045f)
                         Label((value * progress).roundToInt().toString(), 24, p.ink, bold = true, multiline = true)
                         Label(stringResource(caption), 10, p.muted, multiline = true, textAlign = TextAlign.Center)
                     }
@@ -143,9 +144,11 @@ private enum class DayState(val caption: Int) {
 }
 
 @Composable
-private fun Calendar(store: ProgressStore, today: LocalDate, p: Palette, entrance: Animatable<Float, *>) {
+private fun Calendar(
+    activity: Triple<Set<Int>, Set<Int>, Set<Int>>, today: LocalDate, p: Palette, entrance: Animatable<Float, *>,
+) {
     val first = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(4)
-    val (played, completed, clean) = remember(store, today) { store.dailyActivity() }
+    val (played, completed, clean) = activity
     val locale = LocalResources.current.configuration.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
     val gap = 5.dp

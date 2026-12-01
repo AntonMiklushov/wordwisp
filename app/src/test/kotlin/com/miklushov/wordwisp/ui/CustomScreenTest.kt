@@ -17,7 +17,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -163,6 +165,20 @@ class CustomScreenTest {
         val (level, receivedCode) = played.single()
         assertEquals(expected.level, level)
         assertEquals(decoded, ShareCode.decode(receivedCode))
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h400dp-port-notnight-mdpi")
+    fun errorsStayBesideImportOnAShortScreen() = withEditor { engine ->
+        show(engine)
+        tag("import").performClick()
+
+        tag("import").assertIsDisplayed()
+        for (name in listOf("shape-errors", "code-error")) {
+            val message = tag(name).assertIsDisplayed().fetchSemanticsNode()
+            assertEquals("$name must be fully visible", message.size.height.toFloat(), message.boundsInWindow.height, 0f)
+            onNode(hasTestTag(name) and hasAnyAncestor(hasScrollAction()), useUnmergedTree = true).assertDoesNotExist()
+        }
     }
 
     private fun withEditor(test: ComposeUiTest.(Engine) -> Unit) {

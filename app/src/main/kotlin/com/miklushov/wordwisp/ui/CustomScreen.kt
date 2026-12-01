@@ -129,7 +129,7 @@ internal fun CustomScreen(
                             play(result.level, canonical)
                         }
                     }
-                    is CustomResult.Invalid -> codeError = result.errors.joinToString("\n") { it.localized(resources) }
+                    is CustomResult.Invalid -> codeError = result.errors.map { it.localized(resources) }.distinct().joinToString("\n")
                     is CustomResult.NoFill -> {
                         val top = cells.minOf { it.r }
                         val left = cells.minOf { it.c }
@@ -147,6 +147,11 @@ internal fun CustomScreen(
 
     Page("custom-screen", palette, stringResource(R.string.custom_grid),
         modifier = modifier.widthIn(max = 456.dp).background(palette.bg), actions = {
+            if (errors.isNotEmpty()) {
+                val messages = errors.map { it.localized(resources) }.distinct()
+                EditorMessage("shape-errors", messages.joinToString("\n"), palette)
+            }
+            codeError?.let { EditorMessage("code-error", it, palette) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(code, Modifier.weight(1f).testTag("code-input")
                     .semantics { contentDescription = shareCode }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
@@ -227,9 +232,7 @@ internal fun CustomScreen(
                 }
             }
         }
-        if (errors.isNotEmpty()) EditorMessage("shape-errors", errors.joinToString("\n") { it.localized(resources) }, palette)
         if (constrained != null) EditorMessage("no-fill", stringResource(R.string.shape_no_fill), palette)
-        codeError?.let { EditorMessage("code-error", it, palette) }
     }
 }
 
