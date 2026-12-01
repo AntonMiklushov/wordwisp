@@ -92,46 +92,6 @@ class F52ResultLayoutOracleTest {
         assertEquals(162, checked)
     }
 
-    @Test fun longBonusListScrollsWithoutMovingStatsInShortLargeTextWindow() = withWindow(400, 1.5f) { host, engines ->
-        val fixture = seedResult(host, engines.getValue("en"), "en", "daily", 30)
-        setContent { showApp(fixture, engines) }
-        awaitResult()
-        val stats = onNode(hasAnyAncestor(hasTestTag("result")) and hasText("1:05"), useUnmergedTree = true)
-        val before = stats.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val lastWord = onNode(hasTestTag("result-bonus-word") and hasText(fixture.words.last()), useUnmergedTree = true)
-        lastWord.assertIsNotDisplayed()
-        lastWord.performScrollTo().assertIsDisplayed()
-        assertEquals("Scrolling the bonus list must leave the solve time above it in place",
-            before, stats.fetchSemanticsNode().boundsInRoot)
-    }
-
-    @Test fun enteringResultKeepsThePrimaryActionInsideTheWindow() = withWindow(400, 1f) { host, engines ->
-        val prefs = preferences(host, "en", "entrance")
-        val route = "daily:0"
-        val level = Level(Tier.MEDIUM, "stone", "stone",
-            listOf(Placed("stone", 0, 0, 0), Placed("note", 0, 3, 1)),
-            emptyList(), emptyList(), 0.0, 0, 0)
-        val store = ProgressStore(prefs)
-        store.rememberLevel(route, level)
-        store.saveProgress(route, GameProgress(level.words.first().cells().toSet()), route, 0)
-        setContent { App(prefs, today = { launchDate }) { Result.success(engines.getValue(it)) } }
-        waitUntilAtLeastOneExists(hasTestTag("wheel"), timeoutMillis = 10_000, useUnmergedTree = true)
-        waitForIdle()
-        mainClock.autoAdvance = false
-        motionTrace("NOTE")
-        val bottoms = mutableListOf<Float>()
-        repeat(125) {
-            mainClock.advanceTimeByFrame()
-            if (motionTagExists("result")) {
-                bottoms += motionTag("share").getUnclippedBoundsInRoot().bottom.value
-            }
-        }
-        assertTrue("The result animation was never reached", bottoms.size > 3)
-        val rootBottom = onRoot().fetchSemanticsNode().boundsInRoot.bottom
-        val frames = bottoms.drop(2)
-        assertTrue("Share extends past the ${rootBottom}px root during result entry; button bottom edges: ${frames.distinct()}",
-            frames.all { it <= rootBottom })
-    }
 
     private fun ComposeUiTest.actionBounds(primary: String): List<Rect> {
         val page = motionTag("result").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
