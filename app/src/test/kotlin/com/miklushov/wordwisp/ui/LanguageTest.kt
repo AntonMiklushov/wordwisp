@@ -101,7 +101,7 @@ class LanguageTest {
             assertTrue("$page should expose Text semantics", visibleText.any { it.isNotBlank() })
             // Director ruling 2026-12-01: the About source-code URL is an address, not UI copy.
             val sourceUrl = "https://github.com/AntonMiklushov/wordwisp"
-            val bad = visibleText.distinct().filter { latin.containsMatchIn(it.replace(wordmark, "").replace(sourceUrl, "")) }
+            val bad = visibleText.distinct().filter { latin.containsMatchIn(it.replace(sourceUrl, "").replace(wordmark, "")) }
             if (bad.isNotEmpty()) leaks[page] = bad
         }
 
