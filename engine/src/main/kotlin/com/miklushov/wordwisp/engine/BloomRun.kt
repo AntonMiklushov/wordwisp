@@ -19,10 +19,13 @@ object BloomRules {
     /** HP lost per second at [stage]. A full bar lasts 300 s at stage 1. */
     fun drainPerSecond(stage: Int): Double = (1 + 2.5 * ln(stage.toDouble())) / 300.0
 
-    /** Grid word gains start at 75% or more and fall logarithmically with stage. Bonuses restore half. */
+    /** HP gain of a grid word, or with [bonus] of an off-grid answer-list word. */
     fun restore(length: Int, bonus: Boolean, stage: Int): Double =
-        (0.75 + 0.1 * (length - 3)).coerceAtMost(1.0) / (1 + 0.6 * ln(stage.toDouble())) *
-            if (bonus) 0.5 else 1.0
+        restore(length, if (bonus) 0.5 else 1.0, stage)
+
+    /** Grid gains start at 75% or more and fall logarithmically with stage; [factor] is 1.0, 0.5 or 0.3. */
+    internal fun restore(length: Int, factor: Double, stage: Int): Double =
+        (0.75 + 0.1 * (length - 3)).coerceAtMost(1.0) / (1 + 0.6 * ln(stage.toDouble())) * factor
 
     /** round5(base(length) × rarity × (1 + flow) × (1 + 0.1 × (stage − 1)) × (bonus ? 0.5 : 1)). */
     fun points(length: Int, rank: Int, flow: Double, stage: Int, bonus: Boolean): Int {
@@ -81,7 +84,12 @@ data class BloomRun(
 
         val scored = text !in found
         var points = if (scored) BloomRules.points(text.length, engine.wordRank(text), run.flow, stage.stage, bonus) else 0
-        val hp = if (scored || grid != null) (run.hp + BloomRules.restore(text.length, bonus, stage.stage)).coerceAtMost(1.0) else run.hp
+        val restoreFactor = when {
+            grid != null -> 1.0
+            engine.isAnswer(text) -> 0.5
+            else -> 0.3
+        }
+        val hp = if (scored || grid != null) (run.hp + BloomRules.restore(text.length, restoreFactor, stage.stage)).coerceAtMost(1.0) else run.hp
         val increment = 0.035 * (text.length - 1) * if (bonus) 0.5 else 1.0
         val flow = if (scored) (run.flow + increment).coerceAtMost(1.0) else run.flow
         val solvedHere = if (grid == null) solved else {

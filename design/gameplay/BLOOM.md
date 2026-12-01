@@ -23,10 +23,12 @@ two words at the next wheel length without dissolving the grid.
 ## Current HP restore rule
 
 At stage `s`, a grid word of length `L` restores
-`min(1, 0.75 + 0.1 × (L − 3)) / (1 + 0.6 × ln(s))` bars. Bonus words
-restore half. A word found earlier as a bonus restores the full grid
-amount when traced in its slot. The bar caps at 100%, and the HUD shows
-the amount actually restored. Drain is `(1 + 2.5 × ln(s)) / 300` bars per second.
+`min(1, 0.75 + 0.1 × (L − 3)) / (1 + 0.6 × ln(s))` bars. A bonus word from
+the current language's main answer list restores 50% of that amount.
+Other accepted bonus words, including hidden forms, restore 30%. A word
+found earlier as a bonus restores the full grid amount when traced in
+its slot. The bar caps at 100%, and the HUD shows the amount actually
+restored. Drain is `(1 + 2.5 × ln(s)) / 300` bars per second.
 
 | Grid word length | Stage 1 | Stage 5 | Stage 10 | Stage 20 |
 |---|---:|---:|---:|---:|
