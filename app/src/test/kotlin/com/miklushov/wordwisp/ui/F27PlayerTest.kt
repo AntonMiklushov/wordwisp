@@ -17,7 +17,10 @@ import com.miklushov.wordwisp.BloomSave
 import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.Stamp
+import com.miklushov.wordwisp.engine.BloomKind
 import com.miklushov.wordwisp.engine.BloomRun
+import com.miklushov.wordwisp.engine.BloomStage
+import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.launchDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -36,22 +39,28 @@ class F27PlayerTest {
     @Test fun bloomingSetByCrossingCanResume() = runAndroidComposeUiTest<ComponentActivity> {
         val host = requireNotNull(activity)
         val engine = host.motionEngine()
-        var run = BloomRun.start(engine, 11L, 0)
-        while (run.stage.stage < 22) {
-            check(run.ended == null) { "Bloom ended before the crossing fixture at stage 22" }
-            val word = run.stage.words[run.stage.words.indices.first { it !in run.solved }].word
-            run = run.submit(engine, word, run.at + 1_000).first
-        }
-        run = run.submit(engine, "sir", run.at + 1_000).first
-        val before = run
-        run = run.submit(engine, "tie", run.at + 1_000).first
-        assertEquals(setOf("set", "tie"), run.found - before.found)
-        val store = ProgressStore(host.getSharedPreferences("f27-crossing", Context.MODE_PRIVATE))
+        // LORD finishes LED through crossings, while OLIVE keeps the stage open.
+        val words = listOf(
+            Placed("evil", 1, 0, 0), Placed("dive", 2, 0, 0), Placed("led", 0, 0, 1),
+            Placed("lord", 0, 0, 0), Placed("olive", 4, 0, 0),
+        )
+        val stage = BloomStage(
+            5, BloomKind.GROW, "deilorv", words, added = listOf("lord", "olive"),
+            dissolved = emptyList(), tabu = listOf("deilorv"), used = words.map { it.word }, ops = 0, tried = 0,
+        )
+        val before = BloomRun.start(engine, 11L, 0).copy(stage = stage)
+            .submit(engine, "evil", 1_000).first.submit(engine, "dive", 2_000).first
+        val run = before.submit(engine, "lord", 3_000).first
+        assertEquals(setOf("evil", "dive"), before.found)
+        assertEquals(setOf("led", "lord"), run.found - before.found)
+        assertEquals(stage, run.stage)
+        val prefs = host.getSharedPreferences("f27-crossing", Context.MODE_PRIVATE)
+        val store = ProgressStore(prefs)
         val save = BloomSave(run, Stamp(run.at, run.at, 1))
         runBlocking {
             assertEquals(save, store.saveBloom(save, false, null))
             assertEquals("A run with a word filled by crossings must resume after reopening",
-                run, store.bloom()?.run)
+                run, ProgressStore(prefs).bloom()?.run)
         }
     }
 
