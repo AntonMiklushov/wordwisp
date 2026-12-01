@@ -90,7 +90,7 @@ class F32PlayerTest {
             check(assets.open("ru/$name.bin").use { it.read() } >= 0)
         }
         app {
-            motionTag("lang:ru").performClick()
+            selectFirstLaunchLanguage("ru")
             open(tag)
             assertCyrillicWheel(mode)
         }

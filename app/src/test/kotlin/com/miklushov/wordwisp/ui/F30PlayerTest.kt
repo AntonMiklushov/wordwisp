@@ -22,12 +22,12 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "en-rUS-w450dp-h1100dp-port-notnight-mdpi")
 class F30PlayerTest {
     @Test fun russianFirstLaunchBloomIsCyrillic() = app {
-        click("lang:ru")
+        selectFirstLaunchLanguage("ru")
         assertCyrillicBloom("first launch")
     }
 
     @Test fun bloomAfterSwitchingFromEnglishIsCyrillic() = app {
-        click("lang:en")
+        selectFirstLaunchLanguage("en")
         open("mode:bloom"); await("wheel")
         back()
         click("settings"); click("setting:language"); back()
@@ -36,12 +36,12 @@ class F30PlayerTest {
 
     @Test @Config(qualifiers = "ru-rRU-w450dp-h1100dp-port-notnight-mdpi")
     fun russianPhoneBloomIsCyrillic() = app {
-        click("lang:ru")
+        selectFirstLaunchLanguage("ru")
         assertCyrillicBloom("on a Russian-locale phone")
     }
 
     @Test fun bloomAfterRestartIsCyrillic() = app {
-        click("lang:ru")
+        selectFirstLaunchLanguage("ru")
         await("home-screen")
         runOnUiThread { requireNotNull(activity).recreate() }
         waitForIdle()
@@ -50,7 +50,7 @@ class F30PlayerTest {
 
     @Test @Config(qualifiers = "ru-rRU-w450dp-h1100dp-port-notnight-mdpi")
     fun englishGameOnRussianPhoneShowsEnglishUi() = app {
-        click("lang:en")
+        selectFirstLaunchLanguage("en")
         await("home-screen"); waitForIdle()
         val texts = onAllNodes(SemanticsMatcher("any text") { it.config.getOrNull(SemanticsProperties.Text) != null }, useUnmergedTree = true)
             .fetchSemanticsNodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { t -> t.text } }
