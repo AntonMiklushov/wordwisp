@@ -5,6 +5,7 @@ import android.os.Build
 import android.view.HapticFeedbackConstants as Haptic
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.*
 import kotlin.math.*
 import kotlin.random.Random
@@ -24,16 +25,29 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
     LocalFeedback.current?.let { return it }
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val sound = remember { ClickPlayer() }
-    var prepared by remember { mutableStateOf(false) }
-    if (settings.sound && !prepared) {
-        SideEffect { prepared = true }
+    val lifecycle = activityLifecycle()
+    var sound by remember { mutableStateOf<ClickPlayer?>(null) }
+    DisposableEffect(lifecycle, settings.sound) {
+        fun close() {
+            sound?.close()
+            sound = null
+        }
+        if (lifecycle == null && settings.sound) sound = ClickPlayer()
+        observe(lifecycle, dispose = ::close) { event ->
+            if (event == Lifecycle.Event.ON_START && settings.sound) sound = ClickPlayer()
+            if (event == Lifecycle.Event.ON_STOP) {
+                scope.coroutineContext.cancelChildren()
+                close()
+            }
+        }
     }
-    if (prepared) LaunchedEffect(sound) { withContext(Dispatchers.Default) { sound.prepare() } }
-    DisposableEffect(sound) { onDispose(sound::close) }
-    return remember(view, sound, scope, settings.sound, settings.haptics) {
+    sound?.let { player ->
+        LaunchedEffect(player) { withContext(Dispatchers.Default) { player.prepare() } }
+    }
+    return remember(view, lifecycle, scope, settings.haptics) {
         feedback@{ beat, index ->
-            if (settings.sound) sound.play(beat, index)
+            if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return@feedback
+            sound?.play(beat, index)
             if (!settings.haptics) return@feedback
             val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
             val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY
@@ -83,7 +97,10 @@ private class ClickPlayer {
     @Synchronized
     fun close() {
         closed = true
-        bank.values.flatten().forEach { it?.release() }
+        bank.values.flatten().filterNotNull().forEach {
+            runCatching { it.stop() }
+            it.release()
+        }
         bank = emptyMap()
     }
 }

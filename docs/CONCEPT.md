@@ -118,10 +118,11 @@ Working name. A survival mode where the grid grows.
   hints. Shuffle is free.
 - Words get longer and rarer with each stage.
 - There is no pause. Time keeps running while the app is in the
-  background or closed: on return, HP is recomputed from the elapsed time,
-  and if it reached zero the run ended at that moment. Within one device
-  boot, elapsed time is the monotonic-clock delta; across a reboot it is
-  `max(0, wall-clock delta)`. A run survives an app restart.
+  background and while the game menu is open. On return, HP is recomputed
+  from elapsed time. If HP reached zero, the run ended at that moment.
+  Within one device boot, elapsed time is the monotonic-clock delta.
+  Across a reboot it is `max(0, wall-clock delta)`. Closing the app
+  records any running Bloom score and ends the run.
 - Score is the point of the mode: players come back to beat their best.
   The scoring rules are in Bloom scoring below.
 - Score feedback: a floating `+points` rises from each found word into the
@@ -449,8 +450,11 @@ setting and has its own off switch.
 ### Flow
 
 - Cold start to playable in under one second on a mid-range phone.
-- The app resumes exactly where the player left off: a cold launch
-  reopens the open board, mid-level included.
+- Switching apps or restoring an Android-saved session keeps the board
+  and progress. After closing the app (including swiping it away), a cold
+  launch opens Home and clears unfinished games in both languages.
+  Completed results, stats, streaks, Endless counters, Bloom scores,
+  settings, and Custom editor drafts are kept.
 - Endless advances to the next level after a short pause, with no
   confirmation dialogs.
 - On first launch, choosing a language opens a short interactive tutorial
@@ -459,7 +463,7 @@ setting and has its own off switch.
   find the two crossing words and tap Play. Either action takes them to
   Home and marks the tutorial done. Returning players can open it from
   Settings → How to play. The instructions adapt to tap mode.
-- No dialogs during play. Settings changes apply immediately.
+- Settings changes apply immediately.
 
 ### Tuning
 
@@ -510,7 +514,13 @@ Candidate metrics, to be tuned against levels the owner rates:
   picker, Bloom, Custom grid, Stats, Settings.
 - **Grid editor:** draw a shape, see rule violations live, generate,
   share or enter a shape code.
-- **Game:** grid, current word, wheel, Shuffle, Hint, bonus counter.
+- **Game:** grid, current word, wheel, Shuffle, Hint, bonus counter,
+  and a top-right menu. The menu opens a bottom sheet with Continue,
+  Start over, and Main menu. Back or tapping the dimmed area continues
+  play. Main menu returns Home and keeps the board. Start over clears
+  found words, bonuses, hints, and time on the same puzzle. In Bloom it
+  records the current run and starts a new one with a fresh seed.
+  The tutorial uses its own close button.
 - The **Result** screen puts words, bonus count, and time at the top. Home
   sits above the primary action in the bottom thumb zone. Daily and custom
   puzzles offer Share, Endless offers Next, and Bloom offers Play again.

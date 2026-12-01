@@ -192,7 +192,7 @@ internal fun App(
                 }
                 "bloom" -> {
                     if (engine == null) Loading(engineResult, R.string.bloom_unavailable)
-                    else BloomScreen(engine, store, now, monotonic, bootCount) { open("home", dismissBloom = true) }
+                    else BloomScreen(engine, store, now, monotonic, bootCount, home) { open("home", dismissBloom = true) }
                 }
                 "custom" -> if (engine == null) Loading(engineResult, R.string.puzzle_unavailable)
                 else CustomScreen(engine, onPlay = { level, code ->
@@ -364,19 +364,32 @@ private fun PuzzleScreen(
                 }
             }
         }
-        PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = 1f - resultMotion.value.coerceIn(0f, 1f) },
-            progressState, subtitle, showRule = showRule,
-            onProgress = {
-                val stamped = it.copy(inputDate = today(), dailyEligible = kind == "daily")
-                progressState.value = stamped
-                store.saveProgress(progressKey, stamped, route, currentElapsed())
+        var restarts by rememberSaveable { mutableIntStateOf(0) }
+        val restartMotion = eventMotion(restarts.takeIf { it > 0 }, .45f, 1f, tween(185))
+        key(restarts) {
+            PlayGame(level, Modifier.testTag("game").graphicsLayer {
+                alpha = (1f - resultMotion.value.coerceIn(0f, 1f)) * restartMotion.value
+            }, progressState, subtitle, showRule = showRule, onHome = home, onRestart = {
+                store.restartBoard(progressKey)
+                progressState.value = GameProgress(level.reveal.toSet())
+                elapsed = 0L
+                started = SystemClock.uptimeMillis().takeUnless {
+                    lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false
+                }
+                restarts++
             },
-            onSolved = {
-                pause()
-                result = store.finish(progressKey, day.takeIf { progress.dailyEligible }, progress.inputDate ?: today(), progress, elapsed)
-            }, onCelebrated = { showResult = true }) { word, found, respond ->
-            val bonuses = (progress.bonus + progress.hidden).map(String::lowercase)
-            respond(boardEngine.classify(level, word, found + bonuses))
+                onProgress = {
+                    val stamped = it.copy(inputDate = today(), dailyEligible = kind == "daily")
+                    progressState.value = stamped
+                    store.saveProgress(progressKey, stamped, route, currentElapsed())
+                },
+                onSolved = {
+                    pause()
+                    result = store.finish(progressKey, day.takeIf { progress.dailyEligible }, progress.inputDate ?: today(), progress, elapsed)
+                }, onCelebrated = { showResult = true }) { word, found, respond ->
+                val bonuses = (progress.bonus + progress.hidden).map(String::lowercase)
+                respond(boardEngine.classify(level, word, found + bonuses))
+            }
         }
     }
     if (showResult) {
@@ -623,7 +636,8 @@ internal fun PlayGame(
     level: Level, modifier: Modifier, progressState: MutableState<GameProgress>, subtitle: String? = null,
     hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress) -> Unit = {}, onSolved: (() -> Unit)? = null,
     onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false, showRule: Boolean = false,
-    demoWord: String? = null, submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
+    demoWord: String? = null, onHome: (() -> Unit)? = null, onRestart: () -> Unit = {},
+    submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
     val tapMode = LocalGameSettings.current.tapMode
@@ -724,7 +738,7 @@ internal fun PlayGame(
             val minGridHeight = (16 + 24 * rows + 4 * (rows - 1)).dp
             val compactHeader = (height - minGridHeight - minimumWheel - minWord).coerceIn(0.dp, fullHeader)
             val desiredHeader = if (horizontal != null) fullHeader else compactHeader.takeIf { it >= 32.dp } ?: 0.dp
-            val stackHeader = if (timed) maxOf(desiredHeader, minOf(height, 48.dp)) else desiredHeader
+            val stackHeader = if (timed || onHome != null) maxOf(desiredHeader, minOf(height, 48.dp)) else desiredHeader
             val stackHeight = height - stackHeader
             val stackRoom = if (belowHinge != null) height - belowHinge else
                 (stackHeight - minGridHeight).coerceAtLeast(minimumWheel + minWord)
@@ -767,6 +781,7 @@ internal fun PlayGame(
             val currentCamera by rememberUpdatedState(camera)
 
             val headerSize = Modifier.size(if (vertical != null) gridWidth else width, header)
+                .padding(end = if (onHome != null && vertical == null) 52.dp else 0.dp)
             if (hud != null) Box(headerSize, contentAlignment = Alignment.Center) { hud() }
             else if (header >= 32.dp) Row(headerSize.padding(horizontal = 20.dp),
                 Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -852,6 +867,8 @@ internal fun PlayGame(
                     BonusWords(progress.bonus.ifEmpty { listOf(stringResource(R.string.no_bonus_words)) }, p)
                 }
             }
+            if (onHome != null && !finishing()) GameMenu(p, onHome, onRestart,
+                Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
         }
     }
 }

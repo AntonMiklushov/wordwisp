@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.content.res.AssetManager
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,7 +32,13 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         val prefs = getSharedPreferences(PROGRESS_PREFS, MODE_PRIVATE)
         val app = applicationContext
-        prefs.gameLanguage(bloomPreferences(prefs))?.let { EngineAssets.load(app, it) }
+        val bloomPrefs = bloomPreferences(prefs)
+        prefs.gameLanguage(bloomPrefs)?.let { EngineAssets.load(app, it) }
+        if (savedInstanceState == null) runBlocking {
+            ProgressStore.closeSession(prefs, bloomPrefs) {
+                Stamp(System.currentTimeMillis(), SystemClock.elapsedRealtime(), app.bootCount())
+            }
+        }
         setContent {
             App(prefs, LocalDate::now) { language ->
                 key(language) {
@@ -153,6 +160,21 @@ internal class ProgressStore(
 
     companion object {
         @JvmField @Volatile internal var endlessSaltForTests: (() -> Long)? = null
+
+        suspend fun closeSession(prefs: SharedPreferences, bloomPrefs: SharedPreferences, clock: () -> Stamp) {
+            val keys = prefs.all.keys
+            val edit = prefs.edit()
+            for (name in keys) {
+                val key = name.removePrefix("ru:")
+                val prefix = name.removeSuffix(key)
+                if (key == "active-board" || key.startsWith("elapsed:") ||
+                    (key.startsWith("progress:") && prefix + "result:" + key.removePrefix("progress:") !in keys)) {
+                    edit.remove(name)
+                }
+            }
+            edit.apply()
+            for (language in listOf("en", "ru")) ProgressStore(prefs, language, bloomPrefs).endBloom(clock)
+        }
     }
 
     private fun endlessSalt(): Long = synchronized(prefs) {
@@ -292,6 +314,8 @@ internal class ProgressStore(
         prefs.edit().putString(prefKey("progress:$key"), progress.encode()).putString(prefKey("active-board"), route)
             .putLong(prefKey("elapsed:$key"), millis).apply()
 
+    fun restartBoard(key: String) = prefs.edit().remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).apply()
+
     fun markPlayed(day: Int) = prefs.edit().putDays("played", days("played") + day).apply()
     fun hasDailyResult(day: Int) = prefs.contains(prefKey("result:daily:$day"))
     fun result(key: String) = array("result:$key") { GameResult(getLong(0), getInt(1)) }
@@ -380,7 +404,22 @@ internal class ProgressStore(
     suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
         bloomWrites.withLock { writeBloom(state, record, confirmed) }
 
-    private suspend fun writeBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
+    suspend fun endBloom(clock: () -> Stamp, visible: BloomSave? = null) {
+        withContext(Dispatchers.IO) {
+            bloomWrites.withLock {
+                val current = visible ?: savedBloom() ?: return@withLock
+                if (current.run.ended != null) return@withLock
+                val stamp = clock()
+                val run = current.run.advance(current.time(stamp))
+                val ended = if (run.ended != null) run else run.copy(hp = 0.0, ended = run.at)
+                writeBloom(current.update(ended, stamp), true, null, consume = true)
+            }
+        }
+    }
+
+    private suspend fun writeBloom(
+        state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?, consume: Boolean = false,
+    ): BloomSave? =
         withContext(Dispatchers.IO + NonCancellable) {
             val top = if (record) bloomScores() else emptyList()
             val save = state.copy(personalBest = state.personalBest ||
@@ -391,7 +430,9 @@ internal class ProgressStore(
                 if (!bloomFile.edit().putString(prefKey("bloom-confirmed"), payload).commit()) return@withContext null
                 confirmed(save)
             }
-            val edit = bloomFile.edit().putString(prefKey("bloom-run"), payload).remove(prefKey("bloom-confirmed"))
+            val edit = bloomFile.edit()
+            if (consume) edit.remove(prefKey("bloom-run")) else edit.putString(prefKey("bloom-run"), payload)
+            edit.remove(prefKey("bloom-confirmed"))
             if (record) {
                 val date = Instant.ofEpochMilli(checkNotNull(save.run.ended)).atZone(ZoneId.systemDefault()).toLocalDate()
                 val scores = (top + BloomScore(save.run.score, date.toString())).sortedByDescending { it.score }.take(10)

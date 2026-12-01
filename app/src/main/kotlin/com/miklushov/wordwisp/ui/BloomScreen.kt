@@ -32,33 +32,38 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.drop
 
-private data class Input(val stamp: Stamp, val word: String? = null, val reply: ((Int, Trace) -> Unit)? = null, val pause: Boolean = false)
+private data class Input(
+    val stamp: Stamp, val word: String? = null, val reply: ((Int, Trace) -> Unit)? = null,
+    val pause: Boolean = false, val restart: Boolean = false,
+)
 private data class Points(val id: Int = 0, val value: Int = 0, val rare: Boolean = false)
 private class HpGain(val from: Double, val fraction: Double)
 private const val TICK_MS = 250L
 
 @Composable
 internal fun BloomScreen(
-    engine: Engine, store: ProgressStore, now: () -> Long, monotonic: () -> Long, bootCount: () -> Int?, home: () -> Unit,
+    engine: Engine, store: ProgressStore, now: () -> Long, monotonic: () -> Long, bootCount: () -> Int?,
+    home: () -> Unit, dismiss: () -> Unit,
 ) {
-    var attempt by remember { mutableIntStateOf(0) }
+    var previousSeed by remember { mutableStateOf<Long?>(null) }
     var boot by remember { mutableStateOf<Int?>(null) }
     val clock by rememberUpdatedState { Stamp(now(), monotonic(), boot) }
-    val queue = remember(attempt) { Channel<Input>(Channel.UNLIMITED) }
-    val state = remember(attempt) { mutableStateOf<BloomSave?>(null) }
-    val points = remember(attempt) { mutableStateOf(Points()) }
-    val hpGain = remember(attempt) { mutableStateOf<HpGain?>(null) }
-    var failed by remember(attempt) { mutableStateOf(false) }
+    val queue = remember(previousSeed) { Channel<Input>(Channel.UNLIMITED) }
+    val state = remember(previousSeed) { mutableStateOf<BloomSave?>(null) }
+    val points = remember(previousSeed) { mutableStateOf(Points()) }
+    val hpGain = remember(previousSeed) { mutableStateOf<HpGain?>(null) }
+    var failed by remember(previousSeed) { mutableStateOf(false) }
     val ready by remember(state) { derivedStateOf { state.value != null } }
     val live by remember(state) { derivedStateOf { state.value?.run?.ended == null } }
 
     LaunchedEffect(queue, engine) {
         boot = withContext(Dispatchers.IO) { bootCount() }
         val start = clock()
+        val seed = if (start.wall == previousSeed) start.wall + 1 else start.wall
         val loaded = withContext(Dispatchers.Default) {
             runCatching {
                 val saved = store.bloom()
-                (saved ?: BloomSave(BloomRun.start(engine, start.wall, start.wall), start)) to (saved == null)
+                (saved ?: BloomSave(BloomRun.start(engine, seed, start.wall), start)) to (saved == null)
             }
         }
         val (initial, fresh) = loaded.getOrElse { failed = true; return@LaunchedEffect }
@@ -93,6 +98,11 @@ internal fun BloomScreen(
             val current = checkNotNull(state.value)
             val run = current.run
             if (run.ended != null) break
+            if (input.restart) {
+                store.endBloom({ input.stamp }, current)
+                previousSeed = run.seed
+                break
+            }
             val at = current.time(input.stamp)
             val word = input.word
             if (word == null) {
@@ -147,7 +157,9 @@ internal fun BloomScreen(
         }
         if (lifecycle == null) ticks() else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { ticks() }
     }
-    BloomContent(engine, state, points, hpGain, store, home, again = { store.clearBloom(); attempt++ }) { word, reply ->
+    BloomContent(engine, state, points, hpGain, store, home, dismiss,
+        restart = { queue.trySend(Input(clock(), restart = true)) },
+        again = { store.clearBloom(); previousSeed = checkNotNull(state.value).run.seed }) { word, reply ->
         queue.trySend(Input(clock(), word, reply))
     }
 }
@@ -155,7 +167,8 @@ internal fun BloomScreen(
 @Composable
 private fun BloomContent(
     engine: Engine, runState: State<BloomSave?>, points: State<Points>, hpGain: State<HpGain?>, store: ProgressStore,
-    home: () -> Unit, again: () -> Unit, submit: (String, (Int, Trace) -> Unit) -> Unit,
+    home: () -> Unit, dismiss: () -> Unit, restart: () -> Unit, again: () -> Unit,
+    submit: (String, (Int, Trace) -> Unit) -> Unit,
 ) {
     val save = runState.value ?: return
     val run = save.run
@@ -180,16 +193,16 @@ private fun BloomContent(
                 bonus = listed.map { it.uppercase() }, hidden = hidden.map { it.uppercase() }))
         }
         PlayGame(level, Modifier.testTag("game"), progress, hud = { BloomHud(run, points.value, hpGain.value, p) },
-            bloomReset = stage.kind == BloomKind.RESET, showRule = showRule) { word, _, respond ->
+            bloomReset = stage.kind == BloomKind.RESET, showRule = showRule, onHome = home, onRestart = restart) { word, _, respond ->
             submit(word) { evaluatedStage, trace ->
                 respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
             }
         }
     } else {
-        BackHandler(onBack = home)
+        BackHandler(onBack = dismiss)
         val words = pluralStringResource(R.plurals.words, run.words, run.words)
         val stage = stringResource(R.string.bloom_stage, run.stage.stage)
-        Page("bloom-result", p, stringResource(R.string.bloom), home, actions = {
+        Page("bloom-result", p, stringResource(R.string.bloom), dismiss, actions = {
             ShareMenu(p, stringResource(R.string.bloom_share, run.score, stage, words))
             Menu("bloom-again", stringResource(R.string.bloom_again), p, accent = true, onClick = again)
         }) {

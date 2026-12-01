@@ -157,4 +157,7 @@
         <item quantity="one">%1$d of %2$d word found</item>
         <item quantity="other">%1$d of %2$d words found</item>
     </plurals>
+    <string name="game_menu">Menu</string>
+    <string name="menu_restart">Start over</string>
+    <string name="menu_home">Main menu</string>
 </resources>
