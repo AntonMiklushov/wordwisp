@@ -11,6 +11,7 @@ internal fun buildRussianLexicon(data: File): ByteArray {
     require(source.isFile) { "Prepare Russian data with python3 -B design/russian/fetch.py" }
     val alphabet = 'а'..'я'
     val answers = ArrayList<Row>()
+    val sensitiveBonuses = ArrayList<Row>()
     val body = ByteArrayOutputStream()
     val offsets = ArrayList<Int>()
     var count = 0
@@ -18,8 +19,12 @@ internal fun buildRussianLexicon(data: File): ByteArray {
     source.forEachLine(Charsets.UTF_8) { line ->
         val (word, marker, _, rank, flag) = line.split('\t')
         require(word.length in 3..8 && word > previous && word.all { it in alphabet })
-        require(flag in listOf("AB", "B", "H"))
-        if (flag == "AB") answers.add(Row(word, rank.toInt(), marker.toInt().also { require(it in 0..127) }, 3))
+        when (flag) {
+            "AB" -> answers.add(Row(word, rank.toInt(), marker.toInt().also { require(it in 0..127) }, 3))
+            "SB" -> sensitiveBonuses.add(Row(word, rank.toInt(), 0, 2))
+            "B", "H" -> Unit
+            else -> error("Invalid Russian flag for $word: $flag")
+        }
         val prefix = if (count % 32 == 0) {
             offsets.add(body.size())
             0
@@ -39,6 +44,6 @@ internal fun buildRussianLexicon(data: File): ByteArray {
     val strict = answers.filter { it.scowl != 127 }
     val grow = growable(strict, alphabet)
     println("Russian nouns ${answers.size}, bonus forms $count, growable keys ${grow.size}")
-    return AssetBuilder.lexicon((markGrowable(strict, grow) + answers.filter { it.scowl == 127 }).sortedBy(Row::word),
+    return AssetBuilder.lexicon((markGrowable(strict, grow) + answers.filter { it.scowl == 127 } + sensitiveBonuses).sortedBy(Row::word),
         packed.toByteArray())
 }

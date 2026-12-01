@@ -300,7 +300,9 @@ def build(paths, data=DATA):
                         assert 0 <= marker < PRIMARY_ONLY, (word, marker)
                     else:
                         marker = PRIMARY_ONLY
-                hybrid.write(f"{word}\t{marker}\t{count}\t{strict_rank}\t{flag}\n")
+                # Carry sensitive bonus-only entries into the indexed lexicon as well.
+                packed_flag = "SB" if flag == "B" and review.get(word) == "sensitive" else flag
+                hybrid.write(f"{word}\t{marker}\t{count}\t{strict_rank}\t{packed_flag}\n")
 
     stats = dict(
         answers=len(answers), strict_answers=len(strict_answers), eligible_unranked=len(eligible) - len(answers),

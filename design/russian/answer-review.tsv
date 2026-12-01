@@ -71,6 +71,7 @@
 злато	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
 золотник	technical_unit	Older, specialized units or historical denominations outside everyday vocabulary.
 ион	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
+кал	sensitive	Bodily waste term reserved for bonus play.
 карп	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 каф	technical	Specialist, historical, or ambiguous noun reading with limited everyday use.
 кафе	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
@@ -108,16 +109,21 @@
 миро	proper_name	The lowercased spelling mainly evokes a name or title in the relevant corpus sample.
 мороз	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 надежда	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
+наркотик	sensitive	Drug-related term reserved for bonus play.
+негр	sensitive	Racial label unsuitable as a required answer.
 низка	technical	Specialist, historical, or ambiguous noun reading with limited everyday use.
 ниобий	proper_name	The lowercased spelling mainly evokes a name or title in the relevant corpus sample.
 овин	dialect	A regional or outdated variant whose everyday equivalent is more familiar.
 одр	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
 око	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
 опор	technical	Specialist, historical, or ambiguous noun reading with limited everyday use.
+оргия	sensitive	Adult sexual subject matter reserved for bonus play.
 осадка	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 оскар	proper_name	The lowercased spelling mainly evokes a name or title in the relevant corpus sample.
+оспа	sensitive	Serious disease name reserved for bonus play.
 отрок	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
 очкарик	slang	Marked colloquial, dismissive, or nonstandard noun reading left for bonus play.
+очко	sensitive	Crude anatomical reading shares the spelling of the neutral senses.
 папаша	slang	Marked colloquial, dismissive, or nonstandard noun reading left for bonus play.
 пара	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 парок	technical	Specialist, historical, or ambiguous noun reading with limited everyday use.
@@ -129,11 +135,13 @@
 пол	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 полка	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 полон	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
+попка	sensitive	Colloquial anatomical term reserved for bonus play.
 посадник	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
 пошляк	slang	Marked colloquial, dismissive, or nonstandard noun reading left for bonus play.
 рабочий	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 ратник	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
 рать	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
+рвота	sensitive	Bodily-illness term reserved for bonus play.
 риза	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
 роза	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 рой	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
@@ -141,6 +149,7 @@
 роман	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 рот	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 рубище	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
+руда	keep	Ordinary ore reading has Wiktionary examples and an OpenRussian noun translation. Allow split oblique counts.
 сажень	technical_unit	Older, specialized units or historical denominations outside everyday vocabulary.
 сатира	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 сиделец	argot	Criminal or prison jargon, or a colloquial label with no neutral everyday noun reading.
@@ -168,6 +177,7 @@
 тор	proper_name	The lowercased spelling mainly evokes a name or title in the relevant corpus sample.
 торба	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
 треп	slang	Marked colloquial, dismissive, or nonstandard noun reading left for bonus play.
+труп	sensitive	Graphic death-related term reserved for bonus play.
 тупица	slang	Marked colloquial, dismissive, or nonstandard noun reading left for bonus play.
 урка	argot	Criminal argot for a habitual offender.
 уток	technical	The textile reading competes with the common genitive plural of утка.
@@ -187,5 +197,3 @@
 юпитер	proper_name	The lowercased spelling mainly evokes a name or title in the relevant corpus sample.
 яма	keep	Established everyday noun reading. It may use shared oblique counts, with no headword credit.
 ясак	archaic	Dated, historical-register, or poetic noun readings kept as bonus words.
-руда	keep	Ordinary ore reading has Wiktionary examples and an OpenRussian noun translation. Allow split oblique counts.
-негр	sensitive	Racial label unsuitable as a required answer.
