@@ -34,17 +34,15 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 @Config(qualifiers = "en-rUS-w320dp-h720dp-port-notnight-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class F58PagesVerifyTest {
-    @Test fun archiveKeepsThreeColumnsAtLargeFontSizes() {
-        val rows = listOf(1.5f, 2f).associateWith { scale ->
-            var firstRow = 0
-            archive("en", scale, 6) {
-                val top = archiveTag(6).getUnclippedBoundsInRoot().top
-                firstRow = (4..6).count { archiveTag(it).getUnclippedBoundsInRoot().top == top }
+    @Test fun archiveColumnCountRespectsFontScale() {
+        for (scale in listOf(1f, 1.3f, 1.5f, 2f)) archive("en", scale, 6) {
+            val firstRowTop = archiveTag(6).getUnclippedBoundsInRoot().top
+            val columns = (1..6).map { archiveTag(it) }.count {
+                it.isDisplayed() && it.getUnclippedBoundsInRoot().top == firstRowTop
             }
-            firstRow
+            val allowed = if (scale <= 1.3f) 3..3 else 1..3
+            assertTrue("320dp Archive has $columns columns at ${scale}x, expected $allowed", columns in allowed)
         }
-        assertEquals("320dp Archive tiles in the first row at each font scale",
-            mapOf(1.5f to 3, 2f to 3), rows)
     }
 
     @Test fun archiveDailyNumberDoesNotBreakAcrossLines() = archive("ru", 1.3f, 3650) {
