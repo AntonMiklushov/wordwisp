@@ -808,11 +808,11 @@ internal fun PlayGame(
                             if (!reducedMotion) {
                                 val duration = if (timed) 190 else 240
                                 val stagger = if (timed) 16 else 24
-                                flights += hit.zip(starts).mapIndexedNotNull { i, (cell, start) ->
-                                    if (cell in progress.revealed) return@mapIndexedNotNull null
-                                    Flight(level.step, cell, cells.getValue(cell), start - origin, play.wheel,
-                                        duration, i * stagger, startDisc = i == 0)
-                                }
+                                flights += hit.zip(starts).filter { (cell, _) -> cell !in progress.revealed }
+                                    .mapIndexed { i, (cell, start) ->
+                                        Flight(level.step, cell, cells.getValue(cell), start - origin, play.wheel,
+                                            duration, i * stagger, startDisc = i == 0)
+                                    }
                             }
                             update(progress.copy(revealed = progress.revealed + hit))
                             if (timed && found.names.size == total) {
@@ -895,20 +895,30 @@ private fun FlyLetter(flight: Flight, camera: BoardCamera, p: Palette, onLanded:
         onLanded()
     }
     val side = maxOf(1.dp, flight.wheel * (2 * wheelDiscRadius(flight.startDisc) / 300))
+    val glyphSize = wheelGlyphSize(flight.wheel)
+    val landingGlyphScale = gridGlyphSize(camera.side).toFloat() / glyphSize
+    val landingDiscScale = camera.side.dp / side
+    fun fraction() = motionFraction(elapsed.value, flight.delay, flight.duration)
+    fun discScale(t: Float) = 1 + (landingDiscScale - 1) * t
     Box(Modifier.size(side).graphicsLayer {
-        val time = elapsed.value - flight.delay
-        val t = motionFraction(elapsed.value, flight.delay, flight.duration)
+        val t = fraction()
         val to = camera.at(flight.cell).let { Offset(it.x.dp.toPx(), it.y.dp.toPx()) }
         val center = flight.from + (to - flight.from) * t
         translationX = center.x - size.width / 2
         translationY = center.y - size.height / 2
-        uniformScale(1 + (camera.side.dp / side - 1) * t)
+        uniformScale(discScale(t))
         // Removal reveals the matching grid glyph in the same composition.
-        alpha = if (time >= 0f) 1f else 0f
+        alpha = if (elapsed.value >= flight.delay) 1f else 0f
     }.background(p.accent, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-        Label(flight.letter, wheelGlyphSize(flight.wheel), p.onAccent, fixed = true)
+        Label(flight.letter, glyphSize, p.onAccent, Modifier.graphicsLayer {
+            val t = fraction()
+            // The disc and the glyph land at different scales.
+            uniformScale((1 + (landingGlyphScale - 1) * t) / discScale(t))
+        }, fixed = true)
     }
 }
+
+private fun gridGlyphSize(side: Float) = (side * .5f).toInt().coerceAtLeast(1)
 
 private data class FoundWords(val names: Set<String>, val filled: Set<Cell>)
 private data class GridExtent(val cols: Int, val rows: Int, val center: Offset)
@@ -1075,7 +1085,7 @@ private fun Crossword(
                 val state = stringResource(if (solved) R.string.found else if (hinted) R.string.revealed else R.string.empty)
                 val position = stringResource(R.string.across_row_column, cell.r - firstRow + 1, cell.c - firstColumn + 1)
                 val description = if (shown) stringResource(R.string.cell_letter_position, letter, position) else position
-                Label(if (shown) letter else "", side.value.times(.5f).toInt().coerceAtLeast(1),
+                Label(if (shown) letter else "", gridGlyphSize(side.value),
                     if (solved) p.onAccent else p.ink, Modifier.matchParentSize()
                         .then(if (live) Modifier.testTag("cell:${cell.r}:${cell.c}").semantics {
                             stateDescription = state

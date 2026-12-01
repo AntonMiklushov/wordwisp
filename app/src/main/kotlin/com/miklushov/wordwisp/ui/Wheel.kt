@@ -62,6 +62,7 @@ internal fun PlayArea(
     val touchRadius = minOf(maxOf(44 * unit, target / 2), spacing / 2)
     val sampleHit by rememberUpdatedState(touchRadius)
     val dragHit by rememberUpdatedState(minOf(wheelDiscRadius(start = false) * unit, touchRadius))
+    val startDragHit by rememberUpdatedState(minOf(wheelDiscRadius(start = true) * unit, touchRadius))
     val center = Offset(wheelSize / 2, wheelSize / 2)
     fun position(turn: Float) = center + radial(ring, 2 * PI * turn - PI / 2)
     val centers = remember(wheelSize, ring, pitches) { letters.indices.map { position(it.toFloat() / pitches) } }
@@ -90,14 +91,14 @@ internal fun PlayArea(
     }
     val departing = remember { mutableStateListOf<WheelGlyph>() }
     fun visibleGlyph(slot: Int) = glyphs[order[slot]].scale.value > 0f
-    fun hitAt(point: Offset, slots: List<Int>, hitRadius: Float = sampleHit): Int? {
+    fun hitAt(point: Offset, slots: List<Int>): Int? {
         if (departing.any { glyph ->
             val radius = sampleHit * abs(glyph.scale.value)
             radius > 0f && (currentPosition(glyph.turn.value) - point).getDistanceSquared() <= radius * radius
         }) return null
         val positions = drawnCenters
         val slot = slots.minByOrNull { (positions[it] - point).getDistanceSquared() } ?: return null
-        return slot.takeIf { (positions[it] - point).getDistanceSquared() <= hitRadius * hitRadius }
+        return slot.takeIf { (positions[it] - point).getDistanceSquared() <= sampleHit * sampleHit }
     }
     var dismissed by remember { mutableStateOf<DismissedTrace?>(null) }
     val bonusFlights = remember { mutableStateListOf<BonusFlight>() }
@@ -325,6 +326,7 @@ internal fun PlayArea(
                     // Letters appearing during this drag should not intercept it.
                     val visibleSlots = order.indices.reversed().filter(::visibleGlyph)
                     val first = hitAt(down.position, visibleSlots) ?: return@awaitEachGesture
+                    fun dragRadius(slot: Int) = if (slot == first) startDragHit else dragHit
                     dismissed = null
                     finger = down.position
                     var dragging = !currentTapMode
@@ -349,21 +351,15 @@ internal fun PlayArea(
                                 // Avoid sweeping from a pre-resize finger position.
                                 dwell?.cancel()
                                 if (point.position != point.previousPosition)
-                                    hitAt(point.position, visibleSlots, dragHit)?.let(::select)
+                                    hitAt(point.position, visibleSlots)?.let {
+                                        if ((drawnCenters[it] - point.position).getDistance() <= dragRadius(it)) select(it)
+                                    }
                             } else if (dragging) {
                                 val positions = drawnCenters
                                 point.segments { from, to ->
-                                    val move = to - from
-                                    sweep(from, to, positions, dragHit) { if (it in visibleSlots) select(it) }
-                                    if (move != Offset.Zero) {
+                                    if (from != to) {
                                         lastSample = from
-                                        hitAt(to, visibleSlots)?.let { slot ->
-                                            val toward = positions[slot] - to
-                                            val ahead = move.x * toward.x + move.y * toward.y
-                                            val across = abs(move.x * toward.y - move.y * toward.x)
-                                            if (ahead > across && across <= dragHit * move.getDistance())
-                                                select(slot)
-                                        }
+                                        sweep(from, to, positions, ::dragRadius) { if (it in visibleSlots) select(it) }
                                     }
                                 }
                             }
@@ -372,7 +368,13 @@ internal fun PlayArea(
                             val movingAway = slot?.let {
                                 val move = point.position - lastSample
                                 val toward = drawnCenters[it] - point.position
-                                move.x * toward.x + move.y * toward.y < -slop / 8 * move.getDistance()
+                                val distance = toward.getDistance()
+                                val past = -(move.x * toward.x + move.y * toward.y)
+                                val length = move.getDistanceSquared()
+                                // A long sample can pass the closest point and still end nearer than it began.
+                                distance > (toward + move).getDistance() + slop / 8 ||
+                                    (past > 0f && past < length &&
+                                        distance > (toward + move * (past / length)).getDistance() + slop / 3)
                             } == true
                             if (!point.pressed && slot != null && !movingAway &&
                                 (point.position != lastSample || (dwell?.isActive == true && slot == dwellSlot))
@@ -541,12 +543,12 @@ internal inline fun PointerInputChange.segments(visit: (Offset, Offset) -> Unit)
     visit(from, position)
 }
 
-private inline fun sweep(from: Offset, to: Offset, centers: List<Offset>, hit: Float, select: (Int) -> Unit) {
-    if (from == to) return
+private inline fun sweep(from: Offset, to: Offset, centers: List<Offset>, radius: (Int) -> Float, select: (Int) -> Unit) {
     val delta = to - from
     val length = delta.getDistanceSquared()
     centers.mapIndexedNotNull { slot, center ->
         val start = from - center
+        val hit = radius(slot)
         val distance = start.getDistanceSquared() - hit * hit
         val projection = start.x * delta.x + start.y * delta.y
         val discriminant = projection * projection - length * distance
