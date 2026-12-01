@@ -835,10 +835,11 @@ internal fun PlayGame(
                 val target = if (growth != null && flight.step == growth.old.step) growth.old.camera else camera
                 FlyLetter(flight, target, p) { flights = flights - flight }
             }
-            if (showBonus) Popup(Alignment.Center, onDismissRequest = { showBonus = false },
+            fun closeBonus() { feedback(Beat.Back, 0); showBonus = false }
+            if (showBonus) Popup(Alignment.Center, onDismissRequest = ::closeBonus,
                 properties = PopupProperties(focusable = true)) {
                 Column(Modifier.widthIn(min = 160.dp).heightIn(max = height * .7f).background(p.surface, RoundedCornerShape(16.dp))
-                    .clickable { showBonus = false }.verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    .clickable(onClick = ::closeBonus).verticalScroll(rememberScrollState()).padding(20.dp)) {
                     Label(stringResource(R.string.bonus_words), 17, p.ink, bold = true)
                     for (word in progress.bonus.ifEmpty { listOf(stringResource(R.string.no_bonus_words)) }) Label(word, 16, p.ink)
                 }
