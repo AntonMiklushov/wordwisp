@@ -110,10 +110,12 @@ Working name. A survival mode where the grid grows.
 - HP starts at half a bar and drains continuously at
   `(1 + 2.5 × ln(stage)) / 300` bars per second. A grid word restores
   `min(1, 0.75 + 0.1 × (length − 3)) / (1 + 0.6 × ln(stage))` of the bar:
-  almost a full bar at stage 1, about a third at stage 10. Bonus words
-  restore half as much. A word found earlier as a bonus restores full grid HP when it
-  later fills a slot and scores only once. A miss costs nothing. There
-  are no hints. Shuffle is free.
+  almost a full bar at stage 1, about a third at stage 10. A bonus word
+  from the current language's main answer list restores 50% of the grid
+  amount. Other accepted bonus words, including hidden forms, restore 30%.
+  A word found earlier as a bonus restores full grid HP when it later
+  fills a slot and scores only once. A miss costs nothing. There are no
+  hints. Shuffle is free.
 - Words get longer and rarer with each stage.
 - There is no pause. Time keeps running while the app is in the
   background or closed: on return, HP is recomputed from the elapsed time,

@@ -72,6 +72,7 @@ class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     internal fun classify(stage: BloomStage, traced: String, found: Set<String>): Trace =
         lex.classify(stage.words, stage.wheel, traced, found)
     internal fun normalize(word: String): String = lex.alphabet.normalize(word)
+    internal fun isAnswer(normalized: String): Boolean = lex.has(lex.id(normalized), ANSWER)
     fun wordRank(word: String): Int = lex.rank.getOrElse(
         lex.id(if (lex.alphabet == Alphabet.RUSSIAN) normalize(word) else word),
     ) { 0 }
