@@ -47,10 +47,11 @@ sh ./gradlew :tools:run
 The fetch validates the small source files and, if the validated cache is
 missing, streams the two pinned Google Books shards. The build writes `data/surface-counts.tsv.gz` as a smaller cache of dictionary-matched counts. With that cache present, remove the two shard aggregates to reclaim disk space. To rebuild with an expanded dictionary or changed rejection policy, stream both shards again. Data files and benchmark caches are ignored by Git.
 
-Both Daily archives are append-only by default. For an authorized pre-release
-rebuild of the Russian archive, run
-`sh ./gradlew :tools:run --args=--regenerate-ru-dailies`. This preserves the
-English archive.
+Both Daily archives are append-only by default. The owner ruling of
+2026-12-01 authorized rebuilding all 3,650 Russian preview Dailies with
+`sh ./gradlew :tools:run --args=--regenerate-ru-dailies` after the answer
+review. This preserves the English archive. The Russian archive becomes
+append-only again starting with the next public release.
 
 - Normalize case and fold Ё to Е before lookup and deduplication. Proper
   names and abbreviations do not supply accepted forms, but matching
