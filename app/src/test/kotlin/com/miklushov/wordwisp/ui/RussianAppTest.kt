@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import com.miklushov.wordwisp.ENDLESS_SALT_KEY
 import com.miklushov.wordwisp.MainActivity
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.engine.Level
@@ -60,10 +61,9 @@ class RussianAppTest {
         val level = Level(Tier.HARD, "карточка", "карточка",
             listOf(Placed("карточка", 0, 0, 0), Placed("кот", 0, 0, 1)), emptyList(), emptyList(), 0.0, 0, 0)
         val route = "endless:HARD:0"
-        store.rememberLevel(route, level, route)
+        store.rememberLevel(route, level)
     }) {
-        await("wheel")
-        waitForIdle()
+        openPuzzle("tier:HARD")
         val inGame = hasAnyAncestor(hasTestTag("game"))
         onNode(hasText("0") and inGame, useUnmergedTree = true).assertIsDisplayed()
         motionTrace("КОТА")
@@ -79,17 +79,15 @@ class RussianAppTest {
         test: AndroidComposeUiTest<MainActivity>.(ProgressStore) -> Unit,
     ) {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("wordwisp", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putBoolean("sound", false).putBoolean("haptics", false).commit())
+        check(prefs.edit().clear().putLong(ENDLESS_SALT_KEY, 1L)
+            .putBoolean("sound", false).putBoolean("haptics", false).commit())
         val store = ProgressStore(prefs, "ru")
         seed(store)
         val launch = LocalDate.of(2026, 11, 30).atTime(12, 0).atZone(ZoneId.systemDefault())
         SystemClock.setCurrentTimeMillis(launch.toInstant().toEpochMilli())
         runAndroidComposeUiTest<MainActivity> {
             motionTag("lang:ru").assertIsDisplayed().assertTextEquals("Русский").performClick()
-            // A seeded active board opens directly; otherwise first launch shows the tutorial.
-            fun shown(tag: String) = onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-            waitUntil(timeoutMillis = 10_000) { shown("tutorial-close") || shown("wheel") }
-            if (shown("tutorial-close")) closeTutorial()
+            closeTutorial()
             test(store)
         }
     }

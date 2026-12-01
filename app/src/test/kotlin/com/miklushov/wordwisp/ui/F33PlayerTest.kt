@@ -42,7 +42,7 @@ class F33PlayerTest {
         store.saveProgress(key, stale, key, 999_000)
         runEmptyComposeUiTest {
             repeat(2) {
-                ActivityScenario.launch(MainActivity::class.java).use {
+                restoreActivityWithSeededRoute().use {
                     assertWheel(fresh.wheel)
                     assertEquals(GameProgress(fresh.reveal.toSet()), store.progress(key, fresh))
                     assertTrue("Stale Daily time survived", store.elapsed(key) < 999_000)
@@ -89,7 +89,7 @@ class F33PlayerTest {
         store.saveProgress(key, solved, key, 61_000)
         store.finish(key, null, launchDate, solved, 61_000)
         runEmptyComposeUiTest {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            restoreActivityWithSeededRoute().use {
                 waitUntilAtLeastOneExists(hasTestTag("wheel") or hasTestTag("result"), 10_000, useUnmergedTree = true)
                 assertFalse("A solved English board skipped the replacement Russian level", motionTagExists("result"))
                 assertWheel(fresh.wheel)
@@ -108,7 +108,7 @@ class F33PlayerTest {
         store.openBoard("bloom")
         runEmptyComposeUiTest {
             repeat(2) {
-                ActivityScenario.launch(MainActivity::class.java).use {
+                restoreActivityWithSeededRoute().use {
                     await("wheel")
                     val letters = wheel()
                     assertTrue("Russian Bloom resumed wheel '$letters'", Regex("[А-ЯЁ]+").matches(letters))
@@ -128,15 +128,16 @@ class F33PlayerTest {
         val existing = prefs.all.filterKeys { it.endsWith(endless) }
         store.rememberLevel("daily:0", engine("ru").daily(0), "daily:0")
         runEmptyComposeUiTest {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            restoreActivityWithSeededRoute().use {
                 assertWheel(daily.wheel)
                 assertEquals(existing, prefs.all.filterKeys { it.endsWith(endless) })
             }
         }
     }
 
-    @Test fun englishShareCodeOpensAndColdResumesUnderRussian() {
-        prepare("ru")
+    @Test fun englishShareCodeRestoresInRussianButColdStartClearsIt() {
+        val prefs = prepare("ru")
+        val store = ProgressStore(prefs, "ru")
         val code = shareCode("en")
         val decoded = ShareCode.decode(code)
         val level = (engine("en").custom(decoded.cells, decoded.seed) as CustomResult.Filled).level
@@ -146,8 +147,27 @@ class F33PlayerTest {
                 motionTag("code-input").assertIsDisplayed().performTextReplacement(code)
                 motionTag("import").assertIsDisplayed().performClick()
                 assertWheel(level.wheel)
+                motionTag("hint").performClick()
+                waitUntil(timeoutMillis = 10_000) {
+                    store.activeRoute()?.let { prefs.contains("ru:progress:$it") } == true
+                }
             }
-            ActivityScenario.launch(MainActivity::class.java).use { assertWheel(level.wheel) }
+            val route = checkNotNull(store.activeRoute())
+            val progress = store.progress(route, level)
+            assertTrue("The imported board has a saved hint", progress.hinted.isNotEmpty())
+            restoreActivityWithSeededRoute().use {
+                assertWheel(level.wheel)
+                assertEquals(progress, store.progress(route, level))
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                waitUntilAtLeastOneExists(hasTestTag("home-screen") or hasTestTag("wheel"),
+                    10_000, useUnmergedTree = true)
+                motionTag("home-screen").assertIsDisplayed()
+                motionTag("wheel").assertDoesNotExist()
+                assertNull(store.activeRoute())
+                assertFalse(prefs.contains("ru:progress:$route"))
+                assertFalse(prefs.contains("ru:elapsed:$route"))
+            }
         }
     }
 

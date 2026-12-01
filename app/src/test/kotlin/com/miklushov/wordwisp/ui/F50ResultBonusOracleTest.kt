@@ -106,9 +106,10 @@ class F50ResultBonusOracleTest {
 
     @Test fun theSameFoundBonusesSurviveActivityRecreation() {
         val store = ProgressStore(activityPrefs(language = "en"))
-        store.rememberLevel(endless, stone, endless)
+        store.rememberLevel(endless, stone)
         runEmptyComposeUiTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                open("tier:MEDIUM")
                 solve(stone, foundOrder)
                 assertEquals("Both found bonuses were saved before recreation", foundOrder,
                     runOnIdle { store.progress(endless, stone).bonus })

@@ -119,7 +119,7 @@ class EndlessInstallOracleTest {
             .putString("level:$route", saved.encode()).putString("progress:$route", progress).commit())
 
         withSaltSource({ 3L }) {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            restoreActivityWithSeededRoute().use {
                 onBoardTitle("Easy #8")
                 val visible = board()
                 assertEquals("Saved wheel on screen", "ABERZ", visible.wheel)
@@ -151,7 +151,7 @@ class EndlessInstallOracleTest {
             .putString("level:$nextRoute", prefetched.encode()).commit())
 
         withSaltSource({ 3L }) {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            restoreActivityWithSeededRoute().use {
                 onBoardTitle("Easy #8")
                 assertEquals(index, prefs.getInt("index:EASY", -1))
                 assertEquals(current.encode(), prefs.getString("level:$route", null))
