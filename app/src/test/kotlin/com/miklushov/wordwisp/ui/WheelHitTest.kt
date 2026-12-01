@@ -197,7 +197,7 @@ class WheelHitTest {
     fun everyBridgeKeepsA35PercentNeckIncludingOppositeLetters() {
         val failures = mutableListOf<String>()
         var checked = 0
-        withWheels(tapMode = true, clearShuffle = true) {
+        withWheels(tapMode = true, clearShuffle = true, hideGlyphs = true) {
             val diameters = points.indices.map { slot ->
                 tap(slot)
                 val diameter = frame().discDiameter(points[slot], spacing(slot).roundToInt())
@@ -216,7 +216,7 @@ class WheelHitTest {
                 val diameter = maxOf(diameters[a], diameters[b])
                 val steps = chord.getDistance().roundToInt()
                 val width = (steps / 5..4 * steps / 5).minOf { step ->
-                    shot.neckWidth(points[a] + chord * (step.toFloat() / steps), normal, diameter, coverGlyph = true)
+                    shot.neckWidth(points[a] + chord * (step.toFloat() / steps), normal, diameter)
                 }
                 val ratio = width.toFloat() / diameter
                 if (ratio < .35f) failed++
@@ -264,7 +264,8 @@ class WheelHitTest {
     }
 
     private fun withWheels(
-        tapMode: Boolean = false, sizes: IntRange = 5..8, clearShuffle: Boolean = false, check: Wheel.() -> Unit,
+        tapMode: Boolean = false, sizes: IntRange = 5..8, clearShuffle: Boolean = false,
+        hideGlyphs: Boolean = false, check: Wheel.() -> Unit,
     ) {
         for ((width, height) in listOf(390 to 844, 360 to 640)) {
             for ((tier, letters) in Tier.entries.zip(listOf("STONE", "PLANET", "JOURNEY", "KEYBOARD"))) {
@@ -285,7 +286,8 @@ class WheelHitTest {
                                 val side = if (width == 390) 300.dp else 230.dp
                                 Box(Modifier.fillMaxSize().background(colors.bg), contentAlignment = Alignment.BottomCenter) {
                                     PlayArea(letters, side, width.dp, 48.dp, false, 0,
-                                        colors.copy(bg = Color.Transparent, ink = Color.Transparent), { _, _ -> },
+                                        colors.copy(bg = Color.Transparent, ink = Color.Transparent,
+                                            onAccent = if (hideGlyphs) Color.Transparent else colors.onAccent), { _, _ -> },
                                         Modifier, null, {}) { word, _, reply -> submitted += word; reply(Trace.None) }
                                 }
                             } else GameScreen(level, { word, _ -> submitted += word; Trace.None }, {})
@@ -336,12 +338,12 @@ class WheelHitTest {
     private class Frame(val pixels: PixelMap, val origin: Offset, val colors: Palette) {
         fun accent(at: Offset) = matches(at, colors.accent)
 
-        fun neckWidth(at: Offset, normal: Offset, limit: Int, coverGlyph: Boolean = false): Int {
+        fun neckWidth(at: Offset, normal: Offset, limit: Int): Int {
             var width = 0
             var run = 0
             for (step in -limit..limit) {
                 val sample = at + normal * step.toFloat()
-                run = if (accent(sample) || (coverGlyph && matches(sample, colors.onAccent))) run + 1 else 0
+                run = if (accent(sample)) run + 1 else 0
                 width = maxOf(width, run)
             }
             return width
