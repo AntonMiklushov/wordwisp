@@ -6,8 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.view.WindowCompat
 import com.miklushov.wordwisp.GameProgress
 import com.miklushov.wordwisp.LANGUAGE_KEY
@@ -16,6 +18,7 @@ import com.miklushov.wordwisp.launchDate
 import com.miklushov.wordwisp.readEngine
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,8 +42,11 @@ class PagesShotsTest {
         val qualifiers = RuntimeEnvironment.getQualifiers()
         val fontScale = RuntimeEnvironment.getFontScale()
         val date = launchDate.plusDays(6)
+        val largeWindows = listOf(320, 360).flatMap { width ->
+            listOf(1.5f, 2f).map { scale -> Window(width, 720, scale) }
+        }
         try {
-            for (window in listOf(Window(411, 844, 1f), Window(360, 720, 1.3f))) {
+            for (window in listOf(Window(411, 844, 1f), Window(360, 720, 1.3f)) + largeWindows) {
                 for (theme in listOf("light", "dark")) {
                     val night = if (theme == "dark") "night" else "notnight"
                     RuntimeEnvironment.setQualifiers("en-rUS-w${window.width}dp-h${window.height}dp-port-$night-mdpi")
@@ -80,14 +86,12 @@ class PagesShotsTest {
                                 onNodeWithTag("setting:sound").assertIsOn()
                                 onNodeWithTag("setting:haptics").assertIsOn()
                             }
-                            val image = onRoot().captureToImage().asAndroidBitmap()
-                            assertEquals(window.width, image.width)
-                            assertEquals(window.height, image.height)
                             val state = if (page == "settings") "on" else "mixed"
-                            val name = "$page-$state-$language-$theme-${window.width}dp-${window.scale}x.png"
-                            val shot = File(directory, name)
-                            shot.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                            println("PNG ${shot.absolutePath}")
+                            val name = "$page-$state-$language-$theme-${window.width}dp-${window.scale}x"
+                            shot(directory, name, window)
+                            if (window.scale >= 1.5f && verifyTileLabels(page)) {
+                                shot(directory, "$name-end", window)
+                            }
                         }
                     }
                 }
@@ -96,5 +100,53 @@ class PagesShotsTest {
             RuntimeEnvironment.setQualifiers(qualifiers)
             RuntimeEnvironment.setFontScale(fontScale)
         }
+    }
+
+    private fun ComposeUiTest.verifyTileLabels(page: String): Boolean {
+        val tags = if (page == "settings") {
+            listOf("tapMode", "sound", "haptics", "theme", "language", "howto").map { "setting:$it" } +
+                listOf("about", "licences")
+        } else (6 downTo 1).map { "archive:$it" }
+        val last = onAllNodesWithTag(tags.last(), useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
+        val canScroll = last == null || last.boundsInRoot.height < last.size.height - 1
+        val grid = if (page == "archive") onNode(
+            hasAnyAncestor(hasTestTag("archive-screen")) and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy),
+            useUnmergedTree = true,
+        ) else null
+        for (tag in tags) {
+            val tile = onNodeWithTag(tag, useUnmergedTree = true)
+            if (grid != null) grid.performScrollToNode(hasTestTag(tag)) else tile.performScrollTo()
+            tile.assertIsDisplayed()
+            val labels = onAllNodes(hasAnyAncestor(hasTestTag(tag)) and
+                SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+            val nodes = labels.fetchSemanticsNodes()
+            assertTrue("No labels in $tag", nodes.isNotEmpty())
+            for (index in nodes.indices) {
+                val label = nodes[index]
+                val layouts = mutableListOf<TextLayoutResult>()
+                labels[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                for (layout in layouts) {
+                    val text = layout.layoutInput.text.text
+                    assertTrue("$tag clips '$text'", !layout.hasVisualOverflow)
+                    assertEquals("$tag cuts off '$text' in the viewport",
+                        label.size.height.toFloat(), label.boundsInRoot.height, 1f)
+                    for (line in 1 until layout.lineCount) {
+                        val start = layout.getLineStart(line)
+                        val neighbors = listOfNotNull(text.getOrNull(start - 1), text.getOrNull(start))
+                        assertTrue("$tag breaks '$text' inside a word", neighbors.any { it.isWhitespace() || it == '-' })
+                    }
+                }
+            }
+        }
+        return canScroll
+    }
+
+    private fun ComposeUiTest.shot(directory: File, name: String, window: Window) {
+        val image = onRoot().captureToImage().asAndroidBitmap()
+        assertEquals(window.width, image.width)
+        assertEquals(window.height, image.height)
+        val shot = File(directory, "$name.png")
+        shot.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        println("PNG ${shot.absolutePath}")
     }
 }

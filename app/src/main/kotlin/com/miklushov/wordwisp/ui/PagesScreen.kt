@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -48,9 +49,12 @@ internal fun SettingsScreen(
 ) = Page("settings-screen", p, stringResource(R.string.settings), home) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = tileTopPadding)) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val columns = if (maxWidth >= 208.dp * scale) 2 else 1
+        val columns = if (maxWidth >= 214.dp * scale) 2 else 1
         val dark = settings.dark()
-        val height = 114.dp + 76.dp * (scale - 1f)
+        val feedback = rememberFeedback()
+        val turnOnFeedback: (Beat, Int) -> Unit = remember(feedback) { { beat, _ -> feedback(beat, 3) } }
+        val tileHeight = if (columns == 1) Modifier.heightIn(min = 114.dp + 16.dp * (scale - 1f))
+            else Modifier.height(114.dp + 76.dp * (scale - 1f))
         val titleSize = if (columns == 2 && maxWidth < 240.dp * scale) 14 else 16
         val theme = when (settings.theme) {
             "light" -> R.string.theme_light
@@ -95,12 +99,17 @@ internal fun SettingsScreen(
                         toggleableState = ToggleableState(on)
                     }
                 }
-                PageTile(modifier.height(height).then(semantics), "setting:${control.tag}", control.tag,
-                    background, glyph, padding = 12, iconSize = 28, onClick = control.onClick) {
-                    Label(stringResource(control.label), titleSize, p.ink, bold = true, multiline = true)
-                    if (value != null) Box(Modifier.clearAndSetSemantics {}) {
-                        Label(value, 13, p.tileDetail, multiline = true)
-                    } else Spacer(Modifier.height(16.dp * scale))
+                CompositionLocalProvider(LocalFeedback provides if (on == false) turnOnFeedback else feedback) {
+                    PageTile(modifier.then(tileHeight).then(semantics), "setting:${control.tag}", control.tag,
+                        background, glyph, padding = 12, iconSize = 28, onClick = control.onClick) {
+                        Label(stringResource(control.label), titleSize, p.ink, bold = true, multiline = true)
+                        if (value != null) Box(Modifier.clearAndSetSemantics {}) {
+                            if (on == null) Label(value, 13, p.tileDetail, multiline = true)
+                            else Crossfade(value, animationSpec = tween(160)) { text ->
+                                Label(text, 13, p.tileDetail, multiline = true)
+                            }
+                        } else Spacer(Modifier.height(16.dp * scale))
+                    }
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -132,10 +141,12 @@ internal fun ArchiveScreen(
     } else BoxWithConstraints(Modifier.fillMaxSize().padding(top = tileTopPadding)) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val columns = when {
-            maxWidth >= 210.dp * scale -> 3
+            maxWidth >= 214.dp * scale -> 3
             maxWidth >= 144.dp * scale -> 2
             else -> 1
         }
+        val tileHeight = if (scale > 1.3f) Modifier.heightIn(min = 136.dp + 40.dp * (scale - 1.3f))
+            else Modifier.height(112.dp + 80.dp * (scale - 1f))
         val played = remember(store, date) { store.playedDailies() }
         val dark = LocalGameSettings.current.dark()
         LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(),
@@ -156,7 +167,7 @@ internal fun ArchiveScreen(
                 }
                 val tint = rememberPalette(if (solved) Tier.EASY.ordinal else Tier.MEDIUM.ordinal)
                 val active = solved || started
-                PageTile(Modifier.height(112.dp + 80.dp * (scale - 1f)), "archive:${index + 1}", glyph,
+                PageTile(tileHeight, "archive:${index + 1}", glyph,
                     if (active) tint.tileSurface(dark) else p.surface, if (active) tint.tileGlyph(dark) else p.muted,
                     padding = 10, iconSize = 24, onClick = { open("archive:$index") }) {
                     Label(stringResource(R.string.level_number, index + 1), 18, p.ink, bold = true, multiline = true)
