@@ -145,6 +145,7 @@ internal fun ArchiveScreen(
             maxWidth >= 144.dp * scale -> 2
             else -> 1
         }
+        val tilePadding = if (columns == 3 && maxWidth < 300.dp) 6 else 10
         val tileHeight = if (scale > 1.3f) Modifier.heightIn(min = 136.dp + 40.dp * (scale - 1.3f))
             else Modifier.height(112.dp + 80.dp * (scale - 1f))
         val played = remember(store, date) { store.playedDailies() }
@@ -169,8 +170,9 @@ internal fun ArchiveScreen(
                 val active = solved || started
                 PageTile(tileHeight, "archive:${index + 1}", glyph,
                     if (active) tint.tileSurface(dark) else p.surface, if (active) tint.tileGlyph(dark) else p.muted,
-                    padding = 10, iconSize = 24, onClick = { open("archive:$index") }) {
-                    Label(stringResource(R.string.level_number, index + 1), 18, p.ink, bold = true, multiline = true)
+                    padding = tilePadding, iconSize = 24, onClick = { open("archive:$index") }) {
+                    Label(stringResource(R.string.level_number, index + 1), 18, p.ink, bold = true,
+                        autoSize = TextAutoSize.StepBased(13.sp, 18.sp, .5.sp))
                     Label("${weekday(index)} ${dailyDate(index).dayOfMonth}", 13, p.ink, multiline = true)
                     Label(stringResource(state), 12, p.tileDetail, Modifier.heightIn(min = 16.dp * scale),
                         autoSize = TextAutoSize.StepBased(10.sp, 12.sp, .5.sp))
