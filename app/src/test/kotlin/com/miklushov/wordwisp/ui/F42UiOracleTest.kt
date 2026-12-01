@@ -163,11 +163,10 @@ class F42UiOracleTest {
 
     private data class Screen(val name: String, val route: String, val root: String, val required: List<String>, val primary: String? = null)
 
-    // The scrollable archive rows, settings preferences and drawing grid are interactive content.
+    // The scrollable archive rows and drawing grid are interactive content.
     // All click targets are measured. Only the page actions must occupy the thumb zone.
     private fun SemanticsNode.isInteractiveContent(route: String) = when (route) {
         "archive" -> tag?.startsWith("archive:") == true
-        "settings" -> tag?.startsWith("setting:") == true
         "custom" -> tag?.startsWith("ecell:") == true || tag == "code-input"
         else -> false
     }

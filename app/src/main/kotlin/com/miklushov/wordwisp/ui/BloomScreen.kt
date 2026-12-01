@@ -25,8 +25,8 @@ import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.*
 import com.miklushov.wordwisp.engine.*
 import java.text.NumberFormat
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -208,13 +208,10 @@ private fun BloomContent(
             Label(stringResource(R.string.bloom_best_flow, (run.bestFlow * 100).roundToInt()), 17, p.ink)
             val seconds = ((end - run.startedAt) / 1000).coerceAtLeast(0)
             Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
-            if (scores.isNotEmpty()) Label(stringResource(R.string.bloom_scores), 21, p.ink, bold = true)
-            val datePattern = stringResource(R.string.score_date_pattern)
-            val locale = LocalResources.current.configuration.locales[0]
-            val dateFormat = remember(datePattern, locale) { DateTimeFormatter.ofPattern(datePattern, locale) }
-            scores.forEachIndexed { i, entry ->
-                val date = runCatching { LocalDate.parse(entry.date).format(dateFormat) }.getOrDefault(entry.date)
-                Label(stringResource(R.string.bloom_score_date, entry.score, date), 16, p.ink, Modifier.testTag("bloom-top:$i"))
+            if (scores.isNotEmpty()) {
+                val date = remember(end) { Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault()).toLocalDate() }
+                val entrance = eventMotion(end, 0f, 1f, tween(620, easing = LinearEasing), initial = 0f)
+                BloomHistoryChart(scores, p, entrance, current = BloomScore(run.score, date.toString()))
             }
         }
     }

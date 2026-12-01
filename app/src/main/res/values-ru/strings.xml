@@ -107,6 +107,7 @@
     <string name="bloom_time">Время %1$s</string>
     <string name="bloom_again">Сыграть ещё</string>
     <string name="bloom_scores">Лучшие результаты</string>
+    <string name="bloom_this_run">Этот заход</string>
     <string name="bloom_score_date">%1$d · %2$s</string>
     <string name="score_date_pattern">dd.MM.uuuu</string>
     <string name="bloom_points">+%1$d</string>

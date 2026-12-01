@@ -69,9 +69,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
     val endlessBars = remember(store, tierTitles) {
         Tier.entries.zip(tierTitles) { tier, title -> Bar(tier.name, store.endlessSolved(tier), title) }
     }
-    val scores = remember(store) { store.bloomScores().sortedBy { it.date } }
-    val bloomBars = scores.mapIndexed { index, score -> Bar(index.toString(), score.score) }
-        .ifEmpty { List(10) { Bar(it.toString(), 0) } }
+    val scores = remember(store) { store.bloomScores() }
 
     Page("stats-screen", p, stringResource(R.string.stats), home) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -94,23 +92,64 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
                     }
                 }
             }
-            Chart("bloom", R.string.bloom, R.string.stats_empty_bloom, bloomBars, p, empty = scores.isEmpty()) {
-                if (scores.isNotEmpty()) {
-                    val best = bloomBars.maxOf { it.value }
-                    Label(stringResource(R.string.stats_bloom_best), 13, p.muted, multiline = true)
-                    Label((best * entrance.value.phase(0, 0f)).roundToInt().toString(), 33, p.ink,
-                        Modifier.testTag("stats-bloom-best"), bold = true, multiline = true)
+            BloomHistoryChart(scores, p, entrance.asState())
+        }
+    }
+}
+
+@Composable
+internal fun BloomHistoryChart(
+    scores: List<BloomScore>, p: Palette, entrance: State<Float>, current: BloomScore? = null,
+) {
+    val rankedByDate = remember(scores) { scores.withIndex().sortedBy { it.value.date } }
+    val bars = remember(rankedByDate) {
+        rankedByDate.mapIndexed { i, score -> Bar(i.toString(), score.value.score) }
+            .ifEmpty { List(10) { Bar(it.toString(), 0) } }
+    }
+    val currentRank = scores.indexOfLast { it == current }
+    val highlight = rankedByDate.indexOfFirst { it.index == currentRank }
+    val locale = LocalResources.current.configuration.locales[0]
+    val pattern = stringResource(R.string.score_date_pattern)
+    val dateFormat = remember(locale, pattern) { DateTimeFormatter.ofPattern(pattern, locale) }
+    val dates = remember(rankedByDate, dateFormat) {
+        rankedByDate.map { (_, score) ->
+            runCatching { LocalDate.parse(score.date).format(dateFormat) }.getOrDefault(score.date)
+        }
+    }
+    val captions = if (current != null) rankedByDate.mapIndexed { i, score ->
+        stringResource(R.string.bloom_score_date, score.value.score, dates[i])
+    } else emptyList()
+    val thisRun = stringResource(R.string.bloom_this_run)
+    val summary = captions.takeIf { it.isNotEmpty() }?.mapIndexed { i, caption ->
+        if (i == highlight) "$thisRun · $caption" else caption
+    }?.joinToString()
+    val title = if (current == null) R.string.bloom else R.string.bloom_scores
+
+    Chart("bloom", title, R.string.stats_empty_bloom, bars, p, empty = scores.isEmpty(), summary = summary) {
+        if (current == null && scores.isNotEmpty()) {
+            Label(stringResource(R.string.stats_bloom_best), 13, p.muted, multiline = true)
+            val best = bars.maxOf { it.value }
+            Label((best * entrance.value.phase(0, 0f)).roundToInt().toString(), 33, p.ink,
+                Modifier.testTag("stats-bloom-best"), bold = true, multiline = true)
+        }
+        VerticalBars("bloom", bars, p, entrance.value, height = 68.dp, highlight = highlight)
+        if (captions.isNotEmpty()) {
+            val gap = Arrangement.spacedBy(6.dp)
+            FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), gap, gap) {
+                for ((i, caption) in captions.withIndex()) {
+                    val selected = i == highlight
+                    Label(if (selected) "$thisRun · $caption" else caption, 12, if (selected) p.onAccent else p.ink,
+                        Modifier.testTag("bloom-top:${rankedByDate[i].index}")
+                            .semantics { hideFromAccessibility() }
+                            .background(if (selected) p.accent else p.bg, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        bold = selected, multiline = true)
                 }
-                VerticalBars("bloom", bloomBars, p, entrance.value, height = 68.dp)
-                if (scores.isNotEmpty()) {
-                    val locale = LocalResources.current.configuration.locales[0]
-                    val format = DateTimeFormatter.ofPattern(stringResource(R.string.score_date_pattern), locale)
-                    fun BloomScore.label() = runCatching { LocalDate.parse(date).format(format) }.getOrDefault(date)
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                        Label(scores.first().label(), 11, p.muted, multiline = true)
-                        if (scores.first().date != scores.last().date) Label(scores.last().label(), 11, p.muted, multiline = true)
-                    }
-                }
+            }
+        } else if (dates.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Label(dates.first(), 11, p.muted, multiline = true)
+                if (dates.first() != dates.last()) Label(dates.last(), 11, p.muted, multiline = true)
             }
         }
     }
@@ -225,10 +264,10 @@ private fun Float.phase(index: Int, step: Float): Float =
 @Composable
 private fun Chart(
     id: String, titleId: Int, emptyHint: Int, bars: List<Bar>, p: Palette,
-    empty: Boolean = bars.all { it.value == 0 }, content: @Composable ColumnScope.() -> Unit,
+    empty: Boolean = bars.all { it.value == 0 }, summary: String? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     val title = stringResource(titleId)
-    val values = bars.joinToString { if (it.label.isEmpty()) it.value.toString() else "${it.label}: ${it.value}" }
+    val values = summary ?: bars.joinToString { if (it.label.isEmpty()) it.value.toString() else "${it.label}: ${it.value}" }
     Column(Modifier.fillMaxWidth().background(p.surface, panelShape).padding(14.dp), Arrangement.spacedBy(6.dp)) {
         Label(title, 19, p.ink, bold = true, multiline = true)
         Column(Modifier.fillMaxWidth().testTag("stats-chart:$id").semantics(mergeDescendants = true) {
@@ -239,7 +278,10 @@ private fun Chart(
 }
 
 @Composable
-private fun VerticalBars(id: String, bars: List<Bar>, p: Palette, entrance: Float, height: Dp, labeled: Boolean = false) {
+private fun VerticalBars(
+    id: String, bars: List<Bar>, p: Palette, entrance: Float, height: Dp,
+    labeled: Boolean = false, highlight: Int = -1,
+) {
     val (max, peak) = peak(bars)
     val gap = if (labeled) 4.dp else 6.dp
     val wideLabels = labeled && LocalDensity.current.fontScale >= 1.5f
@@ -260,7 +302,10 @@ private fun VerticalBars(id: String, bars: List<Bar>, p: Palette, entrance: Floa
             Column(Modifier.weight(weight), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
                 if (labeled) Label((bar.value * progress).roundToInt().toString(), 12, p.ink, multiline = true)
                 val width = if (labeled) Modifier.fillMaxWidth(.76f / weight) else Modifier.widthIn(max = 28.dp).fillMaxWidth()
-                ChartBar(id, bar, index == peak, p, width.height(bar.length(height, max, progress)))
+                val selected = index == highlight
+                val current = if (selected) Modifier.border(1.5.dp, p.ink, CircleShape).semantics { this.selected = true }
+                    else Modifier
+                ChartBar(id, bar, index == peak || selected, p, width.height(bar.length(height, max, progress)).then(current))
             }
         }
     }

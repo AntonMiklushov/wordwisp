@@ -197,21 +197,43 @@ internal fun App(
                     }
                 }
                 "stats" -> StatsScreen(store, date, palette, home)
-                "settings" -> Page("settings-screen", palette, stringResource(R.string.settings), home, actions = {
-                    Menu("about", stringResource(R.string.about), palette) { open("about") }
-                    Menu("licences", stringResource(R.string.licences), palette) { open("notices") }
-                }) {
-                    Toggle("tapMode", stringResource(R.string.tap_mode), settings.tapMode, palette) { update(settings.copy(tapMode = it)) }
-                    Toggle("sound", stringResource(R.string.sound), settings.sound, palette) { update(settings.copy(sound = it)) }
-                    Toggle("haptics", stringResource(R.string.haptics), settings.haptics, palette) { update(settings.copy(haptics = it)) }
-                    Menu("setting:theme", stringResource(R.string.theme_current, stringResource(settings.theme.themeTitle())), palette) {
-                        val themes = listOf("system", "light", "dark")
-                        val next = themes[(themes.indexOf(settings.theme) + 1) % themes.size]
-                        update(settings.copy(theme = next))
-                    }
-                    val languageName = stringResource(if (language == "ru") R.string.russian else R.string.english)
-                    Menu("setting:language", stringResource(R.string.language_current, languageName), palette, multiline = true) {
-                        chooseLanguage(if (language == "ru") "en" else "ru")
+                "settings" -> Page("settings-screen", palette, stringResource(R.string.settings), bottomAligned = true) {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val grouped = maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.2f
+                        val gap = Arrangement.spacedBy(8.dp)
+                        Column(verticalArrangement = gap) {
+                            Toggle("tapMode", stringResource(R.string.tap_mode), settings.tapMode, palette) {
+                                update(settings.copy(tapMode = it))
+                            }
+                            FlowRow(Modifier.fillMaxWidth(), gap, gap, maxItemsInEachRow = if (grouped) 2 else 1) {
+                                Toggle("sound", stringResource(R.string.sound), settings.sound, palette, Modifier.weight(1f), grouped) {
+                                    update(settings.copy(sound = it))
+                                }
+                                Toggle("haptics", stringResource(R.string.haptics), settings.haptics, palette, Modifier.weight(1f), grouped) {
+                                    update(settings.copy(haptics = it))
+                                }
+                                Menu("setting:theme", stringResource(R.string.theme_current, stringResource(settings.theme.themeTitle())),
+                                    palette, multiline = true, modifier = Modifier.weight(1f)) {
+                                    val themes = listOf("system", "light", "dark")
+                                    val next = themes[(themes.indexOf(settings.theme) + 1) % themes.size]
+                                    update(settings.copy(theme = next))
+                                }
+                                val languageName = stringResource(if (language == "ru") R.string.russian else R.string.english)
+                                Menu("setting:language", stringResource(R.string.language_current, languageName), palette,
+                                    multiline = true, modifier = Modifier.weight(1f)) {
+                                    chooseLanguage(if (language == "ru") "en" else "ru")
+                                }
+                            }
+                            FlowRow(Modifier.fillMaxWidth(), gap, gap, maxItemsInEachRow = if (grouped) 3 else 1) {
+                                val padding = if (grouped) 8.dp else 16.dp
+                                Menu("about", stringResource(R.string.about), palette, multiline = true,
+                                    modifier = Modifier.weight(1f), horizontalPadding = padding) { open("about") }
+                                Menu("licences", stringResource(R.string.licences), palette, multiline = true,
+                                    modifier = Modifier.weight(1f), horizontalPadding = padding) { open("notices") }
+                                Menu("home", stringResource(R.string.home), palette, multiline = true,
+                                    modifier = Modifier.weight(1f), horizontalPadding = padding, onClick = home)
+                            }
+                        }
                     }
                 }
                 "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home) {
@@ -417,7 +439,8 @@ internal fun ShareMenu(p: Palette, text: String, code: Boolean = false) {
 @Composable
 internal fun Page(
     tag: String, p: Palette, title: String, home: (() -> Unit)? = null, modifier: Modifier = Modifier,
-    scroll: Boolean = true, actions: @Composable ColumnScope.(compact: Boolean) -> Unit = {},
+    scroll: Boolean = true, bottomAligned: Boolean = false,
+    actions: @Composable ColumnScope.(compact: Boolean) -> Unit = {},
     content: @Composable ColumnScope.(compact: Boolean) -> Unit,
 ) = BoxWithConstraints(modifier.widthIn(max = 540.dp).fillMaxSize().testTag(tag)) {
     val compact = scroll && maxHeight < 240.dp
@@ -426,7 +449,8 @@ internal fun Page(
         Arrangement.spacedBy(8.dp)) {
         if (!compact) heading()
         val body = Modifier.weight(1f).fillMaxWidth()
-        Column(if (scroll) body.verticalScroll(rememberScrollState()) else body, Arrangement.spacedBy(8.dp)) {
+        val bodyArrangement = if (bottomAligned) Arrangement.spacedBy(8.dp, Alignment.Bottom) else Arrangement.spacedBy(8.dp)
+        Column(if (scroll) body.verticalScroll(rememberScrollState()) else body, bodyArrangement) {
             if (compact) heading()
             content(compact)
         }
@@ -439,29 +463,35 @@ internal fun Page(
 internal fun Menu(tag: String, text: String, p: Palette, accent: Boolean = false,
                  description: String? = null, multiline: Boolean = false, enabled: Boolean = true,
                  modifier: Modifier = Modifier.fillMaxWidth(), alignment: Alignment = Alignment.CenterStart,
-                 onClick: () -> Unit) {
+                 horizontalPadding: Dp = 16.dp, onClick: () -> Unit) {
     val highlighted = accent && enabled
     val semantics = if (description == null) Modifier else Modifier.semantics { contentDescription = description }
     val surface = modifier.menuClick(tag, enabled, onClick)
         .background(if (highlighted) p.accent else p.surface, RoundedCornerShape(14.dp))
-        .then(semantics).padding(horizontal = 16.dp).wrapContentSize(alignment)
+        .then(semantics).padding(horizontal = horizontalPadding).wrapContentSize(alignment)
     Label(text, 17, if (highlighted) p.onAccent else if (enabled) p.ink else p.muted, surface, multiline = multiline)
 }
 
 @Composable
-private fun Toggle(name: String, text: String, on: Boolean, p: Palette, change: (Boolean) -> Unit) {
+private fun Toggle(
+    name: String, text: String, on: Boolean, p: Palette, modifier: Modifier = Modifier, stacked: Boolean = false,
+    change: (Boolean) -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     var clicks by remember { mutableIntStateOf(0) }
     val feedback = rememberFeedback()
     val state = stringResource(if (on) R.string.on else R.string.off)
-    Row(Modifier.fillMaxWidth().pressScale(interaction, clicks).testTag("setting:$name")
+    val target = modifier.fillMaxWidth().pressScale(interaction, clicks).testTag("setting:$name")
         .semantics { stateDescription = state }
         .toggleable(value = on, interactionSource = interaction, indication = null, role = Role.Switch) {
             clicks++
             feedback(Beat.Back, if (it) 3 else 0)
             change(it)
-        }.background(p.surface, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        }.background(p.surface, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp)
+    if (stacked) Column(target, Arrangement.Center) {
+        Label(text, 17, p.ink, multiline = true)
+        Label(state, 14, p.muted, multiline = true)
+    } else Row(target, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Label(text, 17, p.ink, Modifier.weight(1f), multiline = true)
         Label(state, 16, p.muted, multiline = true)
     }
