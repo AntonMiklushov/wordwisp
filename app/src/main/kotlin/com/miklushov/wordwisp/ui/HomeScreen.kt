@@ -39,6 +39,10 @@ import com.miklushov.wordwisp.engine.Tier
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 
+internal val homeTileShape = RoundedCornerShape(22.dp)
+internal fun Palette.tileSurface(dark: Boolean) = lerp(surface, accent, if (dark) .11f else .28f)
+internal fun Palette.tileGlyph(dark: Boolean) = if (dark) accent else strong
+
 private data class DailyPreview(val cells: Set<Cell>, val filled: Set<Cell>, val status: Int, val seconds: Long?)
 
 @Composable
@@ -219,7 +223,7 @@ private fun HomeTiles(store: ProgressStore, best: Int?, p: Palette, dark: Boolea
                       entrance: Animatable<Float, *>, modifier: Modifier, open: (String) -> Unit) {
     val gap = 12.dp
     Column(modifier, Arrangement.spacedBy(gap)) {
-        Column(Modifier.fillMaxWidth().tileEnter(entrance, .1f).background(p.surface, RoundedCornerShape(22.dp))
+        Column(Modifier.fillMaxWidth().tileEnter(entrance, .1f).background(p.surface, homeTileShape)
             .padding(14.dp), Arrangement.spacedBy(10.dp)) {
             Label(stringResource(R.string.endless), 20, p.ink, Modifier.padding(start = 2.dp), bold = true, multiline = true)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -247,11 +251,10 @@ private fun HomeTiles(store: ProgressStore, best: Int?, p: Palette, dark: Boolea
             for ((name, label) in listOf("bloom" to R.string.bloom, "custom" to R.string.custom_grid)) {
                 val bloom = name == "bloom"
                 val tint = rememberPalette(if (bloom) Tier.HARD.ordinal else Tier.EXPERT.ordinal)
-                val surface = lerp(tint.surface, tint.accent, if (dark) .11f else .28f)
                 Column(Modifier.weight(1f).heightIn(min = if (wide) 126.dp else 96.dp)
-                    .menuClick("mode:$name") { open(name) }.background(surface, RoundedCornerShape(22.dp)).padding(13.dp),
+                    .menuClick("mode:$name") { open(name) }.background(tint.tileSurface(dark), homeTileShape).padding(13.dp),
                     Arrangement.spacedBy(4.dp)) {
-                    HomeGlyph(name, if (dark) tint.accent else tint.strong, Modifier.size(31.dp))
+                    HomeGlyph(name, tint.tileGlyph(dark), Modifier.size(31.dp))
                     HomeRow {
                         Label(stringResource(label), 16, p.ink, bold = true, multiline = true)
                         if (bloom && best != null) Label(stringResource(R.string.home_best, best), 11, p.ink, multiline = true)
@@ -274,10 +277,11 @@ private fun HomeTiles(store: ProgressStore, best: Int?, p: Palette, dark: Boolea
 }
 
 @Composable
-private fun HomeGlyph(name: String, ink: Color, modifier: Modifier) = Canvas(modifier) {
+internal fun HomeGlyph(name: String, ink: Color, modifier: Modifier) = Canvas(modifier) {
     val unit = size.width / 24f
     scale(unit, unit, Offset.Zero) {
         val line = Stroke(1.65f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val center = Offset(12f, 12f)
         when (name) {
             "mark" -> {
                 val arc = Path().apply { moveTo(3.5f, 15.5f); cubicTo(6f, 6f, 15f, 3f, 20.5f, 10.5f) }
@@ -307,6 +311,63 @@ private fun HomeGlyph(name: String, ink: Color, modifier: Modifier) = Canvas(mod
             }
             "stats" -> for ((x, h) in listOf(4f to 6f, 10f to 10f, 16f to 15f)) {
                 drawRoundRect(ink, Offset(x, 20f - h), Size(3.8f, h), CornerRadius(1.4f))
+            }
+            "tapMode" -> {
+                drawCircle(ink, 7.5f, center, style = line)
+                drawCircle(ink, 3f, center)
+            }
+            "sound" -> {
+                drawPath(Path().apply {
+                    moveTo(3f, 9f); lineTo(7f, 9f); lineTo(12f, 5f)
+                    lineTo(12f, 19f); lineTo(7f, 15f); lineTo(3f, 15f); close()
+                }, ink, style = line)
+                drawArc(ink, -47f, 94f, false, Offset(10f, 7.5f), Size(9f, 9f), style = line)
+                drawArc(ink, -47f, 94f, false, Offset(7f, 4.5f), Size(15f, 15f), style = line)
+            }
+            "haptics" -> {
+                drawRoundRect(ink, Offset(8f, 4f), Size(8f, 16f), CornerRadius(2f), style = line)
+                drawLine(ink, Offset(4f, 8f), Offset(4f, 16f), line.width, StrokeCap.Round)
+                drawLine(ink, Offset(20f, 8f), Offset(20f, 16f), line.width, StrokeCap.Round)
+            }
+            "theme" -> {
+                drawCircle(ink, 8f, center, style = line)
+                drawArc(ink, -90f, 180f, false, Offset(4f, 4f), Size(16f, 16f))
+            }
+            "language" -> {
+                drawCircle(ink, 8f, center, style = line)
+                drawOval(ink, Offset(8.5f, 4f), Size(7f, 16f), style = line)
+                drawLine(ink, Offset(4f, 12f), Offset(20f, 12f), line.width)
+            }
+            "setting:howto", "about" -> {
+                drawCircle(ink, 8.5f, center, style = line)
+                if (name == "setting:howto") drawPath(Path().apply {
+                    moveTo(9.4f, 9.4f); cubicTo(9.4f, 6.5f, 15f, 6.5f, 15f, 9.5f)
+                    cubicTo(15f, 11.3f, 12f, 11.5f, 12f, 13.5f)
+                }, ink, style = line)
+                else drawLine(ink, Offset(12f, 11f), Offset(12f, 16.5f), line.width, StrokeCap.Round)
+                drawCircle(ink, 1f, Offset(12f, if (name == "setting:howto") 16.3f else 7.6f))
+            }
+            "licences" -> {
+                drawRoundRect(ink, Offset(5.5f, 3.5f), Size(13f, 17f), CornerRadius(2.5f), style = line)
+                drawLine(ink, Offset(9f, 9f), Offset(15f, 9f), line.width, StrokeCap.Round)
+                drawLine(ink, Offset(9f, 14f), Offset(15f, 14f), line.width, StrokeCap.Round)
+            }
+            "solved" -> {
+                drawCircle(ink, 8.5f, center, style = line)
+                drawPath(Path().apply {
+                    moveTo(8f, 12f); lineTo(11f, 15f); lineTo(16f, 9f)
+                }, ink, style = line)
+            }
+            "started" -> {
+                drawCircle(ink, 8.5f, center, style = line)
+                drawPath(Path().apply {
+                    moveTo(12f, 7f); lineTo(12f, 12f); lineTo(15f, 14f)
+                }, ink, style = line)
+            }
+            "unplayed" -> {
+                drawRoundRect(ink, Offset(4f, 5.5f), Size(16f, 14.5f), CornerRadius(2.4f), style = line)
+                drawLine(ink, Offset(4f, 10f), Offset(20f, 10f), line.width)
+                for (x in listOf(8f, 16f)) drawLine(ink, Offset(x, 3.5f), Offset(x, 7f), line.width, StrokeCap.Round)
             }
             else -> {
                 drawLine(ink, Offset(4f, 8f), Offset(20f, 8f), line.width, StrokeCap.Round)

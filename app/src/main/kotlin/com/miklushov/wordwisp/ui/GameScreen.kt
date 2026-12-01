@@ -200,61 +200,9 @@ internal fun App(
                     store.rememberLevel(route, level)
                     open(route)
                 }, Modifier, previewFill = true, store = store)
-                "archive" -> Page("archive-screen", palette, stringResource(R.string.archive), home, scroll = false) {
-                    LazyColumn(Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
-                        val archiveSize = date.archiveSize()
-                        if (archiveSize == 0) item { Label(stringResource(R.string.no_past_dailies), 16, palette.muted) }
-                        items(archiveSize) { offset ->
-                            val index = archiveSize - offset - 1
-                            Menu("archive:${index + 1}", dailyTitle(index), palette) { open("archive:$index") }
-                        }
-                    }
-                }
+                "archive" -> ArchiveScreen(store, date, palette, home) { open(it) }
                 "stats" -> StatsScreen(store, date, palette, home)
-                "settings" -> Page("settings-screen", palette, stringResource(R.string.settings), bottomAligned = true) {
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val grouped = maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.2f
-                        val gap = Arrangement.spacedBy(8.dp)
-                        Column(verticalArrangement = gap) {
-                            FlowRow(Modifier.fillMaxWidth(), gap, gap, maxItemsInEachRow = if (grouped) 2 else 1) {
-                                Toggle("tapMode", stringResource(R.string.tap_mode), settings.tapMode, palette, Modifier.weight(1.2f)) {
-                                    update(settings.copy(tapMode = it))
-                                }
-                                Menu("setting:howto", stringResource(R.string.how_to_play), palette,
-                                    multiline = true, modifier = Modifier.weight(1f)) { open("tutorial") }
-                            }
-                            FlowRow(Modifier.fillMaxWidth(), gap, gap, maxItemsInEachRow = if (grouped) 2 else 1) {
-                                Toggle("sound", stringResource(R.string.sound), settings.sound, palette, Modifier.weight(1f), grouped) {
-                                    update(settings.copy(sound = it))
-                                }
-                                Toggle("haptics", stringResource(R.string.haptics), settings.haptics, palette, Modifier.weight(1f), grouped) {
-                                    update(settings.copy(haptics = it))
-                                }
-                                Menu("setting:theme", stringResource(R.string.theme_current, stringResource(settings.theme.themeTitle())),
-                                    palette, multiline = true, modifier = Modifier.weight(1f)) {
-                                    val themes = listOf("system", "light", "dark")
-                                    val next = themes[(themes.indexOf(settings.theme) + 1) % themes.size]
-                                    update(settings.copy(theme = next))
-                                }
-                                val languageName = stringResource(if (language == "ru") R.string.russian else R.string.english)
-                                Menu("setting:language", stringResource(R.string.language_current, languageName), palette,
-                                    multiline = true, modifier = Modifier.weight(1f)) {
-                                    chooseLanguage(if (language == "ru") "en" else "ru")
-                                }
-                            }
-                            FlowRow(Modifier.fillMaxWidth(), gap, gap, maxItemsInEachRow = if (grouped) 3 else 1) {
-                                val padding = if (grouped) 8.dp else 16.dp
-                                Menu("about", stringResource(R.string.about), palette, multiline = true,
-                                    modifier = Modifier.weight(1f), horizontalPadding = padding) { open("about") }
-                                Menu("licences", stringResource(R.string.licences), palette, multiline = true,
-                                    modifier = Modifier.weight(1f), horizontalPadding = padding) { open("notices") }
-                                Menu("home", stringResource(R.string.home), palette, multiline = true,
-                                    modifier = Modifier.weight(1f), horizontalPadding = padding, onClick = home)
-                            }
-                        }
-                    }
-                }
+                "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
                 "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home, actions = {
                     Menu("source-code", stringResource(R.string.source_code), palette) {
                         try {
