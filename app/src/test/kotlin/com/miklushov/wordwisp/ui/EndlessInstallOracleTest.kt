@@ -130,6 +130,47 @@ class EndlessInstallOracleTest {
         }
     }
 
+    @Test fun upgradeReplacesTheUnplayedLegacyPrefetchWhenPlayerPressesNext() = runEmptyComposeUiTest {
+        clearInstall()
+        val index = 7
+        val route = "endless:EASY:$index"
+        val nextRoute = "endless:EASY:${index + 1}"
+        val engine = app.motionEngine()
+        val current = engine.endless(Tier.EASY, index)
+        val prefetched = engine.endless(Tier.EASY, index + 1)
+        val hinted = current.words.flatMap { it.cells() }.first { it !in current.reveal }
+        val progress = GameProgress(current.reveal.toSet() + hinted, hinted = setOf(hinted)).encode()
+        // The previous app saves the next level while its player is still on this board.
+        check(prefs.edit().putString("game-language", "en").putInt("index:EASY", index)
+            .putString("active-board", route).putString("level:$route", current.encode())
+            .putString("progress:$route", progress).putLong("elapsed:$route", 31_000)
+            .putString("level:$nextRoute", prefetched.encode()).commit())
+
+        withSaltSource({ 3L }) {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                onBoardTitle("Easy #8")
+                assertEquals(index, prefs.getInt("index:EASY", -1))
+                assertEquals(current.encode(), prefs.getString("level:$route", null))
+                assertEquals(progress, prefs.getString("progress:$route", null))
+                assertTrue("The hinted cell should still be revealed", board().cells.getValue("cell:${hinted.r}:${hinted.c}").isNotEmpty())
+
+                for (word in current.words) {
+                    if (motionTagExists("result")) break
+                    val visible = board().cells
+                    if (word.cells().any { visible.getValue("cell:${it.r}:${it.c}").isEmpty() }) motionTrace(word.word)
+                }
+                await("next")
+                tag("next").performClick()
+                onBoardTitle("Easy #9")
+                val actual = checkNotNull(ProgressStore(prefs).level(nextRoute))
+                assertEquals(index + 1, prefs.getInt("index:EASY", -1))
+                assertEquals(actual.wheel.uppercase().toList().sorted().joinToString(""), board().wheel)
+                assertNotEquals("Next showed the old, unplayed Easy #9 root", prefetched.root, actual.root)
+                assertEquals(3L, prefs.getLong(SALT_KEY, 0L))
+            }
+        }
+    }
+
     @Test fun mainPreferencesAreIncludedInModernAndLegacyDeviceTransfer() {
         val repo = generateSequence(File(".").canonicalFile) { it.parentFile }
             .first { it.resolve("app/src/main/res").isDirectory }
