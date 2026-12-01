@@ -83,10 +83,20 @@ class F42UiOracleTest {
     @Config(qualifiers = "en-rUS-w360dp-h640dp-port-notnight-mdpi")
     fun o1ThumbZone360x640() = thumbZone(640)
 
-    private fun thumbZone(expectedHeight: Int) = withApp(date = launch.plusDays(60)) { app ->
+    @Test fun shortArchiveThumbZone390x844() = thumbZone(844, archiveDays = 2)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h640dp-port-notnight-mdpi")
+    fun shortArchiveThumbZone360x640() = thumbZone(640, archiveDays = 2)
+
+    private fun thumbZone(expectedHeight: Int, archiveDays: Int = 60) = withApp(
+        date = launch.plusDays(archiveDays.toLong()),
+    ) { app ->
         val nav = 24
         val host = requireNotNull(activity)
-        val screens = listOf(
+        val archive = Screen("Archive ($archiveDays days)", "archive", "archive-screen",
+            if (archiveDays == 2) listOf("home", "archive:2", "archive:1") else listOf("home"))
+        val screens = if (archiveDays == 2) listOf(archive) else listOf(
             Screen("Language chooser", "home", "lang:en", listOf("lang:en", "lang:ru")),
             Screen("Endless result", "endless:MEDIUM:1", "result", listOf("home", "next"), "next"),
             Screen("Daily result", "daily:60", "result", listOf("home", "share"), "share"),
@@ -96,7 +106,7 @@ class F42UiOracleTest {
             Screen("Settings", "settings", "settings-screen", listOf("about", "licences", "home")),
             Screen("About", "about", "about-screen", listOf("home")),
             Screen("Licences", "notices", "notices", listOf("home")),
-            Screen("Archive (60 days)", "archive", "archive-screen", listOf("home")),
+            archive,
             Screen("Custom", "custom", "custom-screen", listOf("generate", "play-custom", "share", "import")),
         )
         val errors = mutableListOf<String>()
@@ -117,7 +127,7 @@ class F42UiOracleTest {
             if (screen.route == "notices") {
                 waitUntil(timeoutMillis = 5_000) { texts().any { "SCOWL" in it && "GPL" in it } }
             }
-            if (screen.route == "archive") await("archive:60")
+            if (screen.route == "archive") await("archive:$archiveDays")
             runOnUiThread {
                 app.view.dispatchApplyWindowInsets(WindowInsets.Builder()
                     .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, nav))
@@ -131,7 +141,7 @@ class F42UiOracleTest {
             val navTop = height - nav
             val nodes = onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes()
             val failures = mutableListOf<String>()
-            val actions = nodes.filterNot { it.isInteractiveContent(screen.route) }
+            val actions = nodes.filterNot { it.isInteractiveContent(screen.route, archiveDays) }
             for (required in screen.required) {
                 if (actions.none { it.tag == required && it.boundsInWindow.height > 0 }) {
                     failures += "$required missing or off-screen on entry"
@@ -163,10 +173,10 @@ class F42UiOracleTest {
 
     private data class Screen(val name: String, val route: String, val root: String, val required: List<String>, val primary: String? = null)
 
-    // The scrollable archive rows and drawing grid are interactive content.
+    // Only the long archive and drawing grid have interactive rows exempt from thumb reach.
     // All click targets are measured. Only the page actions must occupy the thumb zone.
-    private fun SemanticsNode.isInteractiveContent(route: String) = when (route) {
-        "archive" -> tag?.startsWith("archive:") == true
+    private fun SemanticsNode.isInteractiveContent(route: String, archiveDays: Int) = when (route) {
+        "archive" -> archiveDays == 60 && tag?.startsWith("archive:") == true
         "custom" -> tag?.startsWith("ecell:") == true || tag == "code-input"
         else -> false
     }

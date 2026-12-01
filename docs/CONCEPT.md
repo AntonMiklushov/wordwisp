@@ -62,8 +62,8 @@ Controls besides tracing:
   pair generated together. The build prefers unused wheels across all tiers
   and keeps any repeat at least 60 days apart.
 - Dailies are pre-generated (see Stability contract). A published daily
-  record is append-only and self-contained: it holds its whole puzzle, so
-  later builds never change it.
+  record holds its whole puzzle and stays unchanged in later builds. The
+  Russian 0.5.3 preview is the exception described in the stability contract.
 - The archive lists past dailies. Archive solves count in Played,
   Completed, and solve times, but never in streaks.
 
@@ -304,9 +304,11 @@ never depends on hash-map iteration order or on `java.util.Random`.
 
 - **Daily puzzles are pre-generated** at build time by the `tools` CLI and
   shipped as a data file, about ten years of puzzles in a few hundred
-  kilobytes. A later generator or dictionary change therefore cannot change
-  a past or future daily. A test checks the file against the generator
-  version that produced it.
+  kilobytes. Published archives are append-only across generator and
+  dictionary changes. A test checks the file against the generator version
+  that produced it. On 2026-12-01, the Russian archive was regenerated for
+  0.5.3 because the preview had no players. The append-only rule resumes
+  with the next public release.
 - **Endless levels are generated on the device.** They may change between
   app versions. A saved, in-progress level stores its full content, so an
   update never changes it under the player.
@@ -513,6 +515,8 @@ Candidate metrics, to be tuned against levels the owner rates:
   TalkBack summaries. The Home button stays visible while the charts scroll.
 - **Archive:** past dailies.
 - **Settings:** theme, sound, haptics, tap mode, about and licences.
+- **About:** version, licence identifier and the [source code repository](https://github.com/AntonMiklushov/wordwisp).
+  The Source code action opens the link in the browser.
 
 ## Accessibility
 

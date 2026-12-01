@@ -2,7 +2,9 @@ package com.miklushov.wordwisp.ui
 
 import android.content.*
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.*
@@ -57,6 +59,8 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+
+private const val SOURCE_URL = "https://github.com/AntonMiklushov/wordwisp"
 
 // A single injected clock supplies both readings for existing callers.
 @Composable
@@ -187,7 +191,8 @@ internal fun App(
                     open(route)
                 }, Modifier, previewFill = true, store = store)
                 "archive" -> Page("archive-screen", palette, stringResource(R.string.archive), home, scroll = false) {
-                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
                         val archiveSize = date.archiveSize()
                         if (archiveSize == 0) item { Label(stringResource(R.string.no_past_dailies), 16, palette.muted) }
                         items(archiveSize) { offset ->
@@ -236,12 +241,21 @@ internal fun App(
                         }
                     }
                 }
-                "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home) {
+                "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home, actions = {
+                    Menu("source-code", stringResource(R.string.source_code), palette) {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL)))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, resources.getString(R.string.no_browser), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) {
                     @Suppress("DEPRECATION")
                     val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
                     Label(stringResource(R.string.tagline), 19, palette.ink)
                     Label(stringResource(R.string.version, version.orEmpty()), 16, palette.ink, multiline = true)
                     Label(stringResource(R.string.offline), 16, palette.ink, multiline = true)
+                    Label(SOURCE_URL, 14, palette.muted, multiline = true)
                 }
                 "notices" -> Page("notices", palette, stringResource(R.string.licences), home) {
                     val body = notices?.getOrNull()

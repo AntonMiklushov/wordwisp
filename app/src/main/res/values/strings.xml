@@ -66,6 +66,8 @@
     <string name="notices_intro">The original licence texts and attribution notices follow.</string>
     <string name="notices_unavailable">Licence notices unavailable</string>
     <string name="version">Version %1$s · GPL-3.0</string>
+    <string name="source_code">Source code</string>
+    <string name="no_browser">No browser is available.</string>
     <string name="offline">Works offline with no tracking.</string>
     <string name="on">On</string>
     <string name="off">Off</string>
