@@ -802,14 +802,15 @@ private fun Path.joinPath(joint: Offset, from: Offset, h1: Float, to: Offset, h2
     if (abs(sine) < .00001f) return
     val alongA = (edgeB - edgeA).cross(v) / sine
     val alongB = (edgeB - edgeA).cross(u) / sine
-    if (alongA !in 0f..lengthA && alongB !in 0f..lengthB) return
+    val endA = lengthA + h1
+    val endB = lengthB + h2
+    if (alongA !in 0f..endA && alongB !in 0f..endB) return
+    // A backward setback would reverse the patch's winding over the shorter tube.
+    if (alongA > endA || alongB > endB) return
     val corner = joint + edgeA + u * alongA
-    val maxT = minOf(lengthA - alongA, lengthB - alongB)
-    val minT = maxOf(0f, -alongA, -alongB)
-    if (maxT <= minT) return
-    val t = (.6f * minOf(h1, h2) * (1f + u.dot(v)) / abs(sine)).coerceIn(minT, maxT)
-    val aEnd = corner + u * t
-    val bEnd = corner + v * t
+    val t = .6f * minOf(h1, h2) * (1f + u.dot(v)) / abs(sine)
+    val aEnd = joint + edgeA + u * (alongA + t).coerceIn(0f, endA)
+    val bEnd = joint + edgeB + v * (alongB + t).coerceIn(0f, endB)
     val start = if (turn > 0f) bEnd else aEnd
     val end = if (turn > 0f) aEnd else bEnd
     moveTo(start.x, start.y)
