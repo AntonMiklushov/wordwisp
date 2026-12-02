@@ -91,11 +91,11 @@ internal fun GameMenuSheet(p: Palette, menu: GameMenuState, home: () -> Unit, re
                 .pointerInput(Unit) { detectTapGestures {} }
                 .verticalScroll(rememberScrollState()).padding(16.dp),
                 Arrangement.spacedBy(8.dp)) {
-                Menu("menu-continue", stringResource(R.string.continue_game), p, accent = true) {
+                Menu("menu-continue", stringResource(R.string.continue_game), p, accent = true, multiline = true) {
                     dismiss(feedbackAlreadyPlayed = true)
                 }
-                Menu("menu-restart", stringResource(R.string.menu_restart), p) { close(restart) }
-                Menu("menu-home", stringResource(R.string.menu_home), p) { close(home) }
+                Menu("menu-restart", stringResource(R.string.menu_restart), p, multiline = true) { close(restart) }
+                Menu("menu-home", stringResource(R.string.menu_home), p, multiline = true) { close(home) }
             }
         }
     }

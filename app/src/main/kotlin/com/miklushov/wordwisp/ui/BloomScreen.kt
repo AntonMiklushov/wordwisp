@@ -72,7 +72,7 @@ internal fun BloomScreen(
         suspend fun publish(save: BloomSave, acknowledge: (() -> Unit)? = null): Boolean {
             val stored = if (save == persisted) save else coroutineScope {
                 val confirmed = acknowledge?.let { CompletableDeferred<BloomSave?>() }
-                // Publish the durable confirmation while IO finishes the save under its lock.
+                // A confirmed live word can appear while its checkpoint is being copied.
                 val write = async(Dispatchers.IO) {
                     store.saveBloom(save, persisted?.run?.ended == null && save.run.ended != null,
                         confirmed = confirmed?.let { signal -> { signal.complete(it) } })

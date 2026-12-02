@@ -79,16 +79,14 @@ internal fun App(
     prefs: SharedPreferences, today: () -> LocalDate,
     now: () -> Long = { System.currentTimeMillis() }, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
     bootCount: () -> Int? = LocalContext.current.let { context -> { context.bootCount() } },
-    bloomCleanup: Deferred<Unit>? = null, engineFor: @Composable (String) -> Result<Engine>?,
+    session: Long? = null, engineFor: @Composable (String) -> Result<Engine>?,
 ) {
-    val bloomReady by produceState(bloomCleanup?.isCompleted != false, bloomCleanup) {
-        bloomCleanup?.await()
-        value = true
-    }
     val context = LocalContext.current
     val bloomPrefs = remember(context, prefs) { context.bloomPreferences(prefs) }
     var language by remember(prefs, bloomPrefs) { mutableStateOf(prefs.gameLanguage(bloomPrefs)) }
-    val store = remember(prefs, bloomPrefs, language) { ProgressStore(prefs, language ?: "en", bloomPrefs) }
+    val store = remember(prefs, bloomPrefs, language, session) {
+        ProgressStore(prefs, language ?: "en", bloomPrefs, session)
+    }
     var settings by remember(prefs) { mutableStateOf(store.settings()) }
     var screen by rememberSaveable { mutableStateOf(store.activeRoute() ?: "home") }
     var navigated by remember { mutableStateOf(false) }
@@ -188,17 +186,14 @@ internal fun App(
                 "tutorial" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
                 else TutorialScreen(engine, palette, closeTutorial)
                 "home" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
-                else HomeScreen(engine, store, date, palette, bloomReady, solved = store::hasDailyResult) { destination ->
+                else HomeScreen(engine, store, date, palette, solved = store::hasDailyResult) { destination ->
                     if (destination == "daily") {
                         val launch = today()
                         open(if (launch < launchDate) "preview:0" else "daily:${launch.dailyIndex()}")
                     } else open(destination)
                 }
-                "bloom" -> {
-                    if (!bloomReady) Loading(R.string.loading)
-                    else if (engine == null) Loading(engineResult, R.string.bloom_unavailable)
-                    else BloomScreen(engine, store, now, monotonic, bootCount, home) { open("home", dismissBloom = true) }
-                }
+                "bloom" -> if (engine == null) Loading(engineResult, R.string.bloom_unavailable)
+                else BloomScreen(engine, store, now, monotonic, bootCount, home) { open("home", dismissBloom = true) }
                 "custom" -> if (engine == null) Loading(engineResult, R.string.puzzle_unavailable)
                 else CustomScreen(engine, onPlay = { level, code ->
                     val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
@@ -216,8 +211,7 @@ internal fun App(
                         }
                     }
                 }
-                "stats" -> if (!bloomReady) Loading(R.string.loading)
-                else StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
+                "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
                 "settings" -> Page("settings-screen", palette, stringResource(R.string.settings), bottomAligned = true) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val grouped = maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.2f
@@ -361,6 +355,11 @@ private fun PuzzleScreen(
             started = null
             store.saveElapsed(progressKey, elapsed)
         }
+        fun finish(final: GameProgress) {
+            elapsed = currentElapsed()
+            started = null
+            result = store.finish(progressKey, day.takeIf { final.dailyEligible }, final.inputDate ?: today(), final, elapsed)
+        }
         DisposableEffect(lifecycle) {
             observe(lifecycle, dispose = ::pause) { event ->
                 when (event) {
@@ -384,15 +383,14 @@ private fun PuzzleScreen(
                 }
                 restarts++
             },
-                onProgress = {
-                    val stamped = it.copy(inputDate = today(), dailyEligible = kind == "daily")
+                onProgress = { next, solved ->
+                    val stamped = next.copy(inputDate = today(), dailyEligible = kind == "daily")
                     progressState.value = stamped
-                    store.saveProgress(progressKey, stamped, route, currentElapsed())
+                    if (solved) finish(stamped)
+                    else store.saveProgress(progressKey, stamped, route, currentElapsed())
                 },
-                onSolved = {
-                    pause()
-                    result = store.finish(progressKey, day.takeIf { progress.dailyEligible }, progress.inputDate ?: today(), progress, elapsed)
-                }, onCelebrated = { showResult = true }) { word, found, respond ->
+                onSolved = { if (result == null) finish(progress) },
+                onCelebrated = { showResult = result != null }) { word, found, respond ->
                 val bonuses = (progress.bonus + progress.hidden).map(String::lowercase)
                 respond(boardEngine.classify(level, word, found + bonuses))
             }
@@ -640,7 +638,7 @@ internal val progressSaver = Saver<GameProgress, String>(
 @Composable
 internal fun PlayGame(
     level: Level, modifier: Modifier, progressState: MutableState<GameProgress>, subtitle: String? = null,
-    hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress) -> Unit = {}, onSolved: (() -> Unit)? = null,
+    hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress, Boolean) -> Unit = { _, _ -> }, onSolved: (() -> Unit)? = null,
     onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false, showRule: Boolean = false,
     demoWord: String? = null, onHome: (() -> Unit)? = null, onRestart: () -> Unit = {},
     bloomMenu: GameMenuState? = null, submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
@@ -717,7 +715,7 @@ internal fun PlayGame(
         }
         fun update(next: GameProgress) {
             progress = next
-            onProgress(next)
+            onProgress(next, found.names.size == total)
             finishIfSolved()
         }
         if (onSolved != null && count == total && !completed) LaunchedEffect(Unit) { finishIfSolved() }

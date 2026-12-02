@@ -122,7 +122,8 @@ Working name. A survival mode where the grid grows.
   from elapsed time. If HP reached zero, the run ended at that moment.
   Within one device boot, elapsed time is the monotonic-clock delta.
   Across a reboot it is `max(0, wall-clock delta)`. Closing the app
-  records any running Bloom score and ends the run.
+  drops a still-running Bloom run. Runs that have ended are recorded,
+  including when the player chooses Start over.
 - Score is the point of the mode: players come back to beat their best.
   The scoring rules are in Bloom scoring below.
 - Score feedback: a floating `+points` rises from each found word into the
