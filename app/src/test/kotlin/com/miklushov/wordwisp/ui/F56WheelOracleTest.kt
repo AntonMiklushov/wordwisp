@@ -3,6 +3,7 @@ package com.miklushov.wordwisp.ui
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Path
+import android.graphics.PathMeasure
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -477,7 +478,14 @@ class F56WheelPath : ShadowNativePath() {
 
     companion object {
         private val circles = linkedMapOf<Long, MutableList<Circle>>()
-        fun reset() = circles.clear()
+        private val contourTargets = mutableMapOf<Long, MutableList<Int?>>()
+        private var captureSegments = false
+
+        fun reset(captureSegments: Boolean = false) {
+            circles.clear()
+            contourTargets.clear()
+            this.captureSegments = captureSegments
+        }
         fun latest(): List<Circle> = circles.values.lastOrNull().orEmpty().toList()
 
         // Copy the native path before the wheel rewinds it on the next frame.
@@ -489,10 +497,48 @@ class F56WheelPath : ShadowNativePath() {
             }
         }
 
+        // A selection path is made of circle, segment and optional turn contours.
+        // Only segment contours carry the destination circle index (-1 for the cap).
+        fun latestBridges(outline: Path): Map<Int, Path> {
+            val targets = contourTargets.getValue(circles.keys.last())
+            val measure = PathMeasure(outline, false)
+            val bridges = mutableMapOf<Int, Path>()
+            targets.forEachIndexed { index, target ->
+                if (target != null) {
+                    val bridge = bridges.getOrPut(target, ::Path)
+                    check(measure.getSegment(0f, measure.length, bridge, true)) {
+                        "Empty bridge contour for target $target"
+                    }
+                    if (measure.isClosed) bridge.close()
+                }
+                check(measure.nextContour() == (index < targets.lastIndex)) {
+                    "Drawn selection contours do not match the capture at contour $index of ${targets.size}"
+                }
+            }
+            return bridges
+        }
+
+        @JvmStatic
+        @Implementation(methodName = "nMoveTo")
+        fun captureMove(path: Long, x: Float, y: Float) {
+            val targets = contourTargets[path]
+            if (captureSegments && targets != null) {
+                val wheelCalls = Thread.currentThread().stackTrace
+                    .filter { it.className == "com.miklushov.wordwisp.ui.WheelKt" }
+                targets += when {
+                    wheelCalls.any { it.methodName.startsWith("joinPath") } -> null
+                    wheelCalls.any { it.methodName.startsWith("tailShape") } -> -1
+                    else -> circles.getValue(path).lastIndex.takeIf { it > 0 }
+                }
+            }
+            PathNatives.nMoveTo(path, x, y)
+        }
+
         @JvmStatic
         @Implementation(methodName = "nRewind")
         fun captureRewind(path: Long) {
             circles[path]?.clear()
+            contourTargets[path]?.clear()
             PathNatives.nRewind(path)
         }
 
@@ -503,6 +549,7 @@ class F56WheelPath : ShadowNativePath() {
             if (stack.any { it.className == "com.miklushov.wordwisp.ui.WheelKt" && it.methodName.startsWith("circlePath") }) {
                 val kind = if (stack.any { it.methodName.startsWith("tailShape") }) "tail" else "disc"
                 circles.getOrPut(path, ::mutableListOf).add(Circle(x, y, r, kind))
+                if (captureSegments) contourTargets.getOrPut(path, ::mutableListOf).add(null)
             }
             PathNatives.nAddCircle(path, x, y, r, direction)
         }
