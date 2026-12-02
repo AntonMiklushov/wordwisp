@@ -289,8 +289,8 @@ internal fun PlayArea(
                             else -> maxOf(capRadius * amount, minOf(capRadius, previous.second, radius))
                         }
                         val stretch = ((at - previous.first).getDistance() - spacing) / stretchRange
-                        path.strand(previous.first, previous.second, at, radius, strandScale, stretch)
-                        discs[parent.parent]?.let { path.joinPath(previous.first, it.first, at, strandScale) }
+                        path.strand(previous.first, previous.second, at, radius, strandScale, stretch, amount)
+                        discs[parent.parent]?.let { path.joinPath(previous.first, it.first, at, strandScale, it.second, radius) }
                     }
                 }
                 var tailTrail = if (touch != null) activeTrail else retracting?.trail
@@ -357,7 +357,7 @@ internal fun PlayArea(
                     if ((end - tip.first).getDistance() + radius > tip.second) {
                         val stretch = ((end - tip.first).getDistance() - spacing) / stretchRange
                         path.tailShape(tip.first, tip.second, end, radius, stretch)
-                        discs[tailTrail.parent]?.let { path.joinPath(tip.first, it.first, end, radius) }
+                        discs[tailTrail.parent]?.let { path.joinPath(tip.first, it.first, end, radius, it.second, radius) }
                         if (touch != null) {
                             cap.point = end
                             cap.growth = growth
@@ -745,7 +745,7 @@ private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float, 
     circlePath(blob, r)
 }
 
-private fun Path.strand(from: Offset, a: Float, to: Offset, b: Float, scale: Float, stretch: Float) {
+private fun Path.strand(from: Offset, a: Float, to: Offset, b: Float, scale: Float, stretch: Float, lengthFraction: Float = 1f) {
     val delta = to - from
     val distance = delta.getDistance()
     // The strand keeps its shoulder while the new disc grows inside it.
@@ -754,41 +754,62 @@ private fun Path.strand(from: Offset, a: Float, to: Offset, b: Float, scale: Flo
     if (scale <= 0f || distance <= abs(ra - rb)) return
     val axis = delta / distance
     val normal = Offset(-axis.y, axis.x)
-    val taut = stretch.coerceIn(0f, 1f)
-    val neck = scale * (.62f - .345f * taut)
-    val cosine = minOf(.49f, .8f * distance / (ra + rb))
-    val sine = sqrt(1f - cosine * cosine)
-    val middle = (distance + cosine * (ra - rb)) / 2f
-    val span = (distance - cosine * (ra + rb)) / 2f
+    val narrow = scale * (.62f - .345f * stretch.coerceIn(0f, 1f))
+    // Short spans melt together along the common tangent before a visible neck forms.
+    val room = (((distance - ra - rb) / scale - 1.9f) / .65f).coerceIn(0f, 1f)
+    val recoil = ((lengthFraction - .96f) / .04f).coerceIn(0f, 1f).pow(3)
+    val flare = if (ra == rb && distance > ra + rb) maxOf(.04f, room * recoil) else room * recoil
+    // Leave slight overlap at full-length joins to avoid a shared anti-aliased edge.
+    val tangentCosine = (ra - rb) / distance
+    val common = tangentCosine * if (lengthFraction == 1f) .96f + .04f * abs(tangentCosine) else 1f
+    val ca = common + (minOf(.30f, .85f * (1f - narrow / ra)) - common) * flare
+    val cb = -common + (minOf(.30f, .85f * (1f - narrow / rb)) + common) * flare
+    val sa = sqrt(1f - ca * ca)
+    val sb = sqrt(1f - cb * cb)
+    val left = ra * ca
+    val right = distance - rb * cb
+    val span = right - left
+    val middle = ((distance + ra - rb) / 2f).coerceIn(left + .3f * span, right - .3f * span)
+    val ya = ra * sa
+    val yb = rb * sb
+    val slope = (yb - ya) / span
+    val shoulder = ya + slope * (middle - left)
+    val neck = shoulder + (narrow - shoulder) * flare
+    val neckSlope = slope * (1f - flare)
     fun at(x: Float, y: Float) = from + axis * x + normal * y
-    fun curve(r: Float, start: Float, direction: Float, side: Float, reverse: Boolean) {
-        val drop = r * sine - neck
-        val approach = minOf(span * .62f, .72f * drop * sine / cosine)
-        // Match the circle's curvature when there is room for both Bézier handles.
-        val handle = minOf(sqrt(2f / 3f * r * (sine * drop - cosine * approach)), approach / sine)
-        val rim = at(start, side * r * sine)
-        val tangent = at(start + direction * handle * sine, side * (r * sine - handle * cosine))
-        val flat = at(start + direction * approach, side * neck)
+    fun curve(x: Float, y: Float, slopeAtRim: Float, side: Float, reverse: Boolean) {
+        val rim = at(x, side * y)
         val waist = at(middle, side * neck)
+        if (flare == 0f) {
+            if (reverse) lineTo(rim.x, rim.y)
+            return
+        }
+        val handle = (middle - x) * .34f
+        val drop = -handle * slopeAtRim
+        val tangentHandle = if (flare == 1f && drop > 0f) handle * minOf(1f, .75f * (y - neck) / drop) else handle
+        val tangent = at(x + tangentHandle, side * (y + tangentHandle * slopeAtRim))
+        val flat = at(middle - handle * 1.4f, side * (neck - handle * 1.4f * neckSlope))
         if (reverse) cubicTo(flat.x, flat.y, tangent.x, tangent.y, rim.x, rim.y)
         else cubicTo(tangent.x, tangent.y, flat.x, flat.y, waist.x, waist.y)
     }
-    val left = ra * cosine
-    val right = distance - rb * cosine
-    val start = at(left, ra * sine)
+    val start = at(left, ya)
     moveTo(start.x, start.y)
-    curve(ra, left, 1f, 1f, false)
-    curve(rb, right, -1f, 1f, true)
+    curve(left, ya, -ca / sa, 1f, false)
+    curve(right, yb, cb / sb, 1f, true)
     val angle = atan2(axis.y, axis.x) * (180f / PI.toFloat())
-    val attachment = acos(cosine) * (180f / PI.toFloat())
-    arcTo(Rect(to, rb), 180f + angle - attachment, -360f + 2f * attachment, false)
-    curve(rb, right, -1f, -1f, false)
-    curve(ra, left, 1f, -1f, true)
-    arcTo(Rect(from, ra), angle - attachment, -360f + 2f * attachment, false)
+    val attachment = acos(cb) * (180f / PI.toFloat())
+    if (rb > b) arcTo(Rect(to, rb), 180f + angle - attachment, -360f + 2f * attachment, false)
+    else at(right, -yb).let { lineTo(it.x, it.y) }
+    curve(right, yb, cb / sb, -1f, false)
+    curve(left, ya, -ca / sa, -1f, true)
+    if (ra > a) {
+        val angleA = acos(ca) * (180f / PI.toFloat())
+        arcTo(Rect(from, ra), angle - angleA, -360f + 2f * angleA, false)
+    } else if (flare == 0f) lineTo(from.x, from.y)
     close()
 }
 
-private fun Path.joinPath(joint: Offset, from: Offset, to: Offset, scale: Float) {
+private fun Path.joinPath(joint: Offset, from: Offset, to: Offset, scale: Float, ra: Float, rb: Float) {
     val a = from - joint
     val b = to - joint
     val turn = a.x * b.y - a.y * b.x
@@ -798,10 +819,10 @@ private fun Path.joinPath(joint: Offset, from: Offset, to: Offset, scale: Float)
     val u = a / aLength
     val v = b / bLength
     val chord = (u - v).getDistance().takeIf { it > 0f } ?: return
-    val reach = minOf(3f * scale / chord, aLength, bLength)
-    val first = joint + (if (turn < 0f) u else v) * reach
-    val last = joint + (if (turn < 0f) v else u) * reach
-    val control = joint + ((first + last) / 2f - joint) * .82f
+    val reach = 4.15f * scale / chord
+    val first = joint + (if (turn < 0f) u * minOf(reach, aLength + .6f * ra) else v * minOf(reach, bLength + .6f * rb))
+    val last = joint + (if (turn < 0f) v * minOf(reach, bLength + .6f * rb) else u * minOf(reach, aLength + .6f * ra))
+    val control = joint + ((first + last) / 2f - joint) * .94f
     moveTo(joint.x, joint.y)
     lineTo(first.x, first.y)
     quadraticTo(control.x, control.y, last.x, last.y)
