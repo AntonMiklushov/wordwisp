@@ -3,8 +3,10 @@ package com.miklushov.wordwisp
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.AssetManager
+import android.icu.util.Calendar
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,9 +33,17 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         val prefs = getSharedPreferences(PROGRESS_PREFS, MODE_PRIVATE)
         val app = applicationContext
-        prefs.gameLanguage(bloomPreferences(prefs))?.let { EngineAssets.load(app, it) }
+        val bloomPrefs = bloomPreferences(prefs)
+        val language = prefs.gameLanguage(bloomPrefs)
+        language?.let { EngineAssets.load(app, it) }
+        if (savedInstanceState == null) {
+            ProgressStore.closeSession(prefs, bloomPrefs, language) {
+                Stamp(Calendar.getInstance().timeInMillis, SystemClock.elapsedRealtime(), app.bootCount())
+            }
+        }
+        val session = bloomPrefs.getLong(SESSION_GENERATION, 0)
         setContent {
-            App(prefs, LocalDate::now) { language ->
+            App(prefs, LocalDate::now, session = session) { language ->
                 key(language) {
                     val loaded by produceState<Result<Engine>?>(null, language) {
                         value = EngineAssets.load(app, language).await()
@@ -67,6 +77,7 @@ internal fun AssetManager.readEngine(language: String): Engine {
 internal const val LANGUAGE_KEY = "game-language"
 internal const val PROGRESS_PREFS = "wordwisp"
 internal const val ENDLESS_SALT_KEY = "endless-salt"
+private const val SESSION_GENERATION = "session-generation"
 
 internal fun Context.bloomPreferences(prefs: SharedPreferences): SharedPreferences =
     if (prefs === getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)) {
@@ -80,7 +91,7 @@ internal fun SharedPreferences.gameLanguage(bloomPrefs: SharedPreferences = this
 
 private val legacyProgress = Regex("^(active-board$|index:|daily:|level:|progress:|elapsed:|result:|bloom-|custom-editor:)")
 
-/** Blocking read; call off the main thread. Null when the platform does not report it. */
+/** Null when the platform does not report a boot count. */
 internal fun Context.bootCount(): Int? =
     runCatching { Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT) }.getOrNull()?.takeIf { it >= 0 }
 
@@ -140,11 +151,18 @@ internal data class BloomSave(
 }
 
 internal data class BloomScore(val score: Int, val date: String)
+
+private fun BloomRun.scoreEntry() = BloomScore(score,
+    Instant.ofEpochMilli(checkNotNull(ended)).atZone(ZoneId.systemDefault()).toLocalDate().toString())
+
+private val bloomFields = listOf("bloom-run", "bloom-confirmed", "bloom-top")
+private val bloomKeys = listOf("", "ru:").flatMap { prefix -> bloomFields.map { prefix + it } }
 private val bloomWrites = Mutex()
 private val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 internal class ProgressStore(
     private val prefs: SharedPreferences, language: String = "en", private val bloomPrefs: SharedPreferences = prefs,
+    private val session: Long? = null,
 ) {
     val isRussian = language == "ru"
     private val prefix = if (language == "en") "" else "$language:"
@@ -153,6 +171,50 @@ internal class ProgressStore(
 
     companion object {
         @JvmField @Volatile internal var endlessSaltForTests: (() -> Long)? = null
+
+        fun closeSession(
+            prefs: SharedPreferences, bloomPrefs: SharedPreferences, language: String?, clock: () -> Stamp,
+        ): Unit = synchronized(prefs) {
+            val board = prefs.all
+            val edit = prefs.edit()
+            if (language != null && board[LANGUAGE_KEY] != language) edit.putString(LANGUAGE_KEY, language)
+            val unfinished = board.keys.filter { name ->
+                val key = name.removePrefix("ru:")
+                val prefix = name.removeSuffix(key)
+                key == "active-board" || key.startsWith("elapsed:") ||
+                    (key.startsWith("progress:") && prefix + "result:" + key.removePrefix("progress:") !in board)
+            }
+            unfinished.forEach(edit::remove)
+
+            val separate = bloomPrefs !== prefs
+            val bloom = if (separate) bloomPrefs.all else board
+            val bloomEdit = if (separate) bloomPrefs.edit() else edit
+            bloomEdit.putLong(SESSION_GENERATION, bloomPrefs.getLong(SESSION_GENERATION, 0) + 1)
+            val legacy = if (separate) bloomKeys.filter(board::containsKey) else emptyList()
+            if (legacy.isNotEmpty()) {
+                // Commit the destination first so an interrupted migration cannot restore a consumed run.
+                bloomEdit.putBoolean("migrated", true)
+                legacy.forEach(edit::remove)
+                if (bloom["migrated"] != true) for (key in legacy) {
+                    if (key.endsWith("bloom-top") && key !in bloom) bloomEdit.putString(key, board[key] as? String)
+                }
+            }
+            val now by lazy(clock)
+            for (code in listOf("en", "ru")) {
+                ProgressStore(prefs, code, bloomPrefs).closeBloom(bloomEdit, { now }) { key ->
+                    val value = if (key in bloom || bloom["migrated"] == true) bloom[key] else board[key]
+                    value as? String
+                }
+            }
+            val bloomChanges = bloomKeys + listOf(SESSION_GENERATION, "migrated")
+            if (separate && !bloomEdit.commitOrRestore(bloomPrefs, bloom, bloomChanges)) return@synchronized
+            val boardChanges = unfinished + LANGUAGE_KEY + if (separate) legacy else bloomChanges
+            edit.commitOrRestore(prefs, board, boardChanges)
+        }
+    }
+
+    private inline fun <T> inSession(write: () -> T): T? = synchronized(prefs) {
+        if (session == null || session == bloomPrefs.getLong(SESSION_GENERATION, 0)) write() else null
     }
 
     private fun endlessSalt(): Long = synchronized(prefs) {
@@ -181,10 +243,8 @@ internal class ProgressStore(
     }
 
     private val bloomFile by lazy {
-        if (bloomPrefs !== prefs) synchronized(bloomPrefs) {
-            val legacy = listOf("", "ru:").flatMap { prefix ->
-                listOf("bloom-run", "bloom-confirmed", "bloom-top").map { prefix + it }
-            }.filter(prefs::contains)
+        if (bloomPrefs !== prefs) {
+            val legacy = bloomKeys.filter(prefs::contains)
             if (legacy.isNotEmpty()) {
                 val migrated = bloomPrefs.getBoolean("migrated", false)
                 val added = if (migrated) emptyList() else legacy.filterNot(bloomPrefs::contains)
@@ -237,13 +297,16 @@ internal class ProgressStore(
         return completed.distinct().take(3 - advanced).count() < 3 - advanced
     }
 
-    fun advance(tier: Tier, index: Int, key: String) = prefs.edit().putInt(prefKey("index:${tier.name}"), index + 1)
-        .remove(prefKey("level:$key")).remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
-        .apply {
-            // Next may be pressed before background prefetch has migrated the old draft.
-            val next = "endless:${tier.name}:${index + 1}"
-            if (prefs.getLong(ENDLESS_SALT_KEY, 0L) == 0L && !hasStarted(prefix, next)) remove(prefKey("level:$next"))
-        }.apply()
+    fun advance(tier: Tier, index: Int, key: String) = inSession {
+        prefs.edit().putInt(prefKey("index:${tier.name}"), index + 1)
+            .remove(prefKey("level:$key")).remove(prefKey("progress:$key"))
+            .remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
+            .apply {
+                // Next may be pressed before background prefetch has migrated the old draft.
+                val next = "endless:${tier.name}:${index + 1}"
+                if (prefs.getLong(ENDLESS_SALT_KEY, 0L) == 0L && !hasStarted(prefix, next)) remove(prefKey("level:$next"))
+            }.apply()
+    }
 
     private fun String.matchesAlphabet(): Boolean {
         val alphabet = if (isRussian) 'а'..'я' else 'a'..'z'
@@ -266,10 +329,10 @@ internal class ProgressStore(
         }
     }
     fun activeRoute() = read("active-board") { it }
-    fun openBoard(route: String) = prefs.edit().putString(prefKey("active-board"), route).apply()
-    fun closeBoard() = prefs.edit().remove(prefKey("active-board")).apply()
+    fun openBoard(route: String) = inSession { prefs.edit().putString(prefKey("active-board"), route).apply() }
+    fun closeBoard() = inSession { prefs.edit().remove(prefKey("active-board")).apply() }
 
-    fun rememberLevel(key: String, level: Level, route: String? = null) {
+    fun rememberLevel(key: String, level: Level, route: String? = null) = inSession {
         prefs.edit().apply {
             val stored = savedLevel(key)
             val finished = result(key) != null
@@ -288,20 +351,27 @@ internal class ProgressStore(
 
     private fun savedProgress(key: String) = read("progress:$key", GameProgress::decode)
     fun progress(key: String, level: Level) = savedProgress(key) ?: GameProgress(level.reveal.toSet())
-    fun saveProgress(key: String, progress: GameProgress, route: String, millis: Long) =
+    fun saveProgress(key: String, progress: GameProgress, route: String, millis: Long) = inSession {
         prefs.edit().putString(prefKey("progress:$key"), progress.encode()).putString(prefKey("active-board"), route)
             .putLong(prefKey("elapsed:$key"), millis).apply()
+    }
 
-    fun markPlayed(day: Int) = prefs.edit().putDays("played", days("played") + day).apply()
+    fun restartBoard(key: String) = inSession {
+        prefs.edit().remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).apply()
+    }
+
+    fun markPlayed(day: Int) = inSession { prefs.edit().putDays("played", days("played") + day).apply() }
     fun playedDailies() = days("played")
     fun hasDailyResult(day: Int) = prefs.contains(prefKey("result:daily:$day"))
     fun result(key: String) = array("result:$key") { GameResult(getLong(0), getInt(1)) }
 
     fun elapsed(key: String) = runCatching { prefs.getLong(prefKey("elapsed:$key"), 0) }.getOrDefault(0)
-    fun saveElapsed(key: String, millis: Long) = prefs.edit().putLong(prefKey("elapsed:$key"), millis).apply()
+    fun saveElapsed(key: String, millis: Long) = inSession {
+        prefs.edit().putLong(prefKey("elapsed:$key"), millis).apply()
+    }
 
-    fun finish(key: String, day: Int?, now: LocalDate, progress: GameProgress, millis: Long): GameResult {
-        result(key)?.let { return it }
+    fun finish(key: String, day: Int?, now: LocalDate, progress: GameProgress, millis: Long) = inSession {
+        result(key)?.let { return@inSession it }
         val edit = prefs.edit()
         val completed = days("completed")
         if (day != null && now == dailyDate(day) && completed.add(day)) {
@@ -310,8 +380,9 @@ internal class ProgressStore(
         }
         val result = GameResult(millis / 1000, currentRun(completed, streakEnd(now, completed)))
         if (key.startsWith("daily:")) edit.remove(prefKey("level:$key"))
-        edit.putString(prefKey("result:$key"), result.encode()).remove(prefKey("elapsed:$key")).apply()
-        return result
+        edit.putString(prefKey("progress:$key"), progress.encode())
+            .putString(prefKey("result:$key"), result.encode()).remove(prefKey("elapsed:$key")).apply()
+        result
     }
 
     fun streak(today: LocalDate) = days("completed").let { currentRun(it, streakEnd(today, it)) }
@@ -349,66 +420,134 @@ internal class ProgressStore(
         return days("played") to hintFreeByDay
     }
 
-    private fun savedBloom() = bloomSnapshot("bloom-confirmed") ?: bloomSnapshot("bloom-run")
+    private fun decodeBloom(text: String?) =
+        decodeArray(text) { bloomSave().takeIf { it.run.stage.wheel.matchesAlphabet() } }
 
-    private fun bloomSnapshot(key: String) =
-        array(key, bloomFile) { bloomSave().takeIf { it.run.stage.wheel.matchesAlphabet() } }
+    private fun bloomSnapshot(key: String) = decodeBloom(bloomValue(key))
+    private fun bloomValue(key: String) = runCatching { bloomFile.getString(prefKey(key), null) }.getOrNull()
 
-    suspend fun bloom() = bloomWrites.withLock { savedBloom() }
+    private fun savedBloom(): BloomSave? {
+        val run = bloomSnapshot("bloom-run")
+        if (run?.run?.ended != null) return run
+        val confirmed = bloomSnapshot("bloom-confirmed") ?: return run
+        return if (confirmed.run.ended == null) confirmed else writeBloom(confirmed, record = true)
+    }
+
+    suspend fun bloom() = withContext(Dispatchers.IO) {
+        bloomWrites.withLock { inSession { savedBloom() } }
+    }
 
     fun leaveBloom(visible: BloomSave) {
-        bloomCheckpoints.launch(start = CoroutineStart.UNDISPATCHED) {
+        bloomCheckpoints.launch {
             bloomWrites.withLock {
-                withContext(Dispatchers.IO) {
-                    val saved = savedBloom() ?: return@withContext
+                inSession {
+                    val saved = savedBloom() ?: return@inSession
                     if (saved.run.seed != visible.run.seed || saved.run.ended != null ||
-                        saved.run.at > visible.run.at) return@withContext
+                        saved.run.at > visible.run.at) return@inSession
                     // A word can reach disk just before this board is disposed.
                     val next = if (visible.run.at > saved.run.at) visible else saved.update(saved.run, visible.stamp)
-                    if (next != saved) writeBloom(next, false, null)
+                    if (next != saved) writeBloom(next, record = false, durable = false)
                 }
             }
         }
     }
-    fun clearBloom(closeBoard: Boolean = false) {
+
+    fun clearBloom(closeBoard: Boolean = false) = inSession {
         if (closeBoard) closeBoard()
-        bloomFile.edit().remove(prefKey("bloom-run")).remove(prefKey("bloom-confirmed")).apply()
+        bloomFile.edit().dropBloom().apply()
     }
-    fun bloomScores() = array("bloom-top", bloomFile) {
+
+    fun bloomScores() = synchronized(prefs) { decodeScores(bloomValue("bloom-top")) }
+
+    suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
+        bloomWrites.withLock {
+            withContext(Dispatchers.IO + NonCancellable) {
+                if (confirmed == null || state.run.ended != null) {
+                    val saved = inSession { writeBloom(state, record) }
+                    if (saved != null) confirmed?.invoke(saved)
+                    saved
+                } else confirmLiveBloom(state, confirmed)
+            }
+        }
+
+    private fun confirmLiveBloom(state: BloomSave, confirmed: (BloomSave) -> Unit): BloomSave? {
+        val payload = state.pack().toString()
+        val (file, generation) = inSession {
+            val generation = bloomPrefs.getLong(SESSION_GENERATION, 0)
+            val file = bloomFile
+            if (!file.edit().putString(prefKey("bloom-confirmed"), payload).commit()) return@inSession null
+            file to generation
+        } ?: return null
+        confirmed(state)
+        val edit = file.edit().putString(prefKey("bloom-run"), payload).remove(prefKey("bloom-confirmed"))
+        // Cold launch may have consumed the confirmation while the UI acknowledged the word.
+        return inSession {
+            if (generation != bloomPrefs.getLong(SESSION_GENERATION, 0)) return@inSession null
+            edit.apply()
+            state
+        }
+    }
+
+    suspend fun endBloom(clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true) {
+        withContext(Dispatchers.IO) {
+            bloomWrites.withLock {
+                inSession {
+                    val current = visible ?: savedBloom() ?: return@inSession
+                    if (current.run.ended != null) return@inSession
+                    val stamp = clock()
+                    val run = current.run.advance(current.time(stamp))
+                    if (run.ended == null && !abandon) return@inSession
+                    val ended = if (run.ended != null) run else run.copy(hp = 0.0, ended = run.at)
+                    writeBloom(current.update(ended, stamp), record = true, consume = abandon)
+                }
+            }
+        }
+    }
+
+    private fun closeBloom(edit: SharedPreferences.Editor, clock: () -> Stamp, read: (String) -> String?) {
+        edit.dropBloom()
+        val run = decodeBloom(read(prefKey("bloom-run")))
+        // An ended run snapshot already carries its score in the same committed image.
+        if (run?.run?.ended != null) return
+        val current = decodeBloom(read(prefKey("bloom-confirmed"))) ?: run ?: return
+        val ended = if (current.run.ended != null) current.run else current.run.advance(current.time(clock()))
+        if (ended.ended != null) edit.recordBloom(ended, decodeScores(read(prefKey("bloom-top"))))
+    }
+
+    private fun SharedPreferences.Editor.dropBloom() = remove(prefKey("bloom-run")).remove(prefKey("bloom-confirmed"))
+
+    private fun SharedPreferences.Editor.recordBloom(run: BloomRun, top: List<BloomScore>) {
+        val scores = (top + run.scoreEntry()).sortedByDescending { it.score }.take(10)
+        putString(prefKey("bloom-top"), JSONArray(scores.map { json(it.score, it.date) }).toString())
+    }
+
+    private fun decodeScores(text: String?) = decodeArray(text) {
         items { with(getJSONArray(it)) { BloomScore(getInt(0), getString(1)) } }
     }.orEmpty()
 
-    suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
-        bloomWrites.withLock { writeBloom(state, record, confirmed) }
-
-    private suspend fun writeBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
-        withContext(Dispatchers.IO + NonCancellable) {
-            val top = if (record) bloomScores() else emptyList()
-            val save = state.copy(personalBest = state.personalBest ||
-                (record && state.run.score > (top.firstOrNull()?.score ?: 0)))
-            val payload = save.pack().toString()
-            // Keep the confirmed word recoverable until the run snapshot replaces it.
-            if (confirmed != null) {
-                if (!bloomFile.edit().putString(prefKey("bloom-confirmed"), payload).commit()) return@withContext null
-                confirmed(save)
-            }
-            val edit = bloomFile.edit().putString(prefKey("bloom-run"), payload).remove(prefKey("bloom-confirmed"))
-            if (record) {
-                val date = Instant.ofEpochMilli(checkNotNull(save.run.ended)).atZone(ZoneId.systemDefault()).toLocalDate()
-                val scores = (top + BloomScore(save.run.score, date.toString())).sortedByDescending { it.score }.take(10)
-                edit.putString(prefKey("bloom-top"), JSONArray(scores.map { json(it.score, it.date) }).toString())
-            }
-            edit.apply()
-            save
-        }
+    private fun writeBloom(
+        state: BloomSave, record: Boolean, durable: Boolean = true, consume: Boolean = false,
+    ): BloomSave? {
+        val top = if (record) decodeScores(bloomValue("bloom-top")) else emptyList()
+        val save = state.copy(personalBest = state.personalBest ||
+            (record && state.run.score > (top.firstOrNull()?.score ?: 0)))
+        val file = bloomFile
+        val edit = file.edit().dropBloom()
+        if (!consume) edit.putString(prefKey("bloom-run"), save.pack().toString())
+        if (record) edit.recordBloom(save.run, top)
+        if (durable) {
+            if (!edit.commitOrRestore(file, file.all, bloomFields.map(::prefKey))) return null
+        } else edit.apply()
+        return save
+    }
 
     private fun <T> read(key: String, decode: (String) -> T) =
         runCatching { prefs.getString(prefKey(key), null)?.let(decode) }.getOrNull()
 
-    private fun <T> array(key: String, decode: JSONArray.() -> T) = array(key, prefs, decode)
+    private fun <T> array(key: String, decode: JSONArray.() -> T) = read(key) { JSONArray(it).decode() }
 
-    private fun <T> array(key: String, file: SharedPreferences, decode: JSONArray.() -> T) =
-        runCatching { file.getString(prefKey(key), null)?.let { JSONArray(it).decode() } }.getOrNull()
+    private fun <T> decodeArray(text: String?, decode: JSONArray.() -> T) =
+        runCatching { text?.let { JSONArray(it).decode() } }.getOrNull()
 
     private fun streakEnd(now: LocalDate, completed: Set<Int>): Int {
         val day = now.archiveSize()
@@ -421,6 +560,30 @@ internal class ProgressStore(
 
     private fun SharedPreferences.Editor.putDays(name: String, days: Set<Int>) =
         putStringSet(prefKey("daily:$name"), days.mapTo(mutableSetOf(), Int::toString))
+}
+
+private fun SharedPreferences.Editor.commitOrRestore(
+    file: SharedPreferences, before: Map<String, *>, keys: List<String>,
+): Boolean {
+    if (commit()) return true
+
+    // Android updates the in-memory preferences even when the disk write fails.
+    val current = file.all
+    val changed = keys.filter { before[it] != current[it] }
+    if (changed.isNotEmpty()) {
+        file.edit().apply {
+            for (key in changed) when (val value = before[key]) {
+                null -> remove(key)
+                is String -> putString(key, value)
+                is Long -> putLong(key, value)
+                is Boolean -> putBoolean(key, value)
+                is Int -> putInt(key, value)
+                is Float -> putFloat(key, value)
+                is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }.apply()
+    }
+    return false
 }
 
 private val dailyResult = Regex("""result:daily:(\d+)""")

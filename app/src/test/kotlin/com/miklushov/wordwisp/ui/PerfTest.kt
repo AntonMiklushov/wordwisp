@@ -193,7 +193,7 @@ class PerfTest {
     fun mainActivityStartsLoadingEvenOnASettingsLaunch() = runEmptyComposeUiTest {
         check(mainPrefs().edit().putString("active-board", "settings").commit())
         BootEngineShadow.builds.clear()
-        ActivityScenario.launch(MainActivity::class.java).use {
+        restoreActivityWithSeededRoute().use {
             await("settings-screen")
             assertTrue("A saved language should start loading on a settings launch",
                 waitFor { BootEngineShadow.builds.isNotEmpty() })

@@ -164,4 +164,7 @@
     <plurals name="words_found">
         <item quantity="other">Найдено слов: %1$d из %2$d</item>
     </plurals>
+    <string name="game_menu">Меню</string>
+    <string name="menu_restart">Начать заново</string>
+    <string name="menu_home">Главное меню</string>
 </resources>

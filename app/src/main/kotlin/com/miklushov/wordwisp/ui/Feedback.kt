@@ -5,6 +5,9 @@ import android.os.Build
 import android.view.HapticFeedbackConstants as Haptic
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.*
 import kotlin.math.*
 import kotlin.random.Random
@@ -24,16 +27,29 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
     LocalFeedback.current?.let { return it }
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val sound = remember { ClickPlayer() }
-    var prepared by remember { mutableStateOf(false) }
-    if (settings.sound && !prepared) {
-        SideEffect { prepared = true }
+    val lifecycle = activityLifecycle()
+    var sound by remember { mutableStateOf<ClickPlayer?>(null) }
+    DisposableEffect(lifecycle, settings.sound) {
+        fun close() {
+            sound?.close()
+            sound = null
+        }
+        if (lifecycle == null && settings.sound) sound = ClickPlayer()
+        observe(lifecycle, dispose = ::close) { event ->
+            if (event == Lifecycle.Event.ON_START && settings.sound) sound = ClickPlayer()
+            if (event == Lifecycle.Event.ON_STOP) {
+                scope.coroutineContext.cancelChildren()
+                close()
+            }
+        }
     }
-    if (prepared) LaunchedEffect(sound) { withContext(Dispatchers.Default) { sound.prepare() } }
-    DisposableEffect(sound) { onDispose(sound::close) }
-    return remember(view, sound, scope, settings.sound, settings.haptics) {
+    sound?.let { player ->
+        LaunchedEffect(player) { withContext(Dispatchers.Default) { player.prepare() } }
+    }
+    return remember(view, lifecycle, scope, settings.haptics) {
         feedback@{ beat, index ->
-            if (settings.sound) sound.play(beat, index)
+            if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return@feedback
+            sound?.play(beat, index)
             if (!settings.haptics) return@feedback
             val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
             val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY
@@ -56,6 +72,8 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
 
 private class ClickPlayer {
     private var bank = emptyMap<Beat, List<AudioTrack?>>()
+    private var fallback: AudioTrack? = null
+    private val allocated = mutableSetOf<AudioTrack>()
     @Volatile private var closed = false
 
     fun prepare() {
@@ -65,14 +83,19 @@ private class ClickPlayer {
             }
         }
         synchronized(this) {
-            if (closed) tracks.values.flatten().forEach { it?.release() } else bank = tracks
+            if (!closed) bank = tracks
         }
     }
 
     @Synchronized
     fun play(beat: Beat, index: Int) {
-        val clips = bank[beat] ?: return
-        val track = clips[index.coerceIn(0, clips.lastIndex)] ?: return
+        if (closed) return
+        val clips = bank[beat]
+        val track = if (clips != null) clips[index.coerceIn(0, clips.lastIndex)] else {
+            fallback?.let(::release)
+            // The first tap can arrive before the asynchronous bank is ready.
+            loadClip(synthesize(beat, index.coerceIn(0, 7)), immediate = true).also { fallback = it }
+        } ?: return
         runCatching {
             track.stop()
             track.reloadStaticData()
@@ -83,26 +106,50 @@ private class ClickPlayer {
     @Synchronized
     fun close() {
         closed = true
-        bank.values.flatten().forEach { it?.release() }
+        allocated.forEach(AudioTrack::stopAndRelease)
+        allocated.clear()
+        fallback = null
         bank = emptyMap()
+    }
+
+    @Synchronized
+    private fun release(track: AudioTrack) {
+        if (allocated.remove(track)) track.stopAndRelease()
+    }
+
+    private fun loadClip(pcm: ShortArray, immediate: Boolean = false): AudioTrack? {
+        val bytes = pcm.size * 2
+        // Register the track before writing PCM so ON_STOP can release it during the write.
+        val track = synchronized(this) {
+            if (closed) return null
+            runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(bytes)
+                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                    .build()
+            }.getOrNull()?.also(allocated::add)
+        } ?: return null
+        val loaded = runCatching {
+            if (immediate) {
+                val buffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+                buffer.asShortBuffer().put(pcm)
+                track.write(buffer, bytes, AudioTrack.WRITE_NON_BLOCKING) == bytes
+            } else track.write(pcm, 0, pcm.size) == pcm.size
+        }.getOrDefault(false)
+        if (loaded) return track
+        release(track)
+        return null
     }
 }
 
-private fun loadClip(pcm: ShortArray): AudioTrack? {
-    val track = runCatching {
-        AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(pcm.size * 2)
-            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-            .build()
-    }.getOrNull() ?: return null
-    if (runCatching { track.write(pcm, 0, pcm.size) }.getOrDefault(0) == pcm.size) return track
-    track.release()
-    return null
+private fun AudioTrack.stopAndRelease() {
+    runCatching { stop() }
+    release()
 }
 
 private class Biquad(frequency: Double, twiceQ: Double, private val bandPass: Boolean) {

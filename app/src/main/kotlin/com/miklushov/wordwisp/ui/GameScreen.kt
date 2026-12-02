@@ -77,12 +77,14 @@ internal fun App(
     prefs: SharedPreferences, today: () -> LocalDate,
     now: () -> Long = { System.currentTimeMillis() }, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
     bootCount: () -> Int? = LocalContext.current.let { context -> { context.bootCount() } },
-    engineFor: @Composable (String) -> Result<Engine>?,
+    session: Long? = null, engineFor: @Composable (String) -> Result<Engine>?,
 ) {
     val context = LocalContext.current
     val bloomPrefs = remember(context, prefs) { context.bloomPreferences(prefs) }
     var language by remember(prefs, bloomPrefs) { mutableStateOf(prefs.gameLanguage(bloomPrefs)) }
-    val store = remember(prefs, bloomPrefs, language) { ProgressStore(prefs, language ?: "en", bloomPrefs) }
+    val store = remember(prefs, bloomPrefs, language, session) {
+        ProgressStore(prefs, language ?: "en", bloomPrefs, session)
+    }
     var settings by remember(prefs) { mutableStateOf(store.settings()) }
     var screen by rememberSaveable { mutableStateOf(store.activeRoute() ?: "home") }
     var navigated by remember { mutableStateOf(false) }
@@ -188,10 +190,8 @@ internal fun App(
                         open(if (launch < launchDate) "preview:0" else "daily:${launch.dailyIndex()}")
                     } else open(destination)
                 }
-                "bloom" -> {
-                    if (engine == null) Loading(engineResult, R.string.bloom_unavailable)
-                    else BloomScreen(engine, store, now, monotonic, bootCount) { open("home", dismissBloom = true) }
-                }
+                "bloom" -> if (engine == null) Loading(engineResult, R.string.bloom_unavailable)
+                else BloomScreen(engine, store, now, monotonic, bootCount, home) { open("home", dismissBloom = true) }
                 "custom" -> if (engine == null) Loading(engineResult, R.string.puzzle_unavailable)
                 else CustomScreen(engine, onPlay = { level, code ->
                     val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
@@ -199,7 +199,7 @@ internal fun App(
                     open(route)
                 }, Modifier, previewFill = true, store = store)
                 "archive" -> ArchiveScreen(store, date, palette, home) { open(it) }
-                "stats" -> StatsScreen(store, date, palette, home)
+                "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
                 "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
                 "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home, actions = {
                     Menu("source-code", stringResource(R.string.source_code), palette) {
@@ -301,6 +301,11 @@ private fun PuzzleScreen(
             started = null
             store.saveElapsed(progressKey, elapsed)
         }
+        fun finish(final: GameProgress) {
+            elapsed = currentElapsed()
+            started = null
+            result = store.finish(progressKey, day.takeIf { final.dailyEligible }, final.inputDate ?: today(), final, elapsed)
+        }
         DisposableEffect(lifecycle) {
             observe(lifecycle, dispose = ::pause) { event ->
                 when (event) {
@@ -310,17 +315,27 @@ private fun PuzzleScreen(
                 }
             }
         }
-        PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = 1f - resultMotion.value.coerceIn(0f, 1f) },
-            progressState, subtitle, showRule = showRule,
-            onProgress = {
-                val stamped = it.copy(inputDate = today(), dailyEligible = kind == "daily")
+        var restarts by rememberSaveable { mutableIntStateOf(0) }
+        val restartMotion = eventMotion(restarts.takeIf { it > 0 }, .45f, 1f, tween(185))
+        PlayGame(level, Modifier.testTag("game").graphicsLayer {
+            alpha = (1f - resultMotion.value.coerceIn(0f, 1f)) * restartMotion.value
+        }, progressState, subtitle, showRule = showRule, restartKey = restarts, onHome = home, onRestart = {
+            store.restartBoard(progressKey)
+            progressState.value = GameProgress(level.reveal.toSet())
+            elapsed = 0L
+            started = SystemClock.uptimeMillis().takeUnless {
+                lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false
+            }
+            restarts++
+        },
+            onProgress = { next, solved ->
+                val stamped = next.copy(inputDate = today(), dailyEligible = kind == "daily")
                 progressState.value = stamped
-                store.saveProgress(progressKey, stamped, route, currentElapsed())
+                if (solved) finish(stamped)
+                else store.saveProgress(progressKey, stamped, route, currentElapsed())
             },
-            onSolved = {
-                pause()
-                result = store.finish(progressKey, day.takeIf { progress.dailyEligible }, progress.inputDate ?: today(), progress, elapsed)
-            }, onCelebrated = { showResult = true }) { word, found, respond ->
+            onSolved = { if (result == null) finish(progress) },
+            onCelebrated = { showResult = result != null }) { word, found, respond ->
             val bonuses = (progress.bonus + progress.hidden).map(String::lowercase)
             respond(boardEngine.classify(level, word, found + bonuses))
         }
@@ -535,9 +550,10 @@ internal val progressSaver = Saver<GameProgress, String>(
 @Composable
 internal fun PlayGame(
     level: Level, modifier: Modifier, progressState: MutableState<GameProgress>, subtitle: String? = null,
-    hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress) -> Unit = {}, onSolved: (() -> Unit)? = null,
+    hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress, Boolean) -> Unit = { _, _ -> }, onSolved: (() -> Unit)? = null,
     onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false, showRule: Boolean = false,
-    demoWord: String? = null, submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
+    demoWord: String? = null, onHome: (() -> Unit)? = null, onRestart: () -> Unit = {},
+    bloomMenu: GameMenuState? = null, restartKey: Int = 0, submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
     val tapMode = LocalGameSettings.current.tapMode
@@ -546,7 +562,9 @@ internal fun PlayGame(
     val reducedMotion = reducedBoardMotion()
     val gameKey = if (timed) "bloom" else listOf(level.tier.name, level.wheel, level.root, level.words, level.reveal,
         level.difficulty, level.step, level.ops)
-    key(gameKey) {
+    val localMenu = remember { GameMenuState() }
+    val menu = bloomMenu ?: localMenu
+    key(gameKey, restartKey) {
         val wordCells = remember(level.words) { level.words.map(Placed::cells) }
         val cells = remember(level.words) {
             level.words.flatMapIndexed { i, word -> wordCells[i].zip(word.word.map(Char::uppercase)) }.toMap()
@@ -609,7 +627,7 @@ internal fun PlayGame(
         }
         fun update(next: GameProgress) {
             progress = next
-            onProgress(next)
+            onProgress(next, found.names.size == total)
             finishIfSolved()
         }
         if (onSolved != null && count == total && !completed) LaunchedEffect(Unit) { finishIfSolved() }
@@ -638,7 +656,7 @@ internal fun PlayGame(
             val minGridHeight = (16 + 24 * rows + 4 * (rows - 1)).dp
             val compactHeader = (height - minGridHeight - minimumWheel - minWord).coerceIn(0.dp, fullHeader)
             val desiredHeader = if (horizontal != null) fullHeader else compactHeader.takeIf { it >= 32.dp } ?: 0.dp
-            val stackHeader = if (timed) maxOf(desiredHeader, minOf(height, 48.dp)) else desiredHeader
+            val stackHeader = if (timed || onHome != null) maxOf(desiredHeader, minOf(height, 48.dp)) else desiredHeader
             val stackHeight = height - stackHeader
             val stackRoom = if (belowHinge != null) height - belowHinge else
                 (stackHeight - minGridHeight).coerceAtLeast(minimumWheel + minWord)
@@ -680,11 +698,14 @@ internal fun PlayGame(
             val camera = if (growth == null || growth.fadeAt != null) fit else growth.old.camera.toward(fit, refit)
             val currentCamera by rememberUpdatedState(camera)
 
+            val hasMenu = onHome != null || bloomMenu != null
+            val reserveMenu = hasMenu && vertical == null
             val headerSize = Modifier.size(if (vertical != null) gridWidth else width, header)
+                .padding(end = if (reserveMenu) 56.dp else 0.dp)
             if (hud != null) Box(headerSize, contentAlignment = Alignment.Center) { hud() }
-            else if (header >= 32.dp) Row(headerSize.padding(horizontal = 20.dp),
-                Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Column {
+            else if (header >= 32.dp) Row(headerSize.padding(start = if (reserveMenu) 12.dp else 20.dp,
+                end = if (reserveMenu) 4.dp else 20.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Column(if (reserveMenu) Modifier.weight(1f, fill = false) else Modifier) {
                     Label(stringResource(R.string.app_name), 17, p.ink, bold = true)
                     if (header >= 52.dp) Label(subtitle ?: level.tier.title(), 13, p.muted)
                 }
@@ -766,8 +787,10 @@ internal fun PlayGame(
                     BonusWords(progress.bonus.ifEmpty { listOf(stringResource(R.string.no_bonus_words)) }, p)
                 }
             }
+            if (hasMenu && !finishing()) GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
         }
     }
+    if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart, restartOnTap = true)
 }
 
 @Composable
@@ -868,7 +891,7 @@ private fun growthDelays(words: List<List<Cell>>, kept: Set<Cell>): Map<Cell, In
 private fun reducedBoardMotion() = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
 
 // Keep a brief cross-fade when the system disables movement.
-private object FadeDuration : MotionDurationScale { override val scaleFactor = 1f }
+internal object FadeDuration : MotionDurationScale { override val scaleFactor = 1f }
 
 private fun motionFraction(time: Float, start: Int, duration: Int) =
     FastOutSlowInEasing.transform(((time - start) / duration).coerceIn(0f, 1f))

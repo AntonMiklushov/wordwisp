@@ -26,6 +26,7 @@ import com.miklushov.wordwisp.BloomScore
 import com.miklushov.wordwisp.DailyStats
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
+import com.miklushov.wordwisp.Stamp
 import com.miklushov.wordwisp.archiveSize
 import com.miklushov.wordwisp.dailyDate
 import com.miklushov.wordwisp.dailyIndex
@@ -48,10 +49,11 @@ private val timeIds = listOf("lt1", "1-2", "2-3", "3-5", "5-10", "10plus")
 private val timeLabels = listOf("<1", "1–2", "2–3", "3–5", "5–10", "10+")
 
 @Composable
-internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, home: () -> Unit) {
+internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, home: () -> Unit, clock: () -> Stamp) {
     val first = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(4)
     val loaded by key(store, today) {
         load(Unit, Dispatchers.Default) {
+            store.endBloom(clock, abandon = false)
             store.history(today) to store.dailyActivity(first.archiveSize()..today.dailyIndex())
         }
     }
