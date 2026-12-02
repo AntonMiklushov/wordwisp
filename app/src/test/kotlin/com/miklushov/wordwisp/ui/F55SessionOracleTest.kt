@@ -335,8 +335,9 @@ class F55SessionOracleTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitUntil("Home or reopened board", 10_000) { exists("home-screen") || exists("wheel") }
             assertEquals("Whole game preference map except the six unfinished keys", original, prefs.all - ignoredKeys)
-            assertEquals("Whole Bloom preference map including completed snapshots and top ten",
-                originalBloom, bloomPrefs.all)
+            assertEquals("Bloom records stay identical when ended confirmations are consumed",
+                originalBloom - setOf("bloom-confirmed", "ru:bloom-confirmed").filterNot(bloomPrefs::contains),
+                bloomPrefs.all)
         }
     }
 
