@@ -76,7 +76,7 @@ internal fun PlayArea(
     var finger by remember { mutableStateOf<Offset?>(null) }
     val touching by remember { derivedStateOf { finger != null } }
     val cap = remember { FingerCap() }
-    val fullTube by remember { derivedStateOf { touching && selection.size > 1 } }
+    val fullStrand by remember { derivedStateOf { touching && selection.size > 1 } }
     val trails = remember {
         mutableStateMapOf<Trail, TrailLink>().apply {
             selection.indices.forEach { put(Trail(letters, selection.take(it + 1)), TrailLink(centers)) }
@@ -312,7 +312,7 @@ internal fun PlayArea(
                         else -> cap.entrance?.value ?: 0f
                     }
                     // The bud can finish inside the incoming strand. The newly exposed end leaves it at full width.
-                    if (fullTube && growth < 1f) {
+                    if (fullStrand && growth < 1f) {
                         val incoming = discs[tailTrail.parent]?.let { tip.first - it.first } ?: Offset.Zero
                         if (distance <= capRadius * (1f - growth) || incoming.x * toFinger.x + incoming.y * toFinger.y > 0f) {
                             cap.entranceFinished = true
@@ -326,7 +326,7 @@ internal fun PlayArea(
                     val emerging = if (touch != null && distance > 0f) {
                         val radialDistance = when {
                             distance < tip.second -> tip.second + (distance - tip.second) * growth
-                            entering && !fullTube -> minOf(distance, tip.second + 2f * fingerCapRadius * tailUnit)
+                            entering && !fullStrand -> minOf(distance, tip.second + 2f * fingerCapRadius * tailUnit)
                             else -> distance
                         }
                         tip.first + toFinger * (radialDistance / distance)
@@ -584,8 +584,8 @@ internal fun PlayArea(
                                     }
                                 }
                             }.wrapContentSize(Alignment.Center), fixed = true, ink = ColorProducer {
-                                val tubeRadius = if (on && selection.size > 1) fingerCapRadius * unit else 0f
-                                val radius = maxOf((link?.reach?.value ?: 0f) * fullRadius, parkedRadius, tubeRadius)
+                                val strandRadius = if (on && selection.size > 1) fingerCapRadius * unit else 0f
+                                val radius = maxOf((link?.reach?.value ?: 0f) * fullRadius, parkedRadius, strandRadius)
                                 p.inkAt((radius / (.45f * glyphPx)).coerceIn(0f, 1f))
                             })
                     }
@@ -769,6 +769,7 @@ private fun Path.strand(from: Offset, a: Float, to: Offset, b: Float, scale: Flo
     val left = ra * ca
     val right = distance - rb * cb
     val span = right - left
+    if (span <= 0f) return
     val middle = ((distance + ra - rb) / 2f).coerceIn(left + .3f * span, right - .3f * span)
     val ya = ra * sa
     val yb = rb * sb
@@ -820,6 +821,29 @@ private fun Path.joinPath(joint: Offset, from: Offset, to: Offset, scale: Float,
     val v = b / bLength
     val chord = (u - v).getDistance().takeIf { it > 0f } ?: return
     val reach = 4.15f * scale / chord
+    // A tight return can meet both end discs on their exterior common tangent.
+    if (chord <= .51f && reach >= maxOf(aLength, bLength) && minOf(ra, rb) >= .8f * scale) {
+        val forward = turn < 0f
+        val first = if (forward) from else to
+        val last = if (forward) to else from
+        val r1 = if (forward) ra else rb
+        val r2 = if (forward) rb else ra
+        val gap = last - first
+        val length = gap.getDistance()
+        if (length <= abs(r1 - r2)) return
+        val axis = gap / length
+        val along = (r1 - r2) / length
+        val normal = axis * along + Offset(-axis.y, axis.x) * sqrt(1f - along * along)
+        val start = first + normal * r1
+        val end = last + normal * r2
+        moveTo(joint.x, joint.y)
+        lineTo(first.x, first.y)
+        lineTo(start.x, start.y)
+        lineTo(end.x, end.y)
+        lineTo(last.x, last.y)
+        close()
+        return
+    }
     val first = joint + (if (turn < 0f) u * minOf(reach, aLength + .6f * ra) else v * minOf(reach, bLength + .6f * rb))
     val last = joint + (if (turn < 0f) v * minOf(reach, bLength + .6f * rb) else u * minOf(reach, aLength + .6f * ra))
     val control = joint + ((first + last) / 2f - joint) * .94f
