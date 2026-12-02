@@ -13,6 +13,7 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.*
@@ -75,6 +76,7 @@ internal fun PlayArea(
     var finger by remember { mutableStateOf<Offset?>(null) }
     val touching by remember { derivedStateOf { finger != null } }
     val cap = remember { FingerCap() }
+    val fullTube by remember { derivedStateOf { touching && selection.size > 1 } }
     val trails = remember {
         mutableStateMapOf<Trail, TrailLink>().apply {
             selection.indices.forEach { put(Trail(letters, selection.take(it + 1)), TrailLink(centers)) }
@@ -289,11 +291,16 @@ internal fun PlayArea(
                     val used = generateSequence(tailTrail.parent) { it.parent }.mapNotNull(discs::get).toList()
                     if (touch != null && (blob - tip.first).getDistanceSquared() <= 2f * unit * unit &&
                         tailTrail.slots.size == 1) return@let
-                    val growth = if (touch != null) cap.entrance?.value ?: 0f else retracting?.growth ?: 0f
-                    val tailUnit = unit * reach * growth
-                    if (tailUnit <= 0f) return@let
                     val toFinger = blob - tip.first
                     val distance = toFinger.getDistance()
+                    var growth = if (touch != null) cap.entrance?.value ?: 0f else retracting?.growth ?: 0f
+                    // Finish the entrance inside the incoming tube when it has swallowed the cap.
+                    if (fullTube && growth < 1f && distance <= fingerCapRadius * unit * (1f - growth)) {
+                        cap.entrance = Animatable(1f)
+                        growth = 1f
+                    }
+                    val tailUnit = unit * reach * growth
+                    if (tailUnit <= 0f) return@let
                     // A small cap forms on the rim before it could be hidden inside the tip.
                     val emerging = if (touch != null && distance > 0f && distance < tip.second) {
                         blob + toFinger * ((tip.second / distance - 1f) * (1f - growth))
@@ -323,18 +330,19 @@ internal fun PlayArea(
                         }
                     }
                 }
-                // Match the cap when it is visible. Growing or retracting discs can be narrower.
-                val tube = tail?.second ?: fingerCapRadius * unit
+                // During a drag the tube keeps its width as the next disc grows inside it.
+                val tube = tail?.second ?: fingerCapRadius * unit * (if (fullTube) cap.entrance?.value ?: 1f else 1f)
                 for ((previous, disc) in segments) {
                     val (at, radius) = disc
                     path.circlePath(at, radius)
                     if (previous != null) {
-                        path.bridgePath(previous.first, previous.second, at, radius, minOf(tube, previous.second, radius))
+                        val width = if (fullTube) tube else minOf(tube, previous.second, radius)
+                        path.bridgePath(previous.first, previous.second, at, radius, width, fullTube)
                     }
                 }
                 tail?.let { (end, radius) ->
                     val (at, discRadius) = discs.getValue(checkNotNull(tailTrail))
-                    path.tailShape(at, discRadius, end, radius)
+                    path.tailShape(at, discRadius, end, radius, fullTube)
                 }
                 if (segments.size > 2 || (segments.size > 1 && tail != null)) {
                     val largestDisc = segments.maxOf { it.second.second }
@@ -561,7 +569,8 @@ internal fun PlayArea(
                                     }
                                 }
                             }.wrapContentSize(Alignment.Center), fixed = true, ink = ColorProducer {
-                                val radius = maxOf((link?.reach?.value ?: 0f) * fullRadius, parkedRadius)
+                                val tubeRadius = if (on && fullTube) fingerCapRadius * unit * (cap.entrance?.value ?: 0f) else 0f
+                                val radius = maxOf((link?.reach?.value ?: 0f) * fullRadius, parkedRadius, tubeRadius)
                                 p.inkAt((radius / (.45f * glyphPx)).coerceIn(0f, 1f))
                             })
                     }
@@ -714,22 +723,24 @@ internal fun tailEnd(
     return end to radius
 }
 
-private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float) {
-    if (radius > 0f) bridgePath(last, radius, blob, r, r)
+private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float, fullTube: Boolean) {
+    if (radius > 0f) bridgePath(last, radius, blob, r, r, fullTube)
     circlePath(blob, r)
 }
 
-private fun Path.bridgePath(c1: Offset, r1: Float, c2: Offset, r2: Float, h: Float) {
+private fun Path.bridgePath(c1: Offset, r1: Float, c2: Offset, r2: Float, h: Float, fullTube: Boolean) {
+    val startRadius = if (fullTube) maxOf(h, r1) else r1
+    val endRadius = if (fullTube) maxOf(h, r2) else r2
     val delta = c2 - c1
     val distance = delta.getDistance()
-    if (distance <= abs(r1 - r2) || h <= 0f) return
+    if (distance <= abs(startRadius - endRadius) || h <= 0f) return
     val axis = delta / distance
     val normal = Offset(-axis.y, axis.x)
 
     // A fillet circle tangent to the disc and the tube determines the contact and tangent.
     fun extent(r: Float) = if (r < h) h else sqrt((r - h) * (r + 3f * h))
-    val a = extent(r1)
-    val b = extent(r2)
+    val a = extent(startRadius)
+    val b = extent(endRadius)
     val scale = distance / maxOf(distance, a + b)
     fun side(x: Float, y: Float, sign: Float) = c1 + axis * x + normal * (y * sign)
     fun edge(center: Float, direction: Float, r: Float, end: Float, sign: Float, outward: Boolean) {
@@ -766,11 +777,16 @@ private fun Path.bridgePath(c1: Offset, r1: Float, c2: Offset, r2: Float, h: Flo
             quadraticTo(control.x, control.y, contact.x, contact.y)
         }
     }
-    edge(0f, 1f, r1, a * scale, 1f, true)
-    edge(distance, -1f, r2, b * scale, 1f, false)
+    fun roundEnd(center: Offset, sign: Float) {
+        arcToRad(Rect(center, h), atan2(sign * normal.y, sign * normal.x), -PI.toFloat(), false)
+    }
+    edge(0f, 1f, startRadius, a * scale, 1f, true)
+    edge(distance, -1f, endRadius, b * scale, 1f, false)
+    if (fullTube && r2 < h) roundEnd(c2, 1f)
     // Return along the opposite edge, reversing both fillets.
-    edge(distance, -1f, r2, b * scale, -1f, true)
-    edge(0f, 1f, r1, a * scale, -1f, false)
+    edge(distance, -1f, endRadius, b * scale, -1f, true)
+    edge(0f, 1f, startRadius, a * scale, -1f, false)
+    if (fullTube && r1 < h) roundEnd(c1, -1f)
     close()
 }
 
