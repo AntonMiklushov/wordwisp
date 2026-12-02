@@ -270,7 +270,10 @@ internal fun PlayArea(
                     val radius = wheelDiscRadius(start = first) * unit * reach
                     link.radiusAtSlot = if (at == target) radius else 0f
                     path.circlePath(at, radius)
-                    if (previous != null) path.bridgePath(previous.first, previous.second, at, radius, .5f * reach)
+                    if (previous != null) {
+                        path.bridgePath(previous.first, previous.second, at, radius)
+                        discs[trail.parent?.parent]?.let { path.joinPath(it, previous, at to radius) }
+                    }
                     discs[trail] = at to radius
                 }
                 val touch = finger?.takeIf { activeTrail.slots.isNotEmpty() }
@@ -310,9 +313,12 @@ internal fun PlayArea(
                     val end = projected + cap.offset * reach
                     val toEnd = end - tip.first
                     if (toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f) {
-                        if (path.tailShape(tip.first, tip.second, end, radius, tailUnit) && touch != null) {
-                            cap.point = end
-                            cap.growth = growth
+                        if (path.tailShape(tip.first, tip.second, end, radius)) {
+                            used.firstOrNull()?.let { path.joinPath(it, tip, end to radius) }
+                            if (touch != null) {
+                                cap.point = end
+                                cap.growth = growth
+                            }
                         }
                     }
                 }
@@ -689,53 +695,51 @@ internal fun tailEnd(
     return end to radius
 }
 
-private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float, unit: Float): Boolean {
+private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float): Boolean {
     val d = (blob - last).getDistance()
     if (r <= 0f || d + r <= radius) return false
-    val spread = (.6f - (d - radius) / unit / 220).coerceIn(.1f, .55f)
-    bridgePath(last, radius, blob, r, spread, neck = minOf(.40f * radius, .75f * r))
+    bridgePath(last, radius, blob, r)
     circlePath(blob, r)
     return true
 }
 
-// Two cubic curves tangent to the disc edges, using Sato's metaball construction.
-private fun Path.bridgePath(c1: Offset, r1: Float, c2: Offset, r2: Float, v: Float, neck: Float = .40f * minOf(r1, r2)) {
+// Common tangents keep the bridge as wide as the smaller disc while it grows or retracts.
+private fun Path.bridgePath(c1: Offset, r1: Float, c2: Offset, r2: Float) {
     val delta = c2 - c1
     val d = delta.getDistance()
-    if (d <= abs(r1 - r2) || r1 < .5f || r2 < .5f) return
-    fun angle(x: Float) = acos(x.toDouble().coerceIn(-1.0, 1.0))
-    val u1 = if (d < r1 + r2) angle((r1*r1 + d*d - r2*r2) / (2*r1*d)) else 0.0
-    val u2 = if (d < r1 + r2) angle((r2*r2 + d*d - r1*r1) / (2*r2*d)) else 0.0
-    val ab = atan2(delta.y.toDouble(), delta.x.toDouble())
-    val spread = angle((r1 - r2) / d)
-    fun attachment(theta: Double, radius: Float): Double {
-        val floor = asin((neck / radius).toDouble()) + .12
-        return theta.coerceIn(floor, PI - floor)
-    }
-    val t1 = attachment(u1 + (spread - u1) * v, r1)
-    val t2 = attachment(u2 + (PI - u2 - spread) * v, r2)
-    val a1 = ab + t1
-    val a2 = ab - t1
-    val a3 = ab + PI - t2
-    val a4 = ab - PI + t2
-    val p1 = c1 + radial(r1, a1)
-    val p2 = c1 + radial(r1, a2)
-    val p3 = c2 + radial(r2, a3)
-    val p4 = c2 + radial(r2, a4)
-    val k = minOf(v * 2.4f, (p1 - p3).getDistance() / (r1 + r2)) * minOf(1f, d * 2 / (r1 + r2))
-    // Keep each cubic's control points above its half of the neck, along the disc tangents.
-    fun handle(theta: Double, radius: Float): Float {
-        val inward = cos(theta)
-        return if (inward <= 0) radius * k
-        else minOf(radius * k, ((radius * sin(theta) - neck) / inward).toFloat().coerceAtLeast(0f))
-    }
-    val h1 = p1 + radial(handle(t1, r1), a1 - PI / 2)
-    val h2 = p2 + radial(handle(t1, r1), a2 + PI / 2)
-    val h3 = p3 + radial(handle(t2, r2), a3 + PI / 2)
-    val h4 = p4 + radial(handle(t2, r2), a4 - PI / 2)
+    if (d <= abs(r1 - r2) || r1 <= 0f || r2 <= 0f) return
+    val axis = delta / d
+    val slope = (r1 - r2) / d
+    val across = Offset(-axis.y, axis.x) * sqrt(1f - slope * slope)
+    val top = axis * slope + across
+    val bottom = axis * slope - across
+    val p1 = c1 + top * r1
+    val p2 = c2 + top * r2
+    val p3 = c2 + bottom * r2
+    val p4 = c1 + bottom * r1
     moveTo(p1.x, p1.y)
-    cubicTo(h1.x, h1.y, h3.x, h3.y, p3.x, p3.y)
+    lineTo(p2.x, p2.y)
+    lineTo(p3.x, p3.y)
     lineTo(p4.x, p4.y)
-    cubicTo(h4.x, h4.y, h2.x, h2.y, p2.x, p2.y)
+    close()
+}
+
+private fun Path.joinPath(from: Pair<Offset, Float>, joint: Pair<Offset, Float>, to: Pair<Offset, Float>) {
+    val (center, radius) = joint
+    val span = 2f * maxOf(from.second, radius, to.second)
+    val a = from.first - center
+    val b = to.first - center
+    val cross = a.x * b.y - a.y * b.x
+    if (cross == 0f) return
+    val ta = (span / a.getDistance()).coerceAtMost(1f)
+    val tb = (span / b.getDistance()).coerceAtMost(1f)
+    val pa = center + a * ta
+    val pb = center + b * tb
+    bridgePath(pa, radius + (from.second - radius) * ta, pb, radius + (to.second - radius) * tb)
+    val first = if (cross < 0f) pa else pb
+    val second = if (cross < 0f) pb else pa
+    moveTo(center.x, center.y)
+    lineTo(first.x, first.y)
+    lineTo(second.x, second.y)
     close()
 }
