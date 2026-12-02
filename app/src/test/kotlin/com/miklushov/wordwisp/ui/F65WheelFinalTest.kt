@@ -61,8 +61,13 @@ class F65WheelFinalTest {
         }
         val finger = points[0] + Offset(0f, 85f)
         wheel().performTouchInput { moveTo(finger, delayMillis = 16) }
+        val start = stationary.single { it.kind == "disc" }
+        val wheelWidth = wheel().fetchSemanticsNode().boundsInRoot.width
         val radii = List(20) {
-            drawFrame().singleOrNull { it.kind == "tail" && (Offset(it.x, it.y) - finger).getDistance() < 2f }?.r ?: 0f
+            drawFrame().singleOrNull {
+                it.kind == "tail" && ((Offset(it.x, it.y) - finger).getDistance() < 2f ||
+                    it.isEnteringRimBud(start, finger, wheelWidth))
+            }?.r ?: 0f
         }
         wheel().performTouchInput { up() }
         val first = radii.first { it > 0f }

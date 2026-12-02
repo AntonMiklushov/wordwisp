@@ -45,7 +45,8 @@ class F61SelectionTakeOracleTest {
             }
         }
         val wheel = motionTag("wheel")
-        val origin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
+        val bounds = wheel.fetchSemanticsNode().boundsInRoot
+        val origin = bounds.topLeft
         val letters = (0..2).map { motionTag("letter:$it") }
         val centers = letters.map { it.fetchSemanticsNode().boundsInRoot.center }
         fun selected(slot: Int) = letters[slot].fetchSemanticsNode().config[SemanticsProperties.Selected]
@@ -75,8 +76,11 @@ class F61SelectionTakeOracleTest {
             move(finger)
             var previous = tick()
             check(!selected(slot)) { "$label already selected at frame $frame" }
-            check(previous.single { it.kind == "tail" }.distanceTo(finger) <= 4f) {
-                "$label approach cap at f$frame did not follow $finger"
+            val cap = previous.single { it.kind == "tail" }
+            val atFinger = cap.distanceTo(finger) <= 4f
+            val rimBud = !atFinger && cap.isEnteringRimBud(previous.first { it.kind == "disc" }, finger, bounds.width)
+            check(atFinger || rimBud) {
+                "$label approach cap at f$frame was neither at $finger nor an entering rim bud: $cap"
             }
 
             val issues = linkedMapOf<String, String>()
@@ -109,7 +113,11 @@ class F61SelectionTakeOracleTest {
                         val after = unmatched.filter { it.kind == before.kind }.minByOrNull { it.distanceTo(center) }
                         if (after != null) {
                             unmatched.remove(after)
-                            if (after.distanceTo(center) > maxMove)
+                            // An entering bud can move from the allowed rim position to the finger.
+                            val from = if (step == 0 && rimBud && before.kind == "tail" &&
+                                after.r < capEntranceRadius(bounds.width)
+                            ) finger else center
+                            if (after.distanceTo(from) > maxMove)
                                 issues.putIfAbsent("move", "f$frame moved over $maxMove px: $before → $after")
                         }
                         if (abs((after?.r ?: 0f) - before.r) > maxRadiusStep + .05f)
@@ -142,3 +150,20 @@ class F61SelectionTakeOracleTest {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 }
+
+internal fun F56WheelPath.Circle.isEnteringRimBud(
+    start: F56WheelPath.Circle, finger: Offset, wheelWidth: Float,
+): Boolean {
+    if (r >= capEntranceRadius(wheelWidth)) return false
+    val startCenter = Offset(start.x, start.y)
+    val ray = finger - startCenter
+    val lengthSquared = ray.getDistanceSquared()
+    if (lengthSquared == 0f) return false
+    val cap = Offset(x, y) - startCenter
+    val fraction = (cap.x * ray.x + cap.y * ray.y) / lengthSquared
+    val protrusion = cap.getDistance() + r - start.r
+    return fraction in 0f..1f && (cap - ray * fraction).getDistance() <= .05f &&
+        protrusion > 0f && protrusion <= 4 * r
+}
+
+private fun capEntranceRadius(wheelWidth: Float) = .8f * 20.4f * (wheelWidth / 300f)
