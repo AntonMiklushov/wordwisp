@@ -371,29 +371,27 @@ private fun PuzzleScreen(
         }
         var restarts by rememberSaveable { mutableIntStateOf(0) }
         val restartMotion = eventMotion(restarts.takeIf { it > 0 }, .45f, 1f, tween(185))
-        key(restarts) {
-            PlayGame(level, Modifier.testTag("game").graphicsLayer {
-                alpha = (1f - resultMotion.value.coerceIn(0f, 1f)) * restartMotion.value
-            }, progressState, subtitle, showRule = showRule, onHome = home, onRestart = {
-                store.restartBoard(progressKey)
-                progressState.value = GameProgress(level.reveal.toSet())
-                elapsed = 0L
-                started = SystemClock.uptimeMillis().takeUnless {
-                    lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false
-                }
-                restarts++
-            },
-                onProgress = { next, solved ->
-                    val stamped = next.copy(inputDate = today(), dailyEligible = kind == "daily")
-                    progressState.value = stamped
-                    if (solved) finish(stamped)
-                    else store.saveProgress(progressKey, stamped, route, currentElapsed())
-                },
-                onSolved = { if (result == null) finish(progress) },
-                onCelebrated = { showResult = result != null }) { word, found, respond ->
-                val bonuses = (progress.bonus + progress.hidden).map(String::lowercase)
-                respond(boardEngine.classify(level, word, found + bonuses))
+        PlayGame(level, Modifier.testTag("game").graphicsLayer {
+            alpha = (1f - resultMotion.value.coerceIn(0f, 1f)) * restartMotion.value
+        }, progressState, subtitle, showRule = showRule, restartKey = restarts, onHome = home, onRestart = {
+            store.restartBoard(progressKey)
+            progressState.value = GameProgress(level.reveal.toSet())
+            elapsed = 0L
+            started = SystemClock.uptimeMillis().takeUnless {
+                lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false
             }
+            restarts++
+        },
+            onProgress = { next, solved ->
+                val stamped = next.copy(inputDate = today(), dailyEligible = kind == "daily")
+                progressState.value = stamped
+                if (solved) finish(stamped)
+                else store.saveProgress(progressKey, stamped, route, currentElapsed())
+            },
+            onSolved = { if (result == null) finish(progress) },
+            onCelebrated = { showResult = result != null }) { word, found, respond ->
+            val bonuses = (progress.bonus + progress.hidden).map(String::lowercase)
+            respond(boardEngine.classify(level, word, found + bonuses))
         }
     }
     if (showResult) {
@@ -641,7 +639,7 @@ internal fun PlayGame(
     hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress, Boolean) -> Unit = { _, _ -> }, onSolved: (() -> Unit)? = null,
     onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false, showRule: Boolean = false,
     demoWord: String? = null, onHome: (() -> Unit)? = null, onRestart: () -> Unit = {},
-    bloomMenu: GameMenuState? = null, submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
+    bloomMenu: GameMenuState? = null, restartKey: Int = 0, submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
     val tapMode = LocalGameSettings.current.tapMode
@@ -650,9 +648,9 @@ internal fun PlayGame(
     val reducedMotion = reducedBoardMotion()
     val gameKey = if (timed) "bloom" else listOf(level.tier.name, level.wheel, level.root, level.words, level.reveal,
         level.difficulty, level.step, level.ops)
-    key(gameKey) {
-        val localMenu = remember { GameMenuState() }
-        val menu = bloomMenu ?: localMenu
+    val localMenu = remember { GameMenuState() }
+    val menu = bloomMenu ?: localMenu
+    key(gameKey, restartKey) {
         val wordCells = remember(level.words) { level.words.map(Placed::cells) }
         val cells = remember(level.words) {
             level.words.flatMapIndexed { i, word -> wordCells[i].zip(word.word.map(Char::uppercase)) }.toMap()
@@ -875,12 +873,10 @@ internal fun PlayGame(
                     BonusWords(progress.bonus.ifEmpty { listOf(stringResource(R.string.no_bonus_words)) }, p)
                 }
             }
-            if (hasMenu && !finishing()) {
-                GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
-                if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart)
-            }
+            if (hasMenu && !finishing()) GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
         }
     }
+    if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart, restartOnTap = true)
 }
 
 @Composable

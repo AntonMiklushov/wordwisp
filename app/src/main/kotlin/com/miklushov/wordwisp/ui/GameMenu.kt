@@ -50,14 +50,16 @@ internal fun GameMenuButton(p: Palette, menu: GameMenuState, modifier: Modifier)
 }
 
 @Composable
-internal fun GameMenuSheet(p: Palette, menu: GameMenuState, home: () -> Unit, restart: () -> Unit) {
+internal fun GameMenuSheet(
+    p: Palette, menu: GameMenuState, home: () -> Unit, restart: () -> Unit, restartOnTap: Boolean = false,
+) {
     if (!menu.mounted) return
     val progress = remember { Animatable(0f) }
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
-    fun close(action: (() -> Unit)? = null) {
+    fun close(action: (() -> Unit)? = null, immediately: Boolean = false) {
         if (!menu.open) return
-        afterClose = action
         menu.open = false
+        if (immediately) action?.invoke() else afterClose = action
     }
 
     val feedback = rememberFeedback()
@@ -94,7 +96,9 @@ internal fun GameMenuSheet(p: Palette, menu: GameMenuState, home: () -> Unit, re
                 Menu("menu-continue", stringResource(R.string.continue_game), p, accent = true, multiline = true) {
                     dismiss(feedbackAlreadyPlayed = true)
                 }
-                Menu("menu-restart", stringResource(R.string.menu_restart), p, multiline = true) { close(restart) }
+                Menu("menu-restart", stringResource(R.string.menu_restart), p, multiline = true) {
+                    close(restart, immediately = restartOnTap)
+                }
                 Menu("menu-home", stringResource(R.string.menu_home), p, multiline = true) { close(home) }
             }
         }
