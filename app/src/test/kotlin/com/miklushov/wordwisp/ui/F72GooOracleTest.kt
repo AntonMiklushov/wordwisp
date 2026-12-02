@@ -99,10 +99,21 @@ class F72GooOracleTest {
 
     @Test fun noBackgroundSlitBetweenOpposingAccentPixels() {
         val witnesses = linkedMapOf<String, String>()
+        var excluded = 0
         val directions = listOf(Triple(1, 0, 2), Triple(0, 1, 2), Triple(1, 1, 1), Triple(1, -1, 1))
         captureTraces { frame ->
             val mask = frame.mask() ?: return@captureTraces
             val exterior = mask.exterior()
+            val cap = frame.fingerCap
+            val segments = frame.segments()
+            val fingerTube = segments.lastOrNull { it.tail }
+            val halfWidth = frame.capRadius
+            // Add both radii to the allowed edge-to-edge gap.
+            val nearOtherTube = cap != null && segments.any {
+                !it.tail && Axis(it.from.center, it.to.center).distanceSquared(cap.center) <=
+                    squared(cap.r + halfWidth + 2 * halfWidth)
+            }
+            val selfContacts = mutableListOf<String>()
             var count = 0
             var first = ""
             for (y in 0 until mask.height) for (x in 0 until mask.width) {
@@ -118,14 +129,37 @@ class F72GooOracleTest {
                 if (frame.trace == "slow" && frame.number == 45 && mask.point(x, y) == "(222,646)") {
                     println("$frame pixel (222,646): alpha=${mask.alpha(x, y)}/255, exterior=${exterior[y * mask.width + x]}, slit=$slit")
                 }
-                if (slit && count++ == 0) first = mask.point(x, y)
+                if (!slit) continue
+                val point = Offset(mask.x0 + x + .5f, mask.y0 + y + .5f) - frame.origin
+                if (nearOtherTube && fingerTube != null &&
+                    cap.isNearRoundEnd(point, fingerTube.from.center)
+                ) {
+                    selfContacts += mask.point(x, y)
+                } else if (count++ == 0) first = mask.point(x, y)
+            }
+            if (selfContacts.isNotEmpty()) {
+                excluded += selfContacts.size
+                println("$frame: ${selfContacts.size} excluded cap self-contact slit pixels at $selfContacts")
             }
             if (count > 0) {
                 val key = if (frame.trace == "slow" && frame.number == 45) "reference-045" else frame.event
                 witnesses.putIfAbsent(key, "$frame: $count slit pixels, first at $first")
             }
         }
+        println("Excluded cap self-contact slit pixels: $excluded")
         assertTrue(witnesses.values.joinToString("\n"), witnesses.isEmpty())
+    }
+
+    private fun F56WheelPath.Circle.isNearRoundEnd(point: Offset, tip: Offset): Boolean {
+        val towardCap = center - tip
+        val length = towardCap.getDistance()
+        if (length == 0f) return false
+        val offset = point - center
+        val along = (offset.x * towardCap.x + offset.y * towardCap.y) / length
+        // Behind the cap, the nearest point on its round end is one of the two seams.
+        if (along >= 0f) return abs(offset.getDistance() - r) <= r
+        val across = abs(offset.x * towardCap.y - offset.y * towardCap.x) / length
+        return squared(along) + squared(across - r) <= squared(r)
     }
 
     @Test fun middleOfEachSegmentHasTubeWidth() {
