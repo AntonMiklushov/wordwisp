@@ -187,7 +187,6 @@ private fun BloomContent(
     val run = save.run
     val p = rememberPalette(Tier.EXPERT.ordinal)
     val end = run.ended
-    val showRule = remember(store, engine) { store.showRuleOnBoard(engine.language) }
     if (end == null || menu.mounted || restarting) {
         val stage = run.stage
         val entry = eventMotion(run.seed.takeIf { restarted }, .45f, 1f, tween(185))
@@ -209,7 +208,7 @@ private fun BloomContent(
         key(run.seed) {
             PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = entry.value }, progress,
                 hud = { BloomHud(run, points.value, hpGain.value, p) },
-                bloomReset = stage.kind == BloomKind.RESET, showRule = showRule, bloomMenu = menu) { word, _, respond ->
+                bloomReset = stage.kind == BloomKind.RESET, bloomMenu = menu) { word, _, respond ->
                 submit(word) { evaluatedStage, trace ->
                     respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
                 }

@@ -274,12 +274,6 @@ private fun PuzzleScreen(
     val progressState = remember { mutableStateOf(store.progress(progressKey, level)) }
     val progress by progressState
     var result by remember { mutableStateOf(store.result(progressKey)) }
-    val showRule = remember(store, level.language) { store.showRuleOnBoard(level.language) }
-    val subtitle = when {
-        code != null -> stringResource(R.string.custom_grid)
-        tier != null -> tier.levelTitle(index)
-        else -> stringResource(R.string.daily, dailyTitle(index))
-    }
     val reducedMotion = reducedBoardMotion()
     var showResult by remember { mutableStateOf(result != null) }
     val resultMotion = remember { Animatable(if (showResult) 1f else 0f) }
@@ -319,7 +313,7 @@ private fun PuzzleScreen(
         val restartMotion = eventMotion(restarts.takeIf { it > 0 }, .45f, 1f, tween(185))
         PlayGame(level, Modifier.testTag("game").graphicsLayer {
             alpha = (1f - resultMotion.value.coerceIn(0f, 1f)) * restartMotion.value
-        }, progressState, subtitle, showRule = showRule, restartKey = restarts, onHome = home, onRestart = {
+        }, progressState, restartKey = restarts, onHome = home, onRestart = {
             store.restartBoard(progressKey)
             progressState.value = GameProgress(level.reveal.toSet())
             elapsed = 0L
@@ -341,6 +335,11 @@ private fun PuzzleScreen(
         }
     }
     if (showResult) {
+        val subtitle = when {
+            code != null -> stringResource(R.string.custom_grid)
+            tier != null -> tier.levelTitle(index)
+            else -> stringResource(R.string.daily, dailyTitle(index))
+        }
         val solved = checkNotNull(result)
         BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
             alpha = resultMotion.value
@@ -549,9 +548,9 @@ internal val progressSaver = Saver<GameProgress, String>(
 
 @Composable
 internal fun PlayGame(
-    level: Level, modifier: Modifier, progressState: MutableState<GameProgress>, subtitle: String? = null,
+    level: Level, modifier: Modifier, progressState: MutableState<GameProgress>,
     hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress, Boolean) -> Unit = { _, _ -> }, onSolved: (() -> Unit)? = null,
-    onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false, showRule: Boolean = false,
+    onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false,
     demoWord: String? = null, onHome: (() -> Unit)? = null, onRestart: () -> Unit = {},
     bloomMenu: GameMenuState? = null, restartKey: Int = 0, submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
@@ -640,7 +639,8 @@ internal fun PlayGame(
             }
         }
         var origin by remember { mutableStateOf(Offset.Zero) }
-        BoardLayout(modifier, p, showRule, Modifier.onGloballyPositioned { origin = it.positionInWindow() }) {
+        BoxWithConstraints(modifier.fillMaxSize().background(p.bg)
+            .onGloballyPositioned { origin = it.positionInWindow() }) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight
@@ -703,12 +703,8 @@ internal fun PlayGame(
             val headerSize = Modifier.size(if (vertical != null) gridWidth else width, header)
                 .padding(end = if (reserveMenu) 56.dp else 0.dp)
             if (hud != null) Box(headerSize, contentAlignment = Alignment.Center) { hud() }
-            else if (header >= 32.dp) Row(headerSize.padding(start = if (reserveMenu) 12.dp else 20.dp,
-                end = if (reserveMenu) 4.dp else 20.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Column(if (reserveMenu) Modifier.weight(1f, fill = false) else Modifier) {
-                    Label(stringResource(R.string.app_name), 17, p.ink, bold = true)
-                    if (header >= 52.dp) Label(subtitle ?: level.tier.title(), 13, p.muted)
-                }
+            else if (header >= 32.dp) Box(headerSize.padding(end = if (reserveMenu) 4.dp else 20.dp),
+                contentAlignment = Alignment.CenterEnd) {
                 val countDescription = pluralStringResource(R.plurals.words_found, total, count, total)
                 Box(Modifier.background(p.surface, CircleShape).padding(horizontal = 11.dp, vertical = 6.dp)
                     .semantics { contentDescription = countDescription }) {
@@ -797,24 +793,6 @@ internal fun PlayGame(
 private fun BonusWords(words: List<String>, p: Palette, wordModifier: Modifier = Modifier) {
     Label(stringResource(R.string.bonus_words), 17, p.ink, bold = true)
     for (word in words) Label(word, 16, p.ink, wordModifier)
-}
-
-@Composable
-private fun BoardLayout(
-    modifier: Modifier, p: Palette, showRule: Boolean, board: Modifier,
-    content: @Composable BoxWithConstraintsScope.() -> Unit,
-) {
-    Column(modifier.fillMaxSize().background(p.bg)) {
-        if (showRule) RuleHint(p, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(board), content = content)
-    }
-}
-
-@Composable
-internal fun RuleHint(p: Palette, modifier: Modifier = Modifier) {
-    val alpha = eventMotion(Unit, 0f, 1f, tween(180), initial = 0f)
-    Label(stringResource(R.string.russian_rule_hint), 13, p.muted,
-        modifier.testTag("rule-hint").graphicsLayer { this.alpha = alpha.value }, multiline = true)
 }
 
 private data class Flight(

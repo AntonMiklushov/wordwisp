@@ -1,6 +1,5 @@
 <resources>
     <string name="game_language">Язык игры</string>
-    <string name="russian_rule_hint">В сетке — распространённые существительные в начальной форме. Другие слова и формы — бонус.</string>
     <string name="loading">Загрузка</string>
     <string name="puzzles_unavailable">Головоломки недоступны</string>
     <string name="puzzle_unavailable">Головоломка недоступна</string>

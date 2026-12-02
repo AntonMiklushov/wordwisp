@@ -5,7 +5,6 @@
     <string name="english" translatable="false">English</string>
     <string name="russian" translatable="false">Русский</string>
     <string name="game_language">Game language</string>
-    <string name="russian_rule_hint">Look for common nouns in their dictionary form. Other words and forms count as bonuses.</string>
     <string name="loading">Loading</string>
     <string name="puzzles_unavailable">Puzzles unavailable</string>
     <string name="puzzle_unavailable">Puzzle unavailable</string>

@@ -80,11 +80,8 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
     BoxWithConstraints(Modifier.fillMaxSize().testTag("home-screen"), contentAlignment = Alignment.TopCenter) {
         val wide = maxWidth >= 600.dp
         val hero: @Composable (Modifier) -> Unit = { modifier ->
-            Column(modifier, Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.fillMaxWidth().testTag("daily-card").tileEnter(entrance, 0f)) {
-                    DailyCard(day, tier, daily?.getOrNull(), wide, dark, solved) { open("daily") }
-                }
-                if (store.isRussian) RuleHint(palette, Modifier.padding(horizontal = 4.dp))
+            Box(modifier.testTag("daily-card").tileEnter(entrance, 0f)) {
+                DailyCard(day, tier, daily?.getOrNull(), wide, dark, solved) { open("daily") }
             }
         }
         val tiles: @Composable (Modifier) -> Unit = { modifier ->
