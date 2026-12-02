@@ -521,8 +521,12 @@ Candidate metrics, to be tuned against levels the owner rates:
   Endless shows levels finished by tier. Bloom shows the best score and
   up to ten top runs ordered by date. Charts animate on entry and include
   TalkBack summaries. The Home button stays visible while the charts scroll.
-- **Archive:** past dailies.
-- **Settings:** theme, sound, haptics, tap mode, How to play, about and licences.
+- **Archive:** newest-first tiles for past dailies show the puzzle number,
+  short date, and whether the puzzle is solved, started, or unplayed. The grid
+  scrolls with Home pinned below it.
+- **Settings:** two columns of pastel tiles show tap mode, sound, haptics,
+  theme, language, and their current values, alongside How to play. About
+  and Licences sit below in smaller tiles, with Home pinned at the bottom.
 - **About:** version, licence identifier and the [source code repository](https://github.com/AntonMiklushov/wordwisp).
   The Source code action opens the link in the browser.
 

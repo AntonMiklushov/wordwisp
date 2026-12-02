@@ -1,5 +1,5 @@
 <resources>
-    <string name="language_current">Язык игры · %1$s</string>
+    <string name="game_language">Язык игры</string>
     <string name="russian_rule_hint">В сетке — распространённые существительные в начальной форме. Другие слова и формы — бонус.</string>
     <string name="loading">Загрузка</string>
     <string name="puzzles_unavailable">Головоломки недоступны</string>
@@ -36,6 +36,7 @@
     <string name="missed">пропущено</string>
     <string name="daily_preview">Контур кроссворда дня</string>
     <string name="home_best">рекорд %1$d</string>
+    <string name="archive_started">Начато</string>
     <string name="no_past_dailies">В архиве пока пусто</string>
     <string name="home">Главная</string>
     <string name="stats_daily">Ежедневные</string>
@@ -58,7 +59,7 @@
     <string name="tap_mode">Ввод касаниями</string>
     <string name="sound">Звук</string>
     <string name="haptics">Виброотклик</string>
-    <string name="theme_current">Тема · %1$s</string>
+    <string name="theme">Тема</string>
     <string name="theme_system">Системная</string>
     <string name="theme_light">Светлая</string>
     <string name="theme_dark">Тёмная</string>

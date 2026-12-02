@@ -293,6 +293,7 @@ internal class ProgressStore(
             .putLong(prefKey("elapsed:$key"), millis).apply()
 
     fun markPlayed(day: Int) = prefs.edit().putDays("played", days("played") + day).apply()
+    fun playedDailies() = days("played")
     fun hasDailyResult(day: Int) = prefs.contains(prefKey("result:daily:$day"))
     fun result(key: String) = array("result:$key") { GameResult(getLong(0), getInt(1)) }
 

@@ -141,9 +141,9 @@ class F42UiOracleTest {
             val navTop = height - nav
             val nodes = onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes()
             val failures = mutableListOf<String>()
-            val actions = nodes.filterNot { it.isInteractiveContent(screen.route, archiveDays) }
+            val actions = nodes.filterNot { it.isInteractiveContent(screen.route) }
             for (required in screen.required) {
-                if (actions.none { it.tag == required && it.boundsInWindow.height > 0 }) {
+                if (nodes.none { it.tag == required && it.boundsInWindow.height > 0 }) {
                     failures += "$required missing or off-screen on entry"
                 }
             }
@@ -173,10 +173,10 @@ class F42UiOracleTest {
 
     private data class Screen(val name: String, val route: String, val root: String, val required: List<String>, val primary: String? = null)
 
-    // Only the long archive and drawing grid have interactive rows exempt from thumb reach.
     // All click targets are measured. Only the page actions must occupy the thumb zone.
-    private fun SemanticsNode.isInteractiveContent(route: String, archiveDays: Int) = when (route) {
-        "archive" -> archiveDays == 60 && tag?.startsWith("archive:") == true
+    private fun SemanticsNode.isInteractiveContent(route: String) = when (route) {
+        "archive" -> tag?.startsWith("archive:") == true
+        "settings" -> tag?.startsWith("setting:") == true || tag in listOf("about", "licences")
         "custom" -> tag?.startsWith("ecell:") == true || tag == "code-input"
         else -> false
     }

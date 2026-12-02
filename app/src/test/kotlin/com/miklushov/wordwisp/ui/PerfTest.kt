@@ -12,9 +12,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.v2.AndroidComposeUiTestEnvironment
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -32,8 +34,15 @@ import com.miklushov.wordwisp.launchDate
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -102,25 +111,26 @@ class PerfTest {
             applied <= 41 && busy <= 82)
     }
 
-    @Test fun stoppedBloomSchedulesNoTicksAndCatchesUpOnResume() = withApp { _, _, scenario ->
-        open("mode:bloom", "hp")
-        repeat(63) { bloomFrame() }
-        val before = hp()
-        scenario.moveToState(Lifecycle.State.CREATED)
-        mainClock.advanceTimeBy(1_000)
-        val scheduler = mainClock.scheduler
-        // The scheduler's registration sequence detects recurring delay wakeups even when they publish no state.
-        fun scheduled(): Long = runOnUiThread { ReflectionHelpers.getField(scheduler, "count\$volatile") }
-        val baseline = scheduled()
-        now += 10_000
-        mainClock.advanceTimeBy(10_000)
-        val stopped = scheduled() - baseline
-        scenario.moveToState(Lifecycle.State.RESUMED)
-        mainClock.autoAdvance = true
-        val expected = .5 - BloomRules.drainPerSecond(1) * (now - start) / 1_000
-        waitUntil("the resumed HUD charges elapsed time", 5_000) { abs(hp() - expected) < .0001 }
-        assertTrue("The background interval must drain HP after resume", before - hp() > .02)
-        assertEquals("New coroutine scheduler registrations over 10 s after onStop", 0L, stopped)
+    @Test fun stoppedBloomSchedulesNoTicksAndCatchesUpOnResume() {
+        val dispatcher = DelayCountingDispatcher()
+        withApp(effectContext = dispatcher) { _, _, scenario ->
+            open("mode:bloom", "hp")
+            val resumedBaseline = dispatcher.delays.get()
+            repeat(63) { bloomFrame() }
+            assertTrue("Bloom must schedule delays while resumed", dispatcher.delays.get() > resumedBaseline)
+            val before = hp()
+            scenario.moveToState(Lifecycle.State.CREATED)
+            val baseline = dispatcher.delays.get()
+            now += 10_000
+            mainClock.advanceTimeBy(10_000)
+            val stopped = dispatcher.delays.get() - baseline
+            assertEquals("New scheduled delays over 10 s after onStop", 0, stopped)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            mainClock.autoAdvance = true
+            val expected = .5 - BloomRules.drainPerSecond(1) * (now - start) / 1_000
+            waitUntil("the resumed HUD charges elapsed time", 5_000) { abs(hp() - expected) < .0001 }
+            assertTrue("The background interval must drain HP after resume", before - hp() > .02)
+        }
     }
 
     @Test fun bloomHeartbeatsFireOnlyAtThresholdCrossings() = withApp(haptics = true) { _, _, _ ->
@@ -255,9 +265,9 @@ class PerfTest {
 
     private val hapticRequests = AtomicInteger()
 
-    private fun withApp(haptics: Boolean = false,
+    private fun withApp(haptics: Boolean = false, effectContext: CoroutineContext = EmptyCoroutineContext,
         test: ComposeUiTest.(Engine, SharedPreferences, ActivityScenario<ComponentActivity>) -> Unit,
-    ) = runEmptyComposeUiTest {
+    ) = AndroidComposeUiTestEnvironment<ComponentActivity>(ComposeUiTestConfig(effectContext = effectContext)) { null }.runTest {
         val prefs = mainPrefs(haptics)
         val engine = RuntimeEnvironment.getApplication().motionEngine()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
@@ -339,6 +349,23 @@ class PerfTest {
         }
         await("result")
         waitForIdle()
+    }
+}
+
+// Compose uses a TestDispatcher for its virtual clock. Observe delay calls at that boundary.
+@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+@OptIn(InternalCoroutinesApi::class)
+private class DelayCountingDispatcher : TestDispatcher() {
+    private val delegate = StandardTestDispatcher()
+    override val scheduler get() = delegate.scheduler
+    val delays = AtomicInteger()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) = delegate.dispatch(context, block)
+
+    override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) {
+        // Skip Compose frame-clock delays scheduled on the unwrapped dispatcher.
+        if (continuation.context[ContinuationInterceptor] !== this) delays.incrementAndGet()
+        super.scheduleResumeAfterDelay(timeMillis, continuation)
     }
 }
 
