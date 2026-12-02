@@ -612,7 +612,6 @@ internal fun PlayArea(
 private val takeGrowth = tween<Float>(104, delayMillis = 16, easing = EaseOutQuad)
 private val capGrowth = tween<Float>(64, easing = EaseOutQuad)
 private const val fingerCapRadius = 20.4f
-private const val softStrands = true // P1 (false selects P2)
 private val retractSpring = spring(.8f, 205f, .01f)
 private val wheelSpring = spring(.76f, 460f, .005f)
 
@@ -756,15 +755,15 @@ private fun Path.strand(from: Offset, a: Float, to: Offset, b: Float, scale: Flo
     val axis = delta / distance
     val normal = Offset(-axis.y, axis.x)
     val taut = stretch.coerceIn(0f, 1f)
-    val neck = scale * if (softStrands) .75f - .45f * taut else .62f - .345f * taut
-    val cosine = minOf(if (softStrands) .34f else .49f, .8f * distance / (ra + rb))
+    val neck = scale * (.62f - .345f * taut)
+    val cosine = minOf(.49f, .8f * distance / (ra + rb))
     val sine = sqrt(1f - cosine * cosine)
     val middle = (distance + cosine * (ra - rb)) / 2f
     val span = (distance - cosine * (ra + rb)) / 2f
     fun at(x: Float, y: Float) = from + axis * x + normal * y
     fun curve(r: Float, start: Float, direction: Float, side: Float, reverse: Boolean) {
         val drop = r * sine - neck
-        val approach = minOf(span * (if (softStrands) .53f else .62f), .72f * drop * sine / cosine)
+        val approach = minOf(span * .62f, .72f * drop * sine / cosine)
         // Match the circle's curvature when there is room for both Bézier handles.
         val handle = minOf(sqrt(2f / 3f * r * (sine * drop - cosine * approach)), approach / sine)
         val rim = at(start, side * r * sine)
