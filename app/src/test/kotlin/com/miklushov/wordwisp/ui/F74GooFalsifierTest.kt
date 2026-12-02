@@ -136,7 +136,7 @@ class F74GooFalsifierTest {
 
     @Ignore("pre-existing, recorded in notes")
     @Test fun settledCapWhenFingerLeavesWheel() =
-        F73GooOracleTest().aSettledCapMovesAtMostOneRadiusPerFrame()
+        F73GooOracleTest().aSettledCapFollowsTheFingerWithinTheMovementLimit()
 
     @Ignore("pre-existing, recorded in notes")
     @Test fun darkGlyphOnNewTake() =

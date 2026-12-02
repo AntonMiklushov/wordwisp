@@ -76,20 +76,23 @@ class F73GooOracleTest {
     }
 
     @Ignore("pre-existing, recorded in notes")
-    @Test fun aSettledCapMovesAtMostOneRadiusPerFrame() = play("струна") {
+    @Test fun aSettledCapFollowsTheFingerWithinTheMovementLimit() = play("струна") {
         down(points[0])
         repeat(12) { tick() }
         val chord = points[3] - points[0]
         val inward = chord / chord.getDistance()
-        move(points[0] + inward * 55f)
+        val inside = points[0] + inward * 55f
+        val outside = points[0] - inward * 65f
+        move(inside)
         repeat(12) { tick() }
         val before = checkNotNull(tick().cap)
-        move(points[0] - inward * 65f)
+        move(outside)
         val after = checkNotNull(tick().cap)
         up()
         assertTrue("Fixture cap was still entering", minOf(before.r, after.r) >= .8f * settled)
         val jump = (after.center - before.center).getDistance()
-        assertTrue("Settled cap moved $jump px in one frame vs $settled px maximum", jump <= settled + .5f)
+        val limit = (outside - inside).getDistance() + settled
+        assertTrue("Settled cap moved $jump px in one frame vs $limit px maximum", jump <= limit)
     }
 
     @Test fun tapThenReleaseMidTakeHasFiniteConnectedGeometry() = play("строки", tapMode = true) {

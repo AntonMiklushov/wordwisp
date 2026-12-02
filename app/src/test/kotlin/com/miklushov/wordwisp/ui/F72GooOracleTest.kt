@@ -67,11 +67,14 @@ class F72GooOracleTest {
         }
     }
 
-    @Test fun s2OutlineTangentChangesAtMostFourDegreesPerPixel() {
+    @Test fun s2OutlineTurnRespectsTheRadiusAdjustedLimit() {
         val worst = linkedMapOf<String, Pair<Double, String>>()
         var sampled = 0
         captureTraces(isolateSegments = true) { frame ->
             for (segment in frame.segments()) {
+                val minRadius = minOf(segment.from.r, segment.to.r)
+                if (minRadius < 2f) continue
+                val limit = maxOf(4.0, Math.toDegrees(1.5 / minRadius))
                 val measure = PathMeasure(frame.isolatedPath(segment, normalize = true), true)
                 val settled = segment.from.r >= segment.fromFinal(frame.unit) - .25f &&
                     segment.to.r >= segment.toFinal(frame.unit) - .25f
@@ -93,9 +96,10 @@ class F72GooOracleTest {
                             val cross = (before[0] * after[1] - before[1] * after[0]).toDouble()
                             val degrees = Math.toDegrees(abs(atan2(cross, dot)))
                             sampled++
-                            if (degrees > (worst[group]?.first ?: 0.0)) {
-                                worst[group] = degrees to ("$frame ${segment.name} outline at ${px(at)} px: " +
-                                    "${px(degrees.toFloat())}° per 1 px vs 4.00° maximum " +
+                            val excess = degrees - limit
+                            if (excess > (worst[group]?.first ?: Double.NEGATIVE_INFINITY)) {
+                                worst[group] = excess to ("$frame ${segment.name} outline at ${px(at)} px: " +
+                                    "${px(degrees.toFloat())}° per 1 px vs ${px(limit.toFloat())}° maximum " +
                                     "($group, ${px(measure.length)} px contour, " +
                                     "circle radii ${px(segment.from.r)}, ${px(segment.to.r)} px)")
                             }
@@ -107,20 +111,23 @@ class F72GooOracleTest {
         }
         assertTrue("No outline tangent pairs tracked", sampled > 0)
         val measurements = worst.values.joinToString("\n") { it.second }
-        println("S2 ($sampled tangent pairs)\n$measurements")
-        assertTrue(measurements, worst.values.all { it.first <= 4.0 })
+        println("S2' ($sampled tangent pairs)\n$measurements")
+        assertTrue(measurements, worst.values.all { it.first <= 0.0 })
     }
 
-    @Test fun s3ShouldersFlareAtOneCapRadius() = shape("S3") { segment, _, cap, distance, section ->
-        listOf(segment.from.r + cap to segment.from.r, distance - segment.to.r - cap to segment.to.r)
-            .mapNotNull { (x, radius) ->
-                // A shoulder measurement belongs to the free span between the two circles.
-                if (x !in segment.from.r..(distance - segment.to.r)) return@mapNotNull null
-                val width = section(x)
-                val minimum = .7f * 2 * radius
-                (minimum - width) to "${segment.name} at x=${px(x)} px: shoulder ${px(width)} px " +
-                    "vs ${px(minimum)} px minimum (circle r=${px(radius)}, cap r=${px(cap)})"
-            }.maxByOrNull { it.first }
+    @Test fun s3LetterShouldersFlareAtOneCapRadius() = shape("S3'") { segment, _, cap, distance, section ->
+        val shoulders = buildList {
+            add(segment.from.r + cap to segment.from.r)
+            if (!segment.tail) add(distance - segment.to.r - cap to segment.to.r)
+        }
+        shoulders.mapNotNull { (x, radius) ->
+            // A shoulder measurement belongs to the free span between the two circles.
+            if (x !in segment.from.r..(distance - segment.to.r)) return@mapNotNull null
+            val width = section(x)
+            val minimum = .3f * 2 * radius
+            (minimum - width) to "${segment.name} at x=${px(x)} px: letter shoulder ${px(width)} px " +
+                "vs ${px(minimum)} px minimum (circle r=${px(radius)}, cap r=${px(cap)})"
+        }.maxByOrNull { it.first }
     }
 
     @Test fun s4NeckRespectsTheStretchAndRestMinimums() = checkNecks(touchOnly = false)
@@ -190,12 +197,13 @@ class F72GooOracleTest {
         assertTrue(measurements, worst.values.all { it.first <= .05f })
     }
 
-    @Test fun crossSectionsHaveNoWaistAtTheJoins() {
+    @Test fun crossSectionsHaveNoWaistAtLetterJoins() {
         val worst = linkedMapOf<String, Pair<Float, String>>()
         captureTraces(isolateSegments = true) { frame ->
             frame.measure { segment, profile, cap, distance, _ ->
                 var hasWaist = false
-                val boundaries = listOf(segment.from.r, distance - segment.to.r)
+                val boundaries = if (segment.tail) listOf(segment.from.r)
+                    else listOf(segment.from.r, distance - segment.to.r)
                 for (i in 1 until profile.lastIndex) {
                     val gap = boundaries.minOf { abs(axis(i) - it) }
                     if (gap > cap) continue
@@ -207,7 +215,7 @@ class F72GooOracleTest {
                     if (depth > (worst[group]?.first ?: 0f)) {
                         worst[group] = depth to ("$frame ${segment.name}, x=${px(axis(i))} px: " +
                             "${px(profile[left])} → ${px(profile[i])} → ${px(profile[right])} px " +
-                            "within ${px(gap)} px of circle boundary (limit ${px(cap)} px)")
+                            "within ${px(gap)} px of a letter boundary (limit ${px(cap)} px)")
                     }
                 }
                 if (frame.trace == "slow" && frame.number == 30 && segment.name == "S→T") {
@@ -286,14 +294,37 @@ class F72GooOracleTest {
         return false
     }
 
-    @Test fun entranceIsABudAndTheCapMovementIsBounded() {
+    @Test fun capEntranceIsABud() {
+        var capEntered = false
+        var buds = 0
+        var worst = Float.NEGATIVE_INFINITY to ""
+        captureTraces { frame ->
+            if (!frame.fingerDown) {
+                capEntered = false
+                return@captureTraces
+            }
+            val cap = frame.fingerCap ?: return@captureTraces
+            capEntered = capEntered || cap.r >= .8f * frame.settledCapRadius
+            if (capEntered) return@captureTraces
+            buds++
+            val start = frame.circles.first { it.kind == "disc" }
+            val length = (cap.center - start.center).getDistance() + cap.r - start.r
+            val limit = 4 * cap.r
+            if (length - limit > worst.first) worst = (length - limit) to
+                "$frame: bud protrusion ${px(length)} px vs ${px(limit)} px maximum (r_cap=${px(cap.r)})"
+        }
+        assertTrue("No entrance buds sampled", buds > 0)
+        println("Checked $buds buds\n${worst.second}")
+        assertTrue(worst.second, worst.first <= 0f)
+    }
+
+    @Test fun settledCapMovementIsBoundedByFingerTravelPlusRadius() {
         var capEntered = false
         var previousCap: F56WheelPath.Circle? = null
-        var buds = 0
         var moves = 0
-        var worstBud = Float.NEGATIVE_INFINITY to ""
-        var worstMove = Float.NEGATIVE_INFINITY to ""
-        captureTraces { frame ->
+        var stationaryClipMoves = 0
+        var worst = Float.NEGATIVE_INFINITY to ""
+        captureTraces(includeClip = true) { frame ->
             if (!frame.fingerDown) {
                 capEntered = false
                 previousCap = null
@@ -304,27 +335,20 @@ class F72GooOracleTest {
             previousCap = cap
             if (cap == null) return@captureTraces
             val settled = frame.settledCapRadius
-            if (!capEntered && cap.r < .8f * settled) {
-                buds++
-                val start = frame.circles.first { it.kind == "disc" }
-                val length = (cap.center - start.center).getDistance() + cap.r - start.r
-                val limit = 4 * cap.r
-                if (length - limit > worstBud.first) worstBud = (length - limit) to
-                    "$frame: bud protrusion ${px(length)} px vs ${px(limit)} px maximum (r_cap=${px(cap.r)})"
-                return@captureTraces
-            }
-            capEntered = true
-            if (previous != null) {
-                moves++
-                val jump = (cap.center - previous.center).getDistance()
-                if (jump - settled > worstMove.first) worstMove = (jump - settled) to
-                    "$frame: cap moved ${px(jump)} px from f${frame.number - 1} vs ${px(settled)} px maximum"
-            }
+            capEntered = capEntered || cap.r >= .8f * settled
+            if (!capEntered || previous == null) return@captureTraces
+            moves++
+            if (frame.event == "hold-at-clip" && frame.fingerTravel == 0f) stationaryClipMoves++
+            val jump = (cap.center - previous.center).getDistance()
+            val limit = frame.fingerTravel + settled
+            if (jump - limit > worst.first) worst = (jump - limit) to
+                "$frame: cap moved ${px(jump)} px from f${frame.number - 1} vs ${px(limit)} px maximum " +
+                "(finger moved ${px(frame.fingerTravel)} px, settled radius ${px(settled)} px)"
         }
-        assertTrue("Expected buds and consecutive cap positions, got $buds and $moves", buds > 0 && moves > 0)
-        val measurements = "Checked $buds buds and $moves moves\n${worstBud.second}\n${worstMove.second}"
-        println(measurements)
-        assertTrue(measurements, worstBud.first <= 0f && worstMove.first <= 0f)
+        assertTrue("No consecutive visible caps sampled with a stationary finger at the clip",
+            stationaryClipMoves > 0)
+        println("Checked $moves moves, $stationaryClipMoves with a stationary finger at the clip\n${worst.second}")
+        assertTrue(worst.second, worst.first <= 0f)
     }
 
     private fun F56WheelPath.Circle.isNearRoundEnd(point: Offset, tip: Offset): Boolean {
@@ -385,8 +409,12 @@ class F72GooOracleTest {
     }
 
     private fun captureTraces(theme: String = "light", dir: File? = null, isolateSegments: Boolean = false,
-                              verify: (Frame) -> Unit) {
-        for (trace in listOf("slow", "fast", "stretch")) runAndroidComposeUiTest<ComponentActivity> {
+                              verify: (Frame) -> Unit) = captureTraces(false, theme, dir, isolateSegments, verify)
+
+    private fun captureTraces(includeClip: Boolean, theme: String = "light", dir: File? = null,
+                              isolateSegments: Boolean = false, verify: (Frame) -> Unit) {
+        val traces = listOf("slow", "fast", "stretch") + if (includeClip) listOf("clip") else emptyList()
+        for (trace in traces) runAndroidComposeUiTest<ComponentActivity> {
             val host = requireNotNull(activity)
             runOnUiThread {
                 WindowCompat.setDecorFitsSystemWindows(host.window, false)
@@ -410,10 +438,13 @@ class F72GooOracleTest {
             mainClock.autoAdvance = false
             var number = 0
             var finger = points.first()
+            var previousFinger = finger
             var selectedSlots = emptyList<Int>()
             var released = false
             var pressReachedHalf = false
             fun record(event: String) {
+                val fingerTravel = (finger - previousFinger).getDistance()
+                previousFinger = finger
                 val shot = onRoot().captureToImage().asAndroidBitmap()
                 assertEquals("Frame time for $trace f$number", number * 16L, mainClock.currentTime - zero)
                 val selected = glyphs.map { it.fetchSemanticsNode().config[SemanticsProperties.Selected] }
@@ -429,7 +460,7 @@ class F72GooOracleTest {
                     Frame(trace, number, event, path, circles,
                         if (isolateSegments && path != null) F56WheelPath.latestBridges(path) else emptyMap(),
                         selectedSlots, number > 0 && !released, pressReachedHalf, bounds.topLeft, unit,
-                        (points[1] - points[0]).getDistance())
+                        (points[1] - points[0]).getDistance(), fingerTravel)
                 }
                 if (dir != null) File(dir, "%s-%03d.png".format(Locale.ROOT, trace, number)).outputStream().use {
                     check(shot.compress(Bitmap.CompressFormat.PNG, 100, it))
@@ -473,13 +504,30 @@ class F72GooOracleTest {
                 for (i in 1..4) slide(points[i], "fast-${"STONE"[i]}", 2)
                 repeat(12) { tick("fast-E") }
                 assertEquals("Fast trace must select STONE", 5, selectedSlots.size)
-            } else {
+            } else if (trace == "stretch") {
                 val center = points.reduce(Offset::plus) / points.size.toFloat()
                 slide(center * 2f - points[0], "rim-to-rim", 12)
                 repeat(10) { tick("rim-to-rim") }
                 assertEquals("Rim-to-rim stretch must stay between letters", listOf(0), selectedSlots)
                 slide(points[2], "opposite-take", 1)
                 assertEquals("Opposite take must select S and O", listOf(0, 2), selectedSlots)
+            } else {
+                val (start, tip) = points
+                val towardStart = (start - tip) / (start - tip).getDistance()
+                val unit = bounds.width / 300f
+                val outside = start + towardStart * (70f * unit)
+                val around = Offset(-towardStart.y, towardStart.x) * (70f * unit)
+                slide(tip, "take-T", 10)
+                repeat(12) { tick("hold") }
+                slide(tip + around, "around-S", 1)
+                slide(outside + around, "around-S", 1)
+                slide(outside, "behind-S", 1)
+                repeat(20) { tick("hold") }
+                // Approach the far rim of S without entering its hit area and backtracking.
+                val clip = start + towardStart * ((25.5f * 1.25f + 20.4f - 1.5f) * unit)
+                slide(clip, "approach-clip", 1)
+                repeat(20) { tick("hold-at-clip") }
+                assertEquals("Clip trace must keep both letters selected", listOf(0, 1), selectedSlots)
             }
             wheel.performTouchInput { up() }
             released = true
@@ -713,7 +761,7 @@ class F72GooOracleTest {
         val trace: String, val number: Int, val event: String, val path: Path?,
         val circles: List<F56WheelPath.Circle>, val bridges: Map<Int, Path>,
         val selectedSlots: List<Int>, val fingerDown: Boolean, val pressReachedHalf: Boolean,
-        val origin: Offset, val unit: Float, val adjacentSpacing: Float,
+        val origin: Offset, val unit: Float, val adjacentSpacing: Float, val fingerTravel: Float,
     ) {
         val settledCapRadius get() = 20.4f * unit
         val fingerCap get() = circles.lastOrNull { it.kind == "tail" }

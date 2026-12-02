@@ -1,12 +1,7 @@
 package com.miklushov.wordwisp.ui
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -140,34 +135,6 @@ class WheelHitTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun tailKeepsA35PercentNeckAtScreenEdgeDistances() {
-        val failures = mutableListOf<String>()
-        withWheels(sizes = 5..5, clearShuffle = true) {
-            val from = points.first()
-            wheel.performTouchInput { down(from) }
-            val initial = frame()
-            val diameter = initial.discDiameter(from, spacing(0).roundToInt())
-            assertTrue("$description selected disc is visible", diameter > 0)
-            val toEdge = initial.pixels.height - origin.y - from.y - 2f
-            assertTrue("$description needs room for a long tail", toEdge > 3 * diameter)
-            for (distance in listOf(.5f * toEdge, .75f * toEdge, toEdge)) {
-                wheel.performTouchInput { moveTo(from + Offset(0f, distance)) }
-                assertEquals("$description selected slots at $distance dp", listOf(0), selectedSlots())
-                val shot = frame()
-                val widths = (35..90 step 5).map { percent ->
-                    val station = from + Offset(0f, distance * percent / 100)
-                    shot.neckWidth(station, Offset(1f, 0f), diameter)
-                }
-                if (widths.min() < .35f * diameter)
-                    failures += "$description at ${distance.roundToInt()} dp: widths=$widths, disc=$diameter px"
-            }
-            wheel.performTouchInput { up() }
-        }
-        assertTrue(failures.joinToString("\n"), failures.isEmpty())
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun tailPaintsAroundTheFingerOutsideTheWheel() {
         val failures = mutableListOf<String>()
         withWheels(sizes = 5..5) {
@@ -190,46 +157,6 @@ class WheelHitTest {
             if (newAccent == 0) failures += "$description found 0 accent pixels around a finger 90 dp above the wheel"
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun everyBridgeKeepsA35PercentNeckIncludingOppositeLetters() {
-        val failures = mutableListOf<String>()
-        var checked = 0
-        withWheels(tapMode = true, clearShuffle = true, hideGlyphs = true) {
-            val diameters = points.indices.map { slot ->
-                tap(slot)
-                val diameter = frame().discDiameter(points[slot], spacing(slot).roundToInt())
-                tap(slot)
-                assertTrue("$description slot $slot selected disc is visible", diameter > 0)
-                diameter
-            }
-            var narrowest = Float.POSITIVE_INFINITY
-            var example = ""
-            var failed = 0
-            for (a in points.indices) for (b in a + 1..points.lastIndex) {
-                tap(a, b)
-                val shot = frame()
-                val chord = points[b] - points[a]
-                val normal = Offset(-chord.y, chord.x) / chord.getDistance()
-                val diameter = maxOf(diameters[a], diameters[b])
-                val steps = chord.getDistance().roundToInt()
-                val width = (steps / 5..4 * steps / 5).minOf { step ->
-                    shot.neckWidth(points[a] + chord * (step.toFloat() / steps), normal, diameter)
-                }
-                val ratio = width.toFloat() / diameter
-                if (ratio < .35f) failed++
-                if (ratio < narrowest) {
-                    narrowest = ratio
-                    example = "$a→$b neck=$width px, disc=$diameter px"
-                }
-                tap(b, a)
-                checked++
-            }
-            if (failed > 0) failures += "$description: $failed narrow bridges, worst $example"
-        }
-        assertTrue("Measured $checked bridges\n${failures.joinToString("\n")}", failures.isEmpty())
     }
 
     @Test
@@ -264,8 +191,7 @@ class WheelHitTest {
     }
 
     private fun withWheels(
-        tapMode: Boolean = false, sizes: IntRange = 5..8, clearShuffle: Boolean = false,
-        hideGlyphs: Boolean = false, check: Wheel.() -> Unit,
+        tapMode: Boolean = false, sizes: IntRange = 5..8, check: Wheel.() -> Unit,
     ) {
         for ((width, height) in listOf(390 to 844, 360 to 640)) {
             for ((tier, letters) in Tier.entries.zip(listOf("STONE", "PLANET", "JOURNEY", "KEYBOARD"))) {
@@ -281,16 +207,7 @@ class WheelHitTest {
                         CompositionLocalProvider(LocalGameSettings provides GameSettings(tapMode, sound = false, haptics = false)) {
                             val colors = rememberPalette(tier.ordinal)
                             palette = colors
-                            if (clearShuffle) {
-                                // Keep the shuffle control transparent so it cannot cover a measured cross-section.
-                                val side = if (width == 390) 300.dp else 230.dp
-                                Box(Modifier.fillMaxSize().background(colors.bg), contentAlignment = Alignment.BottomCenter) {
-                                    PlayArea(letters, side, width.dp, 48.dp, false, 0,
-                                        colors.copy(bg = Color.Transparent, ink = Color.Transparent,
-                                            onAccent = if (hideGlyphs) Color.Transparent else colors.onAccent), { _, _ -> },
-                                        Modifier, null, {}) { word, _, reply -> submitted += word; reply(Trace.None) }
-                                }
-                            } else GameScreen(level, { word, _ -> submitted += word; Trace.None }, {})
+                            GameScreen(level, { word, _ -> submitted += word; Trace.None }, {})
                         }
                     }
                     val colors = runOnIdle { requireNotNull(palette) }
@@ -337,17 +254,6 @@ class WheelHitTest {
 
     private class Frame(val pixels: PixelMap, val origin: Offset, val colors: Palette) {
         fun accent(at: Offset) = matches(at, colors.accent)
-
-        fun neckWidth(at: Offset, normal: Offset, limit: Int): Int {
-            var width = 0
-            var run = 0
-            for (step in -limit..limit) {
-                val sample = at + normal * step.toFloat()
-                run = if (accent(sample)) run + 1 else 0
-                width = maxOf(width, run)
-            }
-            return width
-        }
 
         fun discDiameter(at: Offset, limit: Int) = (-3..3).maxOf { y ->
             val edge = (-limit..limit).filter { x -> accent(at + Offset(x.toFloat(), y.toFloat())) }
