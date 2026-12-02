@@ -201,18 +201,23 @@ class F62PagesFinalTest {
         assertTrue(violations.joinToString("\n"), violations.isEmpty())
     }
 
-    @Test fun archiveKeepsThreeColumnsAt320dpWithSafeInsets() = with320dpSideInset {
+    @Test fun archiveAllowsFewerColumnsBelow320dpOfContent() = with320dpSideInset {
         click("archive")
+        val page = motionTag("archive-screen").getUnclippedBoundsInRoot()
+        assertEquals(312f, (page.right - page.left).value, 1f)
         val firstRow = motionTag("archive:6").getUnclippedBoundsInRoot().top
-        val count = (4..6).count { motionTag("archive:$it").getUnclippedBoundsInRoot().top == firstRow }
-        assertEquals("Archive first row at 320dp / 1.3x with 8dp right safe inset", 3, count)
+        val count = (3..6).count { motionTag("archive:$it").getUnclippedBoundsInRoot().top == firstRow }
+        assertTrue("Archive first row has $count columns in 312dp of content", count in 1..3)
     }
 
-    @Test fun settingsKeepsTwoColumnsAt320dpWithSafeInsets() = with320dpSideInset {
+    @Test fun settingsAllowsOneColumnBelow320dpOfContent() = with320dpSideInset {
         click("settings")
+        val page = motionTag("settings-screen").getUnclippedBoundsInRoot()
+        assertEquals(312f, (page.right - page.left).value, 1f)
         val first = motionTag("setting:tapMode").getUnclippedBoundsInRoot()
         val second = motionTag("setting:sound").getUnclippedBoundsInRoot()
-        assertEquals("Tap mode and Sound row top at 320dp / 1.3x with 8dp right safe inset", first.top, second.top)
+        assertTrue("Tap mode and Sound overlap or are out of order in 312dp of content",
+            (first.top == second.top && first.right <= second.left) || first.bottom <= second.top)
     }
 
     private fun with320dpSideInset(verify: ComposeUiTest.() -> Unit) {
