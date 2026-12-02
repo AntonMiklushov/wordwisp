@@ -909,10 +909,18 @@ internal fun FlyingDisc(
     val side = maxOf(1.dp, landingSide, wheel * (2 * wheelDiscRadius(start = true) / 300))
     val glyphSize = wheelGlyphSize(wheel)
     val landingGlyphScale = landingGlyphSize.toFloat() / glyphSize
-    val layoutWidth = with(LocalDensity.current) { side.roundToPx().coerceAtLeast(1) }
+    val density = LocalDensity.current
+    val layoutWidth = with(density) { side.roundToPx().coerceAtLeast(1) }
+    val glyphWidth = with(density) { glyphSize.dp.toPx() } / layoutWidth
     val launchDiscScale = diameterPx.coerceAtLeast(1f) / layoutWidth
     val landingDiscScale = landingSide / side
-    fun discScale(t: Float) = launchDiscScale + (landingDiscScale - launchDiscScale) * t
+    fun glyphScale(t: Float) = 1 + (landingGlyphScale - 1) * t
+    fun discScale(t: Float): Float {
+        val nominal = launchDiscScale + (landingDiscScale - launchDiscScale) * t
+        // Tiny departures expand behind their glyph once they leave the wheel.
+        val backing = 1.4f * glyphWidth * glyphScale(t)
+        return maxOf(nominal, backing * minOf(1f, t * 6f))
+    }
     Box(modifier.size(side).graphicsLayer {
         val t = fraction()
         val at = center(t)
@@ -924,9 +932,12 @@ internal fun FlyingDisc(
         Label(letter, glyphSize, p.onAccent, Modifier.graphicsLayer {
             val t = fraction()
             // The disc and the glyph land at different scales.
-            uniformScale((1 + (landingGlyphScale - 1) * t) / discScale(t))
+            uniformScale(glyphScale(t) / discScale(t))
             if (badge) alpha = (t * 6f).coerceAtMost(1f)
-        }, fixed = true)
+        }, fixed = true, ink = ColorProducer {
+            val t = fraction()
+            p.inkAt((discScale(t) / (glyphWidth * glyphScale(t))).coerceIn(0f, 1f))
+        })
     }
 }
 
@@ -1074,6 +1085,8 @@ private fun Crossword(
                 it.cell == cell && ((live && it.step == step) || ((!live || retained) && it.step == growth?.old?.step))
             }
             val fillAmount by animateFloatAsState(if (solved) 1f else 0f, tween(150))
+            fun fill() = if (flight == null) fillAmount else
+                motionFraction(flight.elapsed.value, flight.landing - 96, 96)
             val glyphScale by animateFloatAsState(if (shown) 1f else .65f, spring(.56f, 430f))
             val bump = eventMotion(pulse.takeIf { cell in it.second }, .89f, 1f, spring(.46f, 490f))
             val center = cellCamera.at(cell) - topLeft
@@ -1085,8 +1098,7 @@ private fun Crossword(
                 Canvas(Modifier.matchParentSize().graphicsLayer { uniformScale(bump.value) }) {
                     val radius = CornerRadius(side.toPx() * .24f)
                     val stroke = 1.4.dp.toPx()
-                    val fill = if (flight == null) fillAmount else
-                        motionFraction(flight.elapsed.value, flight.landing - 96, 96)
+                    val fill = fill()
                     val color = lerp(p.bg, p.accent, fill)
                     drawRoundRect(lerp(color, p.strong, .26f * pop() * fill), cornerRadius = radius)
                     if (fill < 1f) drawRoundRect(
@@ -1100,7 +1112,7 @@ private fun Crossword(
                 val position = stringResource(R.string.across_row_column, cell.r - firstRow + 1, cell.c - firstColumn + 1)
                 val description = if (shown) stringResource(R.string.cell_letter_position, letter, position) else position
                 Label(if (shown) letter else "", gridGlyphSize(side.value),
-                    if (solved) p.onAccent else p.ink, Modifier.matchParentSize()
+                    p.ink, Modifier.matchParentSize()
                         .then(if (live) Modifier.testTag("cell:${cell.r}:${cell.c}").semantics {
                             stateDescription = state
                             contentDescription = description
@@ -1109,7 +1121,7 @@ private fun Crossword(
                             uniformScale(glyphScale * bump.value)
                             if (hinted) translationY = (glyphScale - 1f) * 15.dp.toPx()
                             if (flight != null) alpha = 0f
-                        }, fixed = true) // Grid letters scale with their cell, not with the font setting.
+                        }, fixed = true, ink = ColorProducer { p.inkAt(fill()) })
             }
         }
     }
@@ -1118,7 +1130,14 @@ private fun Crossword(
 internal data class Palette(
     val bg: Color, val surface: Color, val hairline: Color, val ink: Color, val muted: Color,
     val accent: Color, val strong: Color, val onAccent: Color,
-)
+) {
+    private val lightInk = ink.luminance() > onAccent.luminance()
+
+    fun inkAt(fill: Float): Color = if (lightInk) {
+        // The dark palette needs a polarity switch while both inks contrast with the fill.
+        if (fill >= .5f) onAccent else ink
+    } else lerp(ink, onAccent, fill)
+}
 
 @Composable
 internal fun rememberPalette(tier: Int): Palette {
@@ -1141,14 +1160,15 @@ private val lexend = FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold).m
 @Composable
 internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = Modifier,
                    bold: Boolean = false, spaced: Boolean = false, fixed: Boolean = false,
-                   multiline: Boolean = false, autoSize: TextAutoSize? = null, textAlign: TextAlign = TextAlign.Unspecified) {
+                   multiline: Boolean = false, autoSize: TextAutoSize? = null, textAlign: TextAlign = TextAlign.Unspecified,
+                   ink: ColorProducer? = null) {
     val style = TextStyle(color = color, fontFamily = lexend, textAlign = textAlign,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
         fontSize = if (fixed) with(LocalDensity.current) { size.dp.toSp() } else size.sp,
         letterSpacing = if (spaced) (size * .1f).sp else 0.sp)
     // Annotated text reports the measured paragraph width for wrapped labels.
     if (fixed || autoSize != null || multiline) BasicText(remember(text) { AnnotatedString(text) }, modifier, style,
-        maxLines = if (multiline) Int.MAX_VALUE else 1, softWrap = multiline, autoSize = autoSize)
+        maxLines = if (multiline) Int.MAX_VALUE else 1, softWrap = multiline, autoSize = autoSize, color = ink)
     else BasicText(text, modifier, style, maxLines = 1, softWrap = false)
 }
 

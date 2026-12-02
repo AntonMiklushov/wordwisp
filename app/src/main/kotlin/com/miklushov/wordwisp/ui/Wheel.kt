@@ -292,8 +292,13 @@ internal fun PlayArea(
                     val growth = if (touch != null) cap.entrance?.value ?: 0f else retracting?.growth ?: 0f
                     val tailUnit = unit * reach * growth
                     if (tailUnit <= 0f) return@let
-                    val (end, radius) = tailEnd(tip.first, blob, reach, used, tailUnit)
                     val toFinger = blob - tip.first
+                    val distance = toFinger.getDistance()
+                    // A small cap forms on the rim before it could be hidden inside the tip.
+                    val emerging = if (touch != null && distance > 0f && distance < tip.second) {
+                        blob + toFinger * ((tip.second / distance - 1f) * (1f - growth))
+                    } else blob
+                    val (end, radius) = tailEnd(tip.first, emerging, reach, used, tailUnit)
                     val toEnd = end - tip.first
                     if (end == blob || toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f) {
                         if (path.tailShape(tip.first, tip.second, end, radius, tailUnit) && touch != null) {
@@ -327,7 +332,8 @@ internal fun PlayArea(
                 flight.word.forEachIndexed { i, letter ->
                     val from = flight.starts[i].center
                     FlyingDisc(letter.toString(), side, flight.diameters[i], p, 22.dp, 9,
-                        Modifier.align(AbsoluteAlignment.TopLeft), badge = true,
+                        Modifier.align(AbsoluteAlignment.TopLeft).zIndex(if (flight.parked[i].value) 0f else 1f),
+                        badge = true,
                         fraction = { motionFraction(flight.elapsed.value, i * 24, 300) }) { t ->
                         from + (badgeCenter - from) * t - controlsOrigin -
                             Offset(0f, sin(t * PI).toFloat() * 12.dp.toPx())
@@ -425,21 +431,14 @@ internal fun PlayArea(
                             }
                             // A deliberate stop can use the wider target, but a passing swipe cannot.
                             val slot = if (dragging) dragHitAt(point.position) else null
-                            val movingAway = slot?.let {
-                                val move = point.position - lastSample
-                                val toward = drawnCenters[it] - point.position
-                                val distance = toward.getDistance()
-                                val past = -(move.x * toward.x + move.y * toward.y)
-                                val length = move.getDistanceSquared()
-                                // A long sample can pass the closest point and still end nearer than it began.
-                                distance > (toward + move).getDistance() + slop / 8 ||
-                                    (past > 0f && past < length &&
-                                        distance > (toward + move * (past / length)).getDistance() + slop / 3)
+                            val grazingRim = slot?.let {
+                                val at = drawnCenters[it]
+                                val distance = (at - point.position).getDistance()
+                                // Give receding samples half a pixel of clearance from the cutoff.
+                                distance > 1.3f * dragRadius(it) - .5f && distance > (at - lastSample).getDistance()
                             } == true
-                            if (!point.pressed && slot != null && !movingAway &&
-                                (point.position != lastSample || (dwell?.isActive == true && slot == dwellSlot))
-                            ) select(slot)
-                            if (slot == null || !point.pressed || movingAway || slot == selection.lastOrNull()) {
+                            if (!point.pressed && slot != null && slot != selection.lastOrNull()) select(slot)
+                            if (slot == null || !point.pressed || grazingRim || slot == selection.lastOrNull()) {
                                 dwell?.cancel()
                                 dwell = null
                             } else if (dwell?.isActive != true || slot != dwellSlot ||
@@ -484,13 +483,18 @@ internal fun PlayArea(
                 order.forEachIndexed { slot, id ->
                     val glyph = glyphs[id]
                     key(glyph) {
-                        val on = slot in selection
+                        val selectedIndex = selection.indexOf(slot)
+                        val on = selectedIndex >= 0
                         val final = centers[slot]
-                        val parked = bonusFlights.any { flight ->
+                        val link = if (on) trails[Trail(letters, selection.take(selectedIndex + 1))] else null
+                        val parkedRadius = bonusFlights.firstNotNullOfOrNull { flight ->
                             val i = flight.starts.indexOfFirst { it.slot == slot }
-                            i >= 0 && flight.parked[i].value
-                        }
-                        Label(glyph.letter.toString(), wheelGlyphSize(side), if (on || parked) p.onAccent else p.ink,
+                            flight.diameters.getOrNull(i)?.takeIf { flight.parked[i].value }?.div(2f)
+                        } ?: 0f
+                        val fullRadius = wheelDiscRadius(start = selectedIndex == 0) * unit
+                        val glyphSize = wheelGlyphSize(side)
+                        val glyphPx = glyphSize.dp.px()
+                        Label(glyph.letter.toString(), glyphSize, p.ink,
                             Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset {
                                 IntOffset((final.x - target / 2).roundToInt(), (final.y - target / 2).roundToInt())
                             }.size(48.dp).graphicsLayer {
@@ -508,7 +512,10 @@ internal fun PlayArea(
                                         true
                                     }
                                 }
-                            }.wrapContentSize(Alignment.Center), fixed = true)
+                            }.wrapContentSize(Alignment.Center), fixed = true, ink = ColorProducer {
+                                val radius = maxOf((link?.reach?.value ?: 0f) * fullRadius, parkedRadius)
+                                p.inkAt((radius / (.45f * glyphPx)).coerceIn(0f, 1f))
+                            })
                     }
                 }
             }
@@ -531,8 +538,8 @@ internal fun PlayArea(
 }
 
 private val takeGrowth = tween<Float>(104, delayMillis = 16, easing = EaseOutQuad)
-private val capGrowth = tween<Float>(32, easing = LinearEasing)
-private const val fingerCapRadius = 18.5f
+private val capGrowth = tween<Float>(64, easing = EaseOutQuad)
+private const val fingerCapRadius = 20.4f
 private val retractSpring = spring(.8f, 205f, .01f)
 private val wheelSpring = spring(.76f, 460f, .005f)
 
@@ -638,19 +645,23 @@ internal fun tailEnd(
     tip: Offset, blob: Offset, reach: Float, used: List<Pair<Offset, Float>>, tailUnit: Float,
 ): Pair<Offset, Float> {
     var end = if (reach == 1f) blob else tip + (blob - tip) * reach
-    val distance = (tip - end).getDistance()
     val radius = fingerCapRadius * tailUnit
-    val back = if (distance > 0f) (tip - end) / distance else Offset(1f, 0f)
-    // Each step exits an overlapping disc along the same ray, so it cannot reenter that disc.
+    var outward = Offset.Unspecified
+    // Start along the nearest outward ray to avoid crossing the disc at contact.
     repeat(used.size) {
         val (center, discRadius) = used.firstOrNull { (center, discRadius) ->
             val clearance = discRadius + radius
             discRadius > 0f && (end - center).getDistanceSquared() < clearance * clearance
         } ?: return end to radius
         val delta = end - center
-        val along = delta.x * back.x + delta.y * back.y
-        val clearance = discRadius + radius + 1f
-        end += back * (sqrt(clearance * clearance - delta.getDistanceSquared() + along * along) - along)
+        if (outward == Offset.Unspecified) {
+            val away = if (delta == Offset.Zero) tip - center else delta
+            val length = away.getDistance()
+            outward = if (length > 0f) away / length else Offset(1f, 0f)
+        }
+        val along = delta.x * outward.x + delta.y * outward.y
+        val clearance = discRadius + radius + .01f
+        end += outward * (sqrt(clearance * clearance - delta.getDistanceSquared() + along * along) - along)
     }
     return end to radius
 }
