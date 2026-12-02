@@ -62,46 +62,68 @@ class F61SelectionTakeOracleTest {
             return runOnUiThread { F56WheelPath.latest() }.map { it.copy(x = it.x + origin.x, y = it.y + origin.y) }
         }
 
+        val fullRadius = 27.115f // Settled ordinary disc on the 319 px wheel.
+        val maxRadiusStep = .35f * fullRadius
         val failures = mutableListOf<String>()
         fun take(slot: Int, label: String, verify: Boolean) {
             val target = centers[slot]
             val chord = target - centers[slot - 1]
-            val approach = target - chord / chord.getDistance() * 32f
-            move(approach)
-            val before = tick()
-            val capFrame = frame
+            val along = chord / chord.getDistance()
+            val outward = Offset(along.y, -along.x)
+            var finger = target - along * 32f
+            move(finger)
+            var previous = tick()
             check(!selected(slot)) { "$label already selected at frame $frame" }
-            val cap = before.single { it.kind == "tail" }
-            check(cap.distanceTo(approach) <= 3f) { "$label approach cap at frame $frame: $cap" }
+            check(previous.single { it.kind == "tail" }.distanceTo(finger) <= 4f) {
+                "$label approach cap at f$frame did not follow $finger"
+            }
 
-            move(target)
-            var radiusFloor = cap.r
-            var firstDisc: String? = null
-            var firstFailure: String? = null
-            var lastDisc: F56WheelPath.Circle? = null
-            repeat(24) {
-                val circles = tick().toMutableList()
+            val issues = linkedMapOf<String, String>()
+            var largestDisc = 0f
+            var growthFrames = 0
+            repeat(24) { step ->
+                // Cross the selection threshold, then move tangentially to keep the cap outside the disc.
+                val nextFinger = target - along * 23f + outward * (3f * step.coerceAtMost(4))
+                if (nextFinger != finger) move(nextFinger)
+                val current = tick()
                 check(selected(slot)) { "$label missing selection at frame $frame" }
                 if (verify) {
-                    for (previous in centers.take(slot)) {
-                        circles.filter { it.kind == "disc" && it.distanceTo(previous) <= 3f }
-                            .maxByOrNull { it.r }?.let { circles.remove(it) }
+                    val disc = current.singleOrNull { it.kind == "disc" && it.distanceTo(target) <= 3f }
+                    if (disc == null) issues.putIfAbsent("center", "f$frame no disc within 3 px of $target")
+                    if (disc != null) {
+                        if (step == 0 && disc.r > maxRadiusStep)
+                            issues["start"] = "f$frame disc $disc exceeds $maxRadiusStep px on selection"
+                        if (disc.r + .05f < largestDisc)
+                            issues.putIfAbsent("shrink", "f$frame radius $largestDisc → ${disc.r} px")
+                        if (disc.r > largestDisc + .05f) growthFrames++
+                        largestDisc = maxOf(largestDisc, disc.r)
                     }
-                    val disc = circles.filter { it.kind == "disc" }.minByOrNull { it.distanceTo(target) }
-                    val offCenter = circles.firstOrNull { it.distanceTo(target) > 3f }
-                    if (disc != null && firstDisc == null) firstDisc = "f$frame $disc"
-                    if (firstFailure == null && (disc == null || disc.r + .05f < radiusFloor || offCenter != null)) {
-                        firstFailure = "f$frame disc=$disc, radius floor=$radiusFloor, stray blob=$offCenter"
+                    val tail = current.singleOrNull { it.kind == "tail" }
+                    if (tail == null || tail.distanceTo(nextFinger) > 4f)
+                        issues.putIfAbsent("tail", "f$frame tail $tail did not follow $nextFinger")
+                    val maxMove = (nextFinger - finger).getDistance() + 4f
+                    val unmatched = current.toMutableList()
+                    for (before in previous) {
+                        val center = Offset(before.x, before.y)
+                        val after = unmatched.filter { it.kind == before.kind }.minByOrNull { it.distanceTo(center) }
+                        if (after != null) {
+                            unmatched.remove(after)
+                            if (after.distanceTo(center) > maxMove)
+                                issues.putIfAbsent("move", "f$frame moved over $maxMove px: $before → $after")
+                        }
+                        if (abs((after?.r ?: 0f) - before.r) > maxRadiusStep + .05f)
+                            issues.putIfAbsent("radius", "f$frame radius jumped: $before → $after")
                     }
-                    if (disc != null) radiusFloor = maxOf(radiusFloor, disc.r)
-                    lastDisc = disc
+                    unmatched.firstOrNull { it.r > maxRadiusStep }?.let {
+                        issues.putIfAbsent("birth", "f$frame appeared above $maxRadiusStep px: $it")
+                    }
+                    if (step == 23 && (disc == null || abs(disc.r - fullRadius) > .05f || growthFrames < 3))
+                        issues["settle"] = "f$frame settled disc $disc, $growthFrames growing frames"
                 }
+                previous = current
+                finger = nextFinger
             }
-            // The F56 319 px fixture settles its ordinary selected discs at 27.12 px.
-            if (verify && (firstFailure != null || abs((lastDisc?.r ?: 0f) - 27.12f) > .05f)) {
-                failures += "$label at $target: cap f$capFrame $cap; first failure $firstFailure; " +
-                    "first disc $firstDisc; settled f$frame $lastDisc"
-            }
+            if (issues.isNotEmpty()) failures += "$label: ${issues.values.joinToString("; ")}"
         }
 
         wheel.performTouchInput { down(centers.first() - origin) }

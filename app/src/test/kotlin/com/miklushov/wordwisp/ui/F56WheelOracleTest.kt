@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.miklushov.wordwisp.engine.Cell
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
@@ -98,6 +99,30 @@ class F56WheelOracleTest {
         val diameter = flight.width * flight.scale
         assertTrue("Frame $launch departure diameter $disc → $diameter px", abs(diameter - disc) <= .15f * disc)
     }
+
+    @Test fun flightsFromAWordWithItsFirstCellRevealedStartAtTheirOwnDiscSizes() =
+        capture("B", firstCellRevealed = true) { frames ->
+            val release = frames.indexOfFirst { it.event == "up" }
+            val discs = frames[release - 1].discs.filter { it.kind == "disc" }
+            assertEquals("All five wheel discs must be drawn before release", 5, discs.size)
+            val launch = frames.first { it.flights.isNotEmpty() }
+            assertEquals("Only TONE should fly", 4, launch.flights.size)
+            val failures = discs.drop(1).mapIndexedNotNull { i, disc ->
+                val from = Offset(disc.x, disc.y)
+                val flight = launch.flights.minBy { (it.center - from).getDistanceSquared() }
+                val letter = "TONE"[i]
+                assertTrue("$letter flight does not start at its wheel disc: ${flight.center} vs $from",
+                    (flight.center - from).getDistance() <= 3f)
+                assertTrue("$letter flight never became visible",
+                    frames.any { frame -> frame.flights.any { it.id == flight.id && it.alpha > .05f } })
+                val departure = flight.width * flight.scale
+                val diameter = 2 * disc.r
+                if (abs(departure - diameter) > 1f)
+                    "f${launch.number} $letter wheel diameter $diameter px, flight diameter $departure px"
+                else null
+            }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        }
 
     @Test fun eachGridHandoffKeepsTheLetterVisible() = capture("B") { frames ->
         val flights = frames.first { it.flights.size == 5 }.flights
@@ -202,7 +227,7 @@ class F56WheelOracleTest {
         assertTrue("${failures.size - missedInner} outside selections and $missedInner inner misses in $cases cases (first 12): ${failures.take(12)}", failures.isEmpty())
     }
 
-    private data class FlightSample(val id: String, val width: Int, val scale: Float, val alpha: Float)
+    private data class FlightSample(val id: String, val width: Int, val scale: Float, val alpha: Float, val center: Offset)
     private data class Frame(
         val number: Int, val event: String, val finger: Offset?, val discs: List<F56WheelPath.Circle>,
         val flights: List<FlightSample>, val cells: List<Float>, val badge: Float, val chip: Float,
@@ -211,8 +236,9 @@ class F56WheelOracleTest {
     }
 
     private fun capture(
-        sequence: String, dir: File? = null, csv: ((String) -> Unit)? = null, verify: (List<Frame>) -> Unit = {},
-    ) = withBoard { result ->
+        sequence: String, dir: File? = null, csv: ((String) -> Unit)? = null, firstCellRevealed: Boolean = false,
+        verify: (List<Frame>) -> Unit = {},
+    ) = withBoard(firstCellRevealed) { result ->
         val samples = mutableListOf<Frame>()
         val wheel = motionTag("wheel")
         val origin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
@@ -257,7 +283,7 @@ class F56WheelOracleTest {
                     val scaleY = layers.fold(1f) { product, layer -> product * layer.scaleY }
                     val alpha = layers.fold(if (hasGlyph) 1f else 0f) { product, layer -> product * layer.alpha }
                     csv?.invoke("$prefix,$item,$id,${middle.x},${middle.y},${info.width},${info.height},$scaleX,$scaleY,$alpha,,$detail")
-                    return FlightSample(id, info.width, scaleX, alpha)
+                    return FlightSample(id, info.width, scaleX, alpha, middle)
                 }
                 row(wheelNode.layoutInfo, "layout", "wheel")
                 row(grid.layoutInfo, "layout", "grid")
@@ -315,7 +341,7 @@ class F56WheelOracleTest {
         press(points[trace.first()])
         repeat(8) { tick() }
         trace.drop(1).forEach { slide(points[it], "toward-${"STONE"[it]}", 10) }
-        repeat(8) { tick() }
+        repeat(if (firstCellRevealed) 24 else 8) { tick() }
         if (sequence == "A") {
             val t = points[1]
             val o = points[2]
@@ -333,7 +359,7 @@ class F56WheelOracleTest {
         verify(samples)
     }
 
-    private fun withBoard(check: ComposeUiTest.(List<Trace>) -> Unit) =
+    private fun withBoard(firstCellRevealed: Boolean = false, check: ComposeUiTest.(List<Trace>) -> Unit) =
         runAndroidComposeUiTest<ComponentActivity> {
             val host = requireNotNull(activity)
             runOnUiThread {
@@ -343,7 +369,7 @@ class F56WheelOracleTest {
             val engine = host.motionEngine()
             val level = Level(Tier.MEDIUM, "stone", "stone",
                 listOf(Placed("stone", 0, 0, 0), Placed("note", 0, 3, 1)),
-                emptyList(), emptyList(), 0.0, 0, 0)
+                if (firstCellRevealed) listOf(Cell(0, 0)) else emptyList(), emptyList(), 0.0, 0, 0)
             val result = mutableListOf<Trace>()
             setContent {
                 CompositionLocalProvider(LocalGameSettings provides GameSettings(sound = false, haptics = false)) {

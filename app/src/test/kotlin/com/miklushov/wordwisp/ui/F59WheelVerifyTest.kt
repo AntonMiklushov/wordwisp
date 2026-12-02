@@ -76,6 +76,42 @@ class F59WheelVerifyTest {
         assertEquals("Stopped for 128 ms, 33 px from T after a tangent approach", "ST", selection)
     }
 
+    @Test fun dragDwellUsesTheVisibleDiscAllowance() = deliberateDragSelection(dwell = true)
+
+    @Test fun dragLiftUsesTheVisibleDiscAllowance() = deliberateDragSelection(dwell = false)
+
+    private fun deliberateDragSelection(dwell: Boolean) {
+        val submitted = mutableListOf<String>()
+        withWheel(319, "STONE", onSubmit = { submitted += it }) { points ->
+            val radius = 27.115f
+            val chord = points[1] - points[0]
+            val along = chord / chord.getDistance()
+            val wheel = motionTag("wheel")
+            mainClock.autoAdvance = false
+            val results = listOf(1.2f, 1.45f).map { factor ->
+                val distance = factor * radius
+                val stop = points[1] - along * distance
+                wheel.performTouchInput { down(points[0]); moveTo(stop, delayMillis = 16) }
+                mainClock.advanceTimeByFrame()
+                assertEquals("Sweep at ${distance}px must leave only S selected", "S", selected("STONE"))
+                if (dwell) mainClock.advanceTimeBy(128)
+                val beforeLift = selected("STONE")
+                wheel.performTouchInput { up() }
+                mainClock.advanceTimeByFrame()
+                distance to if (dwell) beforeLift else submitted.lastOrNull()
+            }
+            if (!dwell) {
+                val generousDown = points[1] - along * (1.45f * radius)
+                wheel.performTouchInput { down(generousDown) }
+                mainClock.advanceTimeByFrame()
+                assertEquals("Initial down keeps the generous target", "T", selected("STONE"))
+                wheel.performTouchInput { up() }
+            }
+            assertEquals("${if (dwell) "128 ms dwell" else "Lift"}, distance in px and selected word: $results",
+                listOf("ST", "S"), results.map { it.second })
+        }
+    }
+
     @Test fun aFastBacktrackThroughTheExpandedStartDiscDeselectsTheLastLetter() =
         withWheel(319, "STONE") { points ->
             val chord = points[0] - points[1]
@@ -173,12 +209,17 @@ class F59WheelVerifyTest {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
-    private fun withWheel(side: Int, letters: String, check: ComposeUiTest.(List<Offset>) -> Unit) =
+    private fun withWheel(
+        side: Int, letters: String, onSubmit: (String) -> Unit = {}, check: ComposeUiTest.(List<Offset>) -> Unit,
+    ) =
         runAndroidComposeUiTest<ComponentActivity> {
             setContent {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     PlayArea(letters, side.dp, 390.dp, 48.dp, false, 0, rememberPalette(1),
-                        { _, _ -> }, Modifier, null, {}) { _, _, reply -> reply(Trace.None) }
+                        { _, _ -> }, Modifier, null, {}) { word, _, reply ->
+                        onSubmit(word)
+                        reply(Trace.None)
+                    }
                 }
             }
             check(letterPoints(letters.length))
