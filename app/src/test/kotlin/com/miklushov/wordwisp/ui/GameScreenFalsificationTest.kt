@@ -55,14 +55,20 @@ class GameScreenFalsificationTest {
         val origin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
         val points = (0..2).map { letter(it).fetchSemanticsNode().boundsInRoot.center - origin }
 
-        wheel.performTouchInput {
-            down(points[0])
-            updatePointerTo(0, points[2])
-            moveWithHistory(listOf(-8L), listOf(points[1]), 16L)
-            up()
+        fun flick(withHistory: Boolean) {
+            wheel.performTouchInput {
+                down(points[0])
+                updatePointerTo(0, points[2])
+                // Compose's injection API forwards historical positions in root coordinates.
+                if (withHistory) moveWithHistory(listOf(-8L), listOf(points[1] + origin), 16L)
+                else move(16L)
+                up()
+            }
         }
 
-        runOnIdle { assertEquals("The finger visited S, T and O", listOf("STO"), submitted) }
+        flick(withHistory = false)
+        flick(withHistory = true)
+        runOnIdle { assertEquals("Only the batched path visits T", listOf("SO", "STO"), submitted) }
     }
 
     @Test fun savingAndRestoringRetainsAnUnsubmittedAccessibleWord() = withWindow {

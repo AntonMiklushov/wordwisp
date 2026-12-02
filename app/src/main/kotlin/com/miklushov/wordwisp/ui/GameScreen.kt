@@ -745,8 +745,8 @@ internal fun PlayGame(
                                 val stagger = if (timed) 16 else 24
                                 flights += hit.zip(starts).mapIndexedNotNull { i, (cell, start) ->
                                     if (cell in progress.revealed) return@mapIndexedNotNull null
-                                    Flight(level.step, cell, cells.getValue(cell), start - origin, play.wheel,
-                                        duration, i * stagger)
+                                    Flight(level.step, cell, cells.getValue(cell), start.center - origin, play.wheel,
+                                        duration, i * stagger, start.diameterPx())
                                 }
                             }
                             update(progress.copy(revealed = progress.revealed + hit))
@@ -818,32 +818,67 @@ internal fun RuleHint(p: Palette, modifier: Modifier = Modifier) {
 }
 
 private data class Flight(
-    val step: Int, val cell: Cell, val letter: String, val from: Offset, val wheel: Dp, val duration: Int, val delay: Int,
+    val step: Int, val cell: Cell, val letter: String, val from: Offset, val wheel: Dp,
+    val duration: Int, val delay: Int, val diameterPx: Float,
 ) {
     val landing get() = duration + delay
+    val elapsed = Animatable(0f)
 }
 
 @Composable
 private fun FlyLetter(flight: Flight, camera: BoardCamera, p: Palette, onLanded: () -> Unit) {
-    val elapsed = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        elapsed.animateTo(flight.landing.toFloat(), tween(flight.landing, easing = LinearEasing))
+    LaunchedEffect(flight) {
+        flight.elapsed.animateTo(flight.landing.toFloat(), tween(flight.landing, easing = LinearEasing))
         onLanded()
     }
-    val side = maxOf(1.dp, flight.wheel * (62f / 300))
-    Box(Modifier.size(side).graphicsLayer {
-        val time = elapsed.value - flight.delay
-        val t = motionFraction(elapsed.value, flight.delay, flight.duration)
+    FlyingDisc(flight.letter, flight.wheel, flight.diameterPx, p, camera.side.dp, gridGlyphSize(camera.side),
+        fraction = { motionFraction(flight.elapsed.value, flight.delay, flight.duration) }) { t ->
         val to = camera.at(flight.cell).let { Offset(it.x.dp.toPx(), it.y.dp.toPx()) }
-        val center = flight.from + (to - flight.from) * t
-        translationX = center.x - size.width / 2
-        translationY = center.y - size.height / 2
-        uniformScale(1 + (camera.side.dp / side - 1) * t)
-        alpha = if (time in 0f..<flight.duration.toFloat()) 1f else 0f
-    }.background(p.accent, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-        Label(flight.letter, wheelGlyphSize(flight.wheel), p.onAccent, fixed = true)
+        flight.from + (to - flight.from) * t
     }
 }
+
+@Composable
+internal fun FlyingDisc(
+    letter: String, wheel: Dp, diameterPx: Float, p: Palette, landingSide: Dp, landingGlyphSize: Int,
+    modifier: Modifier = Modifier, badge: Boolean = false, glyphVisible: () -> Boolean = { true },
+    fraction: () -> Float, center: Density.(Float) -> Offset,
+) {
+    val side = maxOf(1.dp, landingSide, wheel * (2 * wheelDiscRadius(start = true) / 300))
+    val glyphSize = wheelGlyphSize(wheel)
+    val landingGlyphScale = landingGlyphSize.toFloat() / glyphSize
+    val density = LocalDensity.current
+    val layoutWidth = with(density) { side.roundToPx().coerceAtLeast(1) }
+    val glyphWidth = with(density) { glyphSize.dp.toPx() } / layoutWidth
+    val launchDiscScale = diameterPx.coerceAtLeast(1f) / layoutWidth
+    val landingDiscScale = landingSide / side
+    fun glyphScale(t: Float) = 1 + (landingGlyphScale - 1) * t
+    fun discScale(t: Float): Float {
+        // Tiny departures expand quickly enough to back their glyph in flight.
+        val progress = if (launchDiscScale < landingDiscScale) 1f - (1f - t).pow(6) else t
+        return launchDiscScale + (landingDiscScale - launchDiscScale) * progress
+    }
+    Box(modifier.size(side).graphicsLayer {
+        val t = fraction()
+        val at = center(t)
+        translationX = at.x - size.width / 2
+        translationY = at.y - size.height / 2
+        uniformScale(discScale(t))
+        if (badge) alpha = ((1f - t) * 5).coerceAtMost(1f)
+    }.background(p.accent, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Label(letter, glyphSize, p.onAccent, Modifier.graphicsLayer {
+            val t = fraction()
+            // The disc and the glyph land at different scales.
+            uniformScale(glyphScale(t) / discScale(t))
+            if (!glyphVisible()) alpha = 0f
+        }, fixed = true, ink = ColorProducer {
+            val t = fraction()
+            p.inkAt((discScale(t) / (glyphWidth * glyphScale(t))).coerceIn(0f, 1f))
+        })
+    }
+}
+
+private fun gridGlyphSize(side: Float) = (side * .5f).toInt().coerceAtLeast(1)
 
 private data class FoundWords(val names: Set<String>, val filled: Set<Cell>)
 private data class GridExtent(val cols: Int, val rows: Int, val center: Offset)
@@ -893,7 +928,7 @@ private fun reducedBoardMotion() = rememberCoroutineScope().coroutineContext[Mot
 // Keep a brief cross-fade when the system disables movement.
 internal object FadeDuration : MotionDurationScale { override val scaleFactor = 1f }
 
-private fun motionFraction(time: Float, start: Int, duration: Int) =
+internal fun motionFraction(time: Float, start: Int, duration: Int) =
     FastOutSlowInEasing.transform(((time - start) / duration).coerceIn(0f, 1f))
 
 @Composable
@@ -983,10 +1018,12 @@ private fun Crossword(
             val solved = !live || cell in filled
             val hinted = cell in revealed && !solved
             val shown = solved || hinted
-            val inFlight = flights.any {
+            val flight = flights.firstOrNull {
                 it.cell == cell && ((live && it.step == step) || ((!live || retained) && it.step == growth?.old?.step))
             }
-            val fillAmount by animateFloatAsState(if (solved && !inFlight) 1f else 0f, tween(150))
+            val fillAmount by animateFloatAsState(if (solved) 1f else 0f, tween(150))
+            fun fill() = if (flight == null) fillAmount else
+                motionFraction(flight.elapsed.value, flight.landing - 96, 96)
             val glyphScale by animateFloatAsState(if (shown) 1f else .65f, spring(.56f, 430f))
             val bump = eventMotion(pulse.takeIf { cell in it.second }, .89f, 1f, spring(.46f, 490f))
             val center = cellCamera.at(cell) - topLeft
@@ -998,10 +1035,11 @@ private fun Crossword(
                 Canvas(Modifier.matchParentSize().graphicsLayer { uniformScale(bump.value) }) {
                     val radius = CornerRadius(side.toPx() * .24f)
                     val stroke = 1.4.dp.toPx()
-                    val color = lerp(p.bg, p.accent, fillAmount)
-                    drawRoundRect(lerp(color, p.strong, .26f * pop() * fillAmount), cornerRadius = radius)
-                    if (fillAmount < 1f) drawRoundRect(
-                        lerp(if (hinted) p.strong else p.hairline, p.accent, fillAmount),
+                    val fill = fill()
+                    val color = lerp(p.bg, p.accent, fill)
+                    drawRoundRect(lerp(color, p.strong, .26f * pop() * fill), cornerRadius = radius)
+                    if (fill < 1f) drawRoundRect(
+                        lerp(if (hinted) p.strong else p.hairline, p.accent, fill),
                         topLeft = Offset(stroke / 2, stroke / 2),
                         size = Size((size.width - stroke).coerceAtLeast(0f), (size.height - stroke).coerceAtLeast(0f)),
                         cornerRadius = radius, style = Stroke(stroke, pathEffect = if (hinted) dash(density) else null),
@@ -1010,8 +1048,8 @@ private fun Crossword(
                 val state = stringResource(if (solved) R.string.found else if (hinted) R.string.revealed else R.string.empty)
                 val position = stringResource(R.string.across_row_column, cell.r - firstRow + 1, cell.c - firstColumn + 1)
                 val description = if (shown) stringResource(R.string.cell_letter_position, letter, position) else position
-                Label(if (shown) letter else "", side.value.times(.5f).toInt().coerceAtLeast(1),
-                    if (solved) p.onAccent else p.ink, Modifier.matchParentSize()
+                Label(if (shown) letter else "", gridGlyphSize(side.value),
+                    p.ink, Modifier.matchParentSize()
                         .then(if (live) Modifier.testTag("cell:${cell.r}:${cell.c}").semantics {
                             stateDescription = state
                             contentDescription = description
@@ -1019,8 +1057,8 @@ private fun Crossword(
                         .wrapContentSize(Alignment.Center).graphicsLayer {
                             uniformScale(glyphScale * bump.value)
                             if (hinted) translationY = (glyphScale - 1f) * 15.dp.toPx()
-                            if (inFlight) alpha = 0f
-                        }, fixed = true) // Grid letters scale with their cell, not with the font setting.
+                            if (flight != null) alpha = 0f
+                        }, fixed = true, ink = ColorProducer { p.inkAt(fill()) })
             }
         }
     }
@@ -1029,7 +1067,14 @@ private fun Crossword(
 internal data class Palette(
     val bg: Color, val surface: Color, val hairline: Color, val ink: Color, val muted: Color,
     val accent: Color, val strong: Color, val onAccent: Color,
-)
+) {
+    private val lightInk = ink.luminance() > onAccent.luminance()
+
+    fun inkAt(fill: Float): Color = if (lightInk) {
+        // The dark palette needs a polarity switch while both inks contrast with the fill.
+        if (fill >= .5f) onAccent else ink
+    } else lerp(ink, onAccent, fill)
+}
 
 @Composable
 internal fun rememberPalette(tier: Int): Palette {
@@ -1052,14 +1097,15 @@ private val lexend = FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold).m
 @Composable
 internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = Modifier,
                    bold: Boolean = false, spaced: Boolean = false, fixed: Boolean = false,
-                   multiline: Boolean = false, autoSize: TextAutoSize? = null, textAlign: TextAlign = TextAlign.Unspecified) {
+                   multiline: Boolean = false, autoSize: TextAutoSize? = null, textAlign: TextAlign = TextAlign.Unspecified,
+                   ink: ColorProducer? = null) {
     val style = TextStyle(color = color, fontFamily = lexend, textAlign = textAlign,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
         fontSize = if (fixed) with(LocalDensity.current) { size.dp.toSp() } else size.sp,
         letterSpacing = if (spaced) (size * .1f).sp else 0.sp)
     // Annotated text reports the measured paragraph width for wrapped labels.
     if (fixed || autoSize != null || multiline) BasicText(remember(text) { AnnotatedString(text) }, modifier, style,
-        maxLines = if (multiline) Int.MAX_VALUE else 1, softWrap = multiline, autoSize = autoSize)
+        maxLines = if (multiline) Int.MAX_VALUE else 1, softWrap = multiline, autoSize = autoSize, color = ink)
     else BasicText(text, modifier, style, maxLines = 1, softWrap = false)
 }
 

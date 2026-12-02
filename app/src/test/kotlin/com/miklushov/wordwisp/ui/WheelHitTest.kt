@@ -92,12 +92,12 @@ class WheelHitTest {
             val spacing = spacing(from)
             val along = (points[to] - start) / spacing
             val outward = Offset(along.y, -along.x)
-            val clearance = .35f
+            val clearance = (.60f * baseDiscRadius - 1f) / spacing
             val projection = sqrt(1f - clearance * clearance)
             val direction = along * projection + outward * clearance
             // The far endpoint is past the target, so the segment itself must register the near pass.
             val end = start + direction * (spacing * (projection + .40f))
-            assertEquals("$description $from→$to with a 35% near pass",
+            assertEquals("$description $from→$to with a pass inside 60% of the visible radius",
                 listOf("${letters[from]}${letters[to]}"), drag(listOf(start, end)))
         }
     }
@@ -197,7 +197,7 @@ class WheelHitTest {
     fun everyBridgeKeepsA35PercentNeckIncludingOppositeLetters() {
         val failures = mutableListOf<String>()
         var checked = 0
-        withWheels(tapMode = true, clearShuffle = true) {
+        withWheels(tapMode = true, clearShuffle = true, hideGlyphs = true) {
             val diameters = points.indices.map { slot ->
                 tap(slot)
                 val diameter = frame().discDiameter(points[slot], spacing(slot).roundToInt())
@@ -216,7 +216,7 @@ class WheelHitTest {
                 val diameter = maxOf(diameters[a], diameters[b])
                 val steps = chord.getDistance().roundToInt()
                 val width = (steps / 5..4 * steps / 5).minOf { step ->
-                    shot.neckWidth(points[a] + chord * (step.toFloat() / steps), normal, diameter, coverGlyph = true)
+                    shot.neckWidth(points[a] + chord * (step.toFloat() / steps), normal, diameter)
                 }
                 val ratio = width.toFloat() / diameter
                 if (ratio < .35f) failed++
@@ -248,11 +248,12 @@ class WheelHitTest {
                 val spacing = minOf(spacing(slot), spacing((slot + points.lastIndex) % points.size))
                 val diameter = shot.discDiameter(at, spacing.roundToInt())
                 val glyph = shot.glyphHeight(at)
-                // Director ruling: the owner asked for "slightly smaller" discs; 70% of the spacing (was ~83%).
-                if (diameter > .70f * spacing) oversized++
+                // A single selected letter is the start disc. Allow its 25% growth and raster rounding.
+                val limit = maxOf(.70f * spacing, 2.5f * baseDiscRadius + 2f)
+                if (diameter > limit) oversized++
                 if (glyph == 0 || diameter < glyph) illegible++
                 if (slot == 0 || glyph == 0 || diameter < glyph)
-                    example = "slot $slot disc=$diameter px, limit=${.70f * spacing} px, glyph=$glyph px"
+                    example = "slot $slot disc=$diameter px, limit=$limit px, glyph=$glyph px"
                 tap(slot)
                 checked++
             }
@@ -263,7 +264,8 @@ class WheelHitTest {
     }
 
     private fun withWheels(
-        tapMode: Boolean = false, sizes: IntRange = 5..8, clearShuffle: Boolean = false, check: Wheel.() -> Unit,
+        tapMode: Boolean = false, sizes: IntRange = 5..8, clearShuffle: Boolean = false,
+        hideGlyphs: Boolean = false, check: Wheel.() -> Unit,
     ) {
         for ((width, height) in listOf(390 to 844, 360 to 640)) {
             for ((tier, letters) in Tier.entries.zip(listOf("STONE", "PLANET", "JOURNEY", "KEYBOARD"))) {
@@ -284,7 +286,8 @@ class WheelHitTest {
                                 val side = if (width == 390) 300.dp else 230.dp
                                 Box(Modifier.fillMaxSize().background(colors.bg), contentAlignment = Alignment.BottomCenter) {
                                     PlayArea(letters, side, width.dp, 48.dp, false, 0,
-                                        colors.copy(bg = Color.Transparent, ink = Color.Transparent), { _, _ -> },
+                                        colors.copy(bg = Color.Transparent, ink = Color.Transparent,
+                                            onAccent = if (hideGlyphs) Color.Transparent else colors.onAccent), { _, _ -> },
                                         Modifier, null, {}) { word, _, reply -> submitted += word; reply(Trace.None) }
                                 }
                             } else GameScreen(level, { word, _ -> submitted += word; Trace.None }, {})
@@ -303,6 +306,7 @@ class WheelHitTest {
     ) {
         val wheel = test.onNodeWithTag("wheel")
         private val bounds = wheel.fetchSemanticsNode().boundsInRoot
+        val baseDiscRadius = 25.5f * bounds.width / 300f
         val origin = bounds.topLeft
         val center = bounds.center - origin
         val points = letters.indices.map {
@@ -334,12 +338,12 @@ class WheelHitTest {
     private class Frame(val pixels: PixelMap, val origin: Offset, val colors: Palette) {
         fun accent(at: Offset) = matches(at, colors.accent)
 
-        fun neckWidth(at: Offset, normal: Offset, limit: Int, coverGlyph: Boolean = false): Int {
+        fun neckWidth(at: Offset, normal: Offset, limit: Int): Int {
             var width = 0
             var run = 0
             for (step in -limit..limit) {
                 val sample = at + normal * step.toFloat()
-                run = if (accent(sample) || (coverGlyph && matches(sample, colors.onAccent))) run + 1 else 0
+                run = if (accent(sample)) run + 1 else 0
                 width = maxOf(width, run)
             }
             return width
