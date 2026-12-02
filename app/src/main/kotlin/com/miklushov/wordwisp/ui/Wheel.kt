@@ -252,34 +252,40 @@ internal fun PlayArea(
             val demo = if (demoWord != null) eventMotion(demoWord, 0f, 2f,
                 tween(2800, delayMillis = 360, easing = LinearEasing), initial = 0f) else null
             val path = remember { Path() }
-            val rounded = remember { android.graphics.Path() }
-            val rim = remember { android.graphics.Path() }
-            val rounding = remember { android.graphics.Paint() }
+            val discs = remember { mutableMapOf<Trail, Pair<Offset, Float>>() }
             Canvas(Modifier.matchParentSize()) {
                 val offset = wheelOrigin - controlsOrigin
                 drawCircle(p.surface, 146 * unit, center + offset)
                 path.rewind()
-                val discs = mutableMapOf<Trail, Pair<Offset, Float>>()
-                val segments = chain.map { (trail, link) ->
-                    val reach = link.reach.value.coerceIn(0f, 1f)
+                discs.clear()
+                val touch = finger?.takeIf { activeTrail.slots.isNotEmpty() }
+                val retracting = releasedTail
+                val reach = if (touch != null) 1f else retracting?.reach?.value?.coerceIn(0f, 1f) ?: 0f
+                val tube = fingerCapRadius * unit
+                for ((trail, link) in chain) {
+                    val discReach = link.reach.value.coerceIn(0f, 1f)
                     val slots = trail.slots
                     val positions = if (trail.letters == letters) drawnCenters else link.centers
                     val target = positions[slots.last()]
                     val previous = discs[trail.parent]
-                    val at = if (previous != null && link.retractFrom > 0f) {
-                        // Pull back from the letter even if the disc was still growing at release.
-                        val amount = (reach / link.retractFrom).coerceAtMost(1f)
+                    val amount = if (link.retractFrom > 0f) (discReach / link.retractFrom).coerceAtMost(1f) else 1f
+                    val at = if (previous != null && amount < 1f) {
                         previous.first + (target - positions[slots[slots.lastIndex - 1]]) * amount
                     } else target
                     val first = slots.size == 1
-                    val radius = wheelDiscRadius(start = first) * unit * reach
+                    val radius = wheelDiscRadius(start = first) * unit * discReach
                     link.radiusAtSlot = if (at == target) radius else 0f
-                    val disc = at to radius
-                    discs[trail] = disc
-                    previous to disc
+                    discs[trail] = at to radius
+                    path.circlePath(at, radius)
+                    if (previous != null) {
+                        val width = when {
+                            touch != null -> tube
+                            retracting != null -> tube * reach
+                            else -> maxOf(tube * amount, minOf(tube, previous.second, radius))
+                        }
+                        path.bridgePath(previous.first, previous.second, at, radius, width)
+                    }
                 }
-                val touch = finger?.takeIf { activeTrail.slots.isNotEmpty() }
-                val retracting = releasedTail
                 var tailTrail = if (touch != null) activeTrail else retracting?.trail
                 while (tailTrail != null && tailTrail !in discs) tailTrail = tailTrail.parent
                 val previousCap = cap.point
@@ -287,8 +293,6 @@ internal fun PlayArea(
                 cap.point = Offset.Unspecified
                 cap.touch = touch
                 val blob = touch ?: retracting?.point
-                val reach = if (touch != null) 1f else retracting?.reach?.value?.coerceIn(0f, 1f) ?: 0f
-                var tail: Pair<Offset, Float>? = null
                 if (tailTrail != null && blob != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
                     val used = generateSequence(tailTrail.parent) { it.parent }.mapNotNull(discs::get).toList()
                     if (touch != null && (blob - tip.first).getDistanceSquared() <= 2f * unit * unit &&
@@ -296,10 +300,13 @@ internal fun PlayArea(
                     val toFinger = blob - tip.first
                     val distance = toFinger.getDistance()
                     var growth = if (touch != null) cap.entrance?.value ?: 0f else retracting?.growth ?: 0f
-                    // Finish the entrance inside the incoming tube when it has swallowed the cap.
-                    if (fullTube && growth < 1f && distance <= fingerCapRadius * unit * (1f - growth)) {
-                        cap.entrance = Animatable(1f)
-                        growth = 1f
+                    // The bud can finish in the incoming tube. The newly exposed end leaves it at full width.
+                    if (fullTube && growth < 1f) {
+                        val incoming = discs[tailTrail.parent]?.let { tip.first - it.first } ?: Offset.Zero
+                        if (distance <= tube * (1f - growth) || incoming.x * toFinger.x + incoming.y * toFinger.y > 0f) {
+                            cap.entrance = Animatable(1f)
+                            growth = 1f
+                        }
                     }
                     val tailUnit = unit * reach * growth
                     if (tailUnit <= 0f) return@let
@@ -308,7 +315,7 @@ internal fun PlayArea(
                     val emerging = if (touch != null && distance > 0f) {
                         val radialDistance = when {
                             distance < tip.second -> tip.second + (distance - tip.second) * growth
-                            entering -> minOf(distance, tip.second + 2f * fingerCapRadius * tailUnit)
+                            entering && !fullTube -> minOf(distance, tip.second + 2f * fingerCapRadius * tailUnit)
                             else -> distance
                         }
                         tip.first + toFinger * (radialDistance / distance)
@@ -337,31 +344,12 @@ internal fun PlayArea(
                         if (step > limit) end = previousCap + travel * (limit / step)
                     }
                     if ((end - tip.first).getDistance() + radius > tip.second) {
-                        tail = end to radius
+                        path.tailShape(tip.first, tip.second, end, radius)
                         if (touch != null) {
                             cap.point = end
                             cap.growth = growth
                         }
                     }
-                }
-                // During a drag the tube keeps its width as the next disc grows inside it.
-                val tube = tail?.second ?: fingerCapRadius * unit * (if (fullTube) cap.entrance?.value ?: 1f else 1f)
-                for ((previous, disc) in segments) {
-                    val (at, radius) = disc
-                    path.circlePath(at, radius)
-                    if (previous != null) {
-                        val width = if (fullTube) tube else minOf(tube, previous.second, radius)
-                        path.bridgePath(previous.first, previous.second, at, radius, width, fullTube)
-                    }
-                }
-                tail?.let { (end, radius) ->
-                    val (at, discRadius) = discs.getValue(checkNotNull(tailTrail))
-                    path.tailShape(at, discRadius, end, radius, fullTube)
-                }
-                if (segments.size > 2 || (segments.size > 1 && tail != null)) {
-                    val largestDisc = segments.maxOf { it.second.second }
-                    val fillet = (largestDisc / 3f).coerceIn(2.5f * unit, 6f * unit)
-                    path.joinPath(rounded, rim, rounding, fillet)
                 }
                 translate(offset.x, offset.y) {
                     drawPath(path, p.accent)
@@ -583,7 +571,7 @@ internal fun PlayArea(
                                     }
                                 }
                             }.wrapContentSize(Alignment.Center), fixed = true, ink = ColorProducer {
-                                val tubeRadius = if (on && fullTube) fingerCapRadius * unit * (cap.entrance?.value ?: 0f) else 0f
+                                val tubeRadius = if (on && selection.size > 1) fingerCapRadius * unit else 0f
                                 val radius = maxOf((link?.reach?.value ?: 0f) * fullRadius, parkedRadius, tubeRadius)
                                 p.inkAt((radius / (.45f * glyphPx)).coerceIn(0f, 1f))
                             })
@@ -738,106 +726,51 @@ internal fun tailEnd(
     return end to radius
 }
 
-private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float, fullTube: Boolean) {
-    if (radius > 0f) bridgePath(last, radius, blob, r, r, fullTube)
+private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float) {
+    bridgePath(last, radius, blob, r, r)
     circlePath(blob, r)
 }
 
-private fun Path.bridgePath(c1: Offset, r1: Float, c2: Offset, r2: Float, h: Float, fullTube: Boolean) {
-    val startRadius = if (fullTube) maxOf(h, r1) else r1
-    val endRadius = if (fullTube) maxOf(h, r2) else r2
-    val delta = c2 - c1
+private fun Path.bridgePath(from: Offset, a: Float, to: Offset, b: Float, h: Float) {
+    val delta = to - from
     val distance = delta.getDistance()
-    if (distance <= abs(startRadius - endRadius) || h <= 0f) return
+    if (h <= 0f || distance == 0f || distance + h <= maxOf(a, b)) return
     val axis = delta / distance
     val normal = Offset(-axis.y, axis.x)
-
-    // A fillet circle tangent to the disc and the tube determines the contact and tangent.
-    fun extent(r: Float) = if (r < h) h else sqrt((r - h) * (r + 3f * h))
-    val a = extent(startRadius)
-    val b = extent(endRadius)
-    val scale = distance / maxOf(distance, a + b)
-    fun side(x: Float, y: Float, sign: Float) = c1 + axis * x + normal * (y * sign)
-    fun edge(center: Float, direction: Float, r: Float, end: Float, sign: Float, outward: Boolean) {
-        val seam = side(center + direction * end, h, sign)
-        if (r < h) {
-            val start = side(center, r, sign)
-            val first = side(center + direction * end / 2, r, sign)
-            val second = side(center + direction * end / 2, h, sign)
-            if (outward) {
-                if (sign > 0f) moveTo(start.x, start.y) else lineTo(start.x, start.y)
-                cubicTo(first.x, first.y, second.x, second.y, seam.x, seam.y)
-            } else {
-                lineTo(seam.x, seam.y)
-                cubicTo(second.x, second.y, first.x, first.y, start.x, start.y)
-            }
-            return
-        }
-        val chord = sqrt((r - h) * (r + h))
-        if (end <= chord) {
-            val start = side(center, h, sign)
-            if (outward && sign > 0f) moveTo(start.x, start.y) else lineTo(start.x, start.y)
-            return
-        }
-        val fillet = (end * end - chord * chord) / (2 * (r - h))
-        val contactX = end * r / (r + fillet)
-        val contactY = (h + fillet) * r / (r + fillet)
-        val contact = side(center + direction * contactX, contactY, sign)
-        val control = side(center + direction * (contactX + (contactY - h) * contactY / contactX), h, sign)
-        if (outward) {
-            if (sign > 0f) moveTo(contact.x, contact.y) else lineTo(contact.x, contact.y)
-            quadraticTo(control.x, control.y, seam.x, seam.y)
-        } else {
-            lineTo(seam.x, seam.y)
-            quadraticTo(control.x, control.y, contact.x, contact.y)
-        }
-    }
-    fun roundEnd(center: Offset, sign: Float) {
-        arcToRad(Rect(center, h), atan2(sign * normal.y, sign * normal.x), -PI.toFloat(), false)
-    }
-    edge(0f, 1f, startRadius, a * scale, 1f, true)
-    edge(distance, -1f, endRadius, b * scale, 1f, false)
-    if (fullTube && r2 < h) roundEnd(c2, 1f)
-    // Return along the opposite edge, reversing both fillets.
-    edge(distance, -1f, endRadius, b * scale, -1f, true)
-    edge(0f, 1f, startRadius, a * scale, -1f, false)
-    if (fullTube && r1 < h) roundEnd(c1, -1f)
+    val rim = normal * h
+    val angle = atan2(axis.y, axis.x) * (180f / PI.toFloat())
+    moveTo(from.x + rim.x, from.y + rim.y)
+    lineTo(to.x + rim.x, to.y + rim.y)
+    if (b < h) arcTo(Rect(to, h), angle + 90f, -180f, false)
+    else lineTo(to.x - rim.x, to.y - rim.y)
+    lineTo(from.x - rim.x, from.y - rim.y)
+    if (a < h) arcTo(Rect(from, h), angle - 90f, -180f, false)
     close()
+    filletPath(from, axis, a, h, distance)
+    filletPath(to, -axis, b, h, distance)
 }
 
-// Round narrow creases where two parts of the trail fold together.
-private fun Path.joinPath(expanded: android.graphics.Path, rim: android.graphics.Path, paint: android.graphics.Paint, radius: Float) {
-    if (isEmpty || radius <= 0f) return
-    val outline = asAndroidPath()
-    paint.strokeWidth = 2 * radius
-    paint.strokeJoin = android.graphics.Paint.Join.ROUND
-    paint.style = android.graphics.Paint.Style.FILL_AND_STROKE
-    // Expand, then inset by the same radius so only tight folds acquire fill.
-    if (!paint.getFillPath(outline, expanded)) return
-    rim.rewind()
-    if (!expanded.op(rim, android.graphics.Path.Op.UNION)) return
-    paint.style = android.graphics.Paint.Style.STROKE
-    if (!paint.getFillPath(expanded, rim) ||
-        !expanded.op(rim, android.graphics.Path.Op.DIFFERENCE) ||
-        !expanded.op(outline, android.graphics.Path.Op.DIFFERENCE)
-    ) return
-    val fillets = android.graphics.PathMeasure(expanded, true)
-    do {
-        val length = fillets.length
-        rim.rewind()
-        if (length > radius * .5f && fillets.getSegment(0f, length, rim, true)) {
-            rim.close()
-            val points = rim.approximate(.05f)
-            var area = 0f
-            for (i in 3 until points.size step 3) {
-                area += points[i - 2] * points[i + 2] - points[i + 1] * points[i - 1]
-            }
-            // Keep every patch additive in the same winding as the tubes and discs.
-            val indices = points.indices step 3
-            val order = if (area > 0f) indices.reversed() else indices
-            moveTo(points[order.first + 1], points[order.first + 2])
-            for (i in order) if (i != order.first) lineTo(points[i + 1], points[i + 2])
-            close()
-        }
-    } while (fillets.nextContour())
+private fun Path.filletPath(center: Offset, axis: Offset, r: Float, h: Float, length: Float) {
+    if (r <= h) return
+    val chordSquared = (r - h) * (r + h)
+    if (length * length <= chordSquared) return
+    // The fillet circle touches the disc and the straight edge of the tube.
+    val f = minOf(.6f * h, (length * length - chordSquared) / (2f * (r - h)))
+    val end = sqrt(chordSquared + 2f * f * (r - h))
+    val x = end * r / (r + f)
+    val y = (h + f) * r / (r + f)
+    val normal = Offset(-axis.y, axis.x)
+    val surface = center + axis * x
+    val seam = center + axis * end
+    val control = surface + axis * ((y - h) * y / x)
+    val edge = normal * h
+    val contact = normal * y
+    moveTo(surface.x + contact.x, surface.y + contact.y)
+    quadraticTo(control.x + edge.x, control.y + edge.y, seam.x + edge.x, seam.y + edge.y)
+    lineTo(center.x + edge.x, center.y + edge.y)
+    close()
+    moveTo(center.x - edge.x, center.y - edge.y)
+    lineTo(seam.x - edge.x, seam.y - edge.y)
+    quadraticTo(control.x - edge.x, control.y - edge.y, surface.x - contact.x, surface.y - contact.y)
+    close()
 }
