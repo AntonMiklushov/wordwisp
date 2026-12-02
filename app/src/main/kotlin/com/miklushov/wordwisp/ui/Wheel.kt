@@ -63,6 +63,7 @@ internal fun PlayArea(
     val sampleHit by rememberUpdatedState(touchRadius)
     val dragHit by rememberUpdatedState(minOf(wheelDiscRadius(start = false) * unit, touchRadius))
     val startDragHit by rememberUpdatedState(minOf(wheelDiscRadius(start = true) * unit, touchRadius))
+    val capExposure by rememberUpdatedState((wheelDiscRadius(start = true) - fingerCapRadius) * unit)
     val center = Offset(wheelSize / 2, wheelSize / 2)
     fun position(turn: Float) = center + radial(ring, 2 * PI * turn - PI / 2)
     val centers = remember(wheelSize, ring, pitches) { letters.indices.map { position(it.toFloat() / pitches) } }
@@ -79,6 +80,7 @@ internal fun PlayArea(
             selection.indices.forEach { put(Trail(letters, selection.take(it + 1)), TrailLink(centers)) }
         }
     }
+    val retaken = remember { mutableStateListOf<Pair<Trail, TrailLink>>() }
     var releasedTail by remember { mutableStateOf<ReleasedTail?>(null) }
     var glyphs by remember { mutableStateOf(letters.mapIndexed { id, letter ->
         WheelGlyph(letter, order.indexOf(id).toFloat() / pitches, 1f)
@@ -95,14 +97,23 @@ internal fun PlayArea(
     }
     val departing = remember { mutableStateListOf<WheelGlyph>() }
     fun visibleGlyph(slot: Int) = glyphs[order[slot]].scale.value > 0f
-    fun hitAt(point: Offset, slots: List<Int>): Int? {
+    fun hitAt(point: Offset, slots: List<Int>, radiusFor: (Int) -> Float = { sampleHit }): Int? {
         if (departing.any { glyph ->
             val radius = sampleHit * abs(glyph.scale.value)
             radius > 0f && (currentPosition(glyph.turn.value) - point).getDistanceSquared() <= radius * radius
         }) return null
         val positions = drawnCenters
-        val slot = slots.minByOrNull { (positions[it] - point).getDistanceSquared() } ?: return null
-        return slot.takeIf { (positions[it] - point).getDistanceSquared() <= sampleHit * sampleHit }
+        var nearest: Int? = null
+        var best = Float.POSITIVE_INFINITY
+        for (slot in slots) {
+            val distance = (positions[slot] - point).getDistanceSquared()
+            val radius = radiusFor(slot)
+            if (distance < best && distance <= radius * radius) {
+                nearest = slot
+                best = distance
+            }
+        }
+        return nearest
     }
     var dismissed by remember { mutableStateOf<DismissedTrace?>(null) }
     val bonusFlights = remember { mutableStateListOf<BonusFlight>() }
@@ -143,9 +154,9 @@ internal fun PlayArea(
         else if (slot !in selection) {
             val slots = selection + slot
             val trail = Trail(letters, slots)
-            val initialReach = if (!tap && slots.size > 1) .02f else 0f
-            val reach = maxOf(initialReach, trails[trail]?.reach?.value ?: 0f)
-            trails[trail] = TrailLink(currentCenters, reach)
+            val link = TrailLink(currentCenters)
+            trails.put(trail, link)?.let { retaken.add(trail to it) }
+            link.growing = scope.launch { link.reach.animateTo(1f, takeGrowth) }
             selection = slots
             currentFeedback(Beat.Select, selection.lastIndex)
         }
@@ -157,6 +168,7 @@ internal fun PlayArea(
     }
     fun startTrace(slot: Int) {
         cap.point = Offset.Unspecified
+        cap.entrance = null
         selection = emptyList()
         select(slot)
     }
@@ -175,13 +187,13 @@ internal fun PlayArea(
                 val starts = slots.mapIndexed { i, slot ->
                     val trail = Trail(letters, slots.take(i + 1))
                     val link = trails[trail]
-                    WheelDeparture(drawnCenters[slot] + wheelOrigin) {
+                    WheelDeparture(drawnCenters[slot] + wheelOrigin, slot) {
                         if (link != null && trails[trail] === link) 2 * link.radiusAtSlot else 0f
                     }
                 }
                 currentSubmit(traced, starts) { verdict ->
                     word.shake = verdict == Trace.None
-                    if (verdict == Trace.Bonus || verdict == Trace.Hidden) bonusFlights.add(BonusFlight(traced, starts.map(WheelDeparture::center)))
+                    if (verdict == Trace.Bonus || verdict == Trace.Hidden) bonusFlights.add(BonusFlight(traced, starts))
                 }
             } else currentFeedback(Beat.Back, 0)
         }
@@ -219,13 +231,20 @@ internal fun PlayArea(
         var badgeCenter by remember { mutableStateOf(Offset.Zero) }
         Box(Modifier.size(controlsWidth, side + controlsHeight)
             .onGloballyPositioned { controlsOrigin = it.positionInWindow() }) {
-            val chain = trails.entries.sortedBy { it.key.slots.size }
+            val chain = (retaken + trails.toList()).sortedBy { it.first.slots.size }
             for ((trail, link) in chain) key(link) {
-                val active = trail.letters == letters && selection.take(trail.slots.size) == trail.slots
+                val active = trails[trail] === link && trail.letters == letters &&
+                    selection.take(trail.slots.size) == trail.slots
                 LaunchedEffect(active) {
-                    if (!active) link.retractFrom = link.reach.value
-                    link.reach.animateTo(if (active) 1f else 0f, if (active) takeSpring else retractSpring)
-                    if (!active && trails[trail] === link) trails.remove(trail)
+                    if (active) {
+                        if (link.growing == null) link.reach.animateTo(1f, takeGrowth)
+                    } else {
+                        link.growing?.cancel()
+                        link.retractFrom = link.reach.value
+                        link.reach.animateTo(0f, retractSpring)
+                        if (trails[trail] === link) trails.remove(trail)
+                        else retaken.remove(trail to link)
+                    }
                 }
             }
             val release = releasedTail
@@ -241,7 +260,6 @@ internal fun PlayArea(
                 drawCircle(p.surface, 146 * unit, center + offset)
                 path.rewind()
                 val discs = mutableMapOf<Trail, Pair<Offset, Float>>()
-                var pressReach = 0f
                 for ((trail, link) in chain) {
                     val reach = link.reach.value.coerceIn(0f, 1f)
                     val slots = trail.slots
@@ -255,8 +273,6 @@ internal fun PlayArea(
                     } else target
                     val first = slots.size == 1
                     val radius = wheelDiscRadius(start = first) * unit * reach
-                    if (first && trail.letters == letters && slots.first() == activeTrail.slots.firstOrNull())
-                        pressReach = reach
                     link.radiusAtSlot = if (at == target) radius else 0f
                     path.circlePath(at, radius)
                     if (previous != null) path.bridgePath(previous.first, previous.second, at, radius, .5f * reach)
@@ -273,7 +289,7 @@ internal fun PlayArea(
                     val used = generateSequence(tailTrail.parent) { it.parent }.mapNotNull(discs::get).toList()
                     if (touch != null && (blob - tip.first).getDistanceSquared() <= 2f * unit * unit &&
                         tailTrail.slots.size == 1) return@let
-                    val growth = if (touch != null) pressReach else retracting?.growth ?: 0f
+                    val growth = if (touch != null) cap.entrance?.value ?: 0f else retracting?.growth ?: 0f
                     val tailUnit = unit * reach * growth
                     if (tailUnit <= 0f) return@let
                     val (end, radius) = tailEnd(tip.first, blob, reach, used, tailUnit)
@@ -294,6 +310,27 @@ internal fun PlayArea(
                             drawnCenters[order.indexOf(letters.indexOf(letter))]
                         }
                         drawTutorialTrace(points, time % 1f, p.strong, tapMode)
+                    }
+                }
+            }
+
+            // Parked bonus discs sit behind the original wheel glyphs.
+            for (flight in bonusFlights) key(flight) {
+                LaunchedEffect(flight) {
+                    flight.elapsed.animateTo(flight.duration.toFloat(), tween(flight.duration, easing = LinearEasing))
+                    bonusFlights.remove(flight)
+                    scope.launch {
+                        bonusBump.animateTo(.84f, tween(85))
+                        bonusBump.animateTo(1f, spring(.46f, 435f))
+                    }
+                }
+                flight.word.forEachIndexed { i, letter ->
+                    val from = flight.starts[i].center
+                    FlyingDisc(letter.toString(), side, flight.diameters[i], p, 22.dp, 9,
+                        Modifier.align(AbsoluteAlignment.TopLeft), badge = true,
+                        fraction = { motionFraction(flight.elapsed.value, i * 24, 300) }) { t ->
+                        from + (badgeCenter - from) * t - controlsOrigin -
+                            Offset(0f, sin(t * PI).toFloat() * 12.dp.toPx())
                     }
                 }
             }
@@ -340,14 +377,22 @@ internal fun PlayArea(
                     val visibleSlots = order.indices.reversed().filter(::visibleGlyph)
                     val first = hitAt(down.position, visibleSlots) ?: return@awaitEachGesture
                     fun dragRadius(slot: Int) = if (slot == first) startDragHit else dragHit
-                    fun dragHitAt(point: Offset, allowance: Float = 1.3f) = hitAt(point, visibleSlots)?.takeIf {
-                        val radius = allowance * dragRadius(it)
-                        (drawnCenters[it] - point).getDistanceSquared() <= radius * radius
+                    fun dragHitAt(point: Offset, allowance: Float = 1.3f) =
+                        hitAt(point, visibleSlots) { allowance * dragRadius(it) }
+                    fun growCap(point: Offset) {
+                        if (cap.entrance != null ||
+                            (drawnCenters[first] - point).getDistanceSquared() <= capExposure * capExposure) return
+                        val entrance = Animatable(.04f)
+                        cap.entrance = entrance
+                        scope.launch { entrance.animateTo(1f, capGrowth) }
                     }
                     dismissed = null
                     finger = down.position
                     var dragging = !currentTapMode
-                    if (dragging) startTrace(first)
+                    if (dragging) {
+                        startTrace(first)
+                        growCap(down.position)
+                    }
                     var previousCenters = currentCenters
                     var previousOrigin = wheelOrigin
                     var dwell: Job? = null
@@ -411,6 +456,7 @@ internal fun PlayArea(
                             previousCenters = centers
                             previousOrigin = origin
                             finger = point.position
+                            if (dragging && point.pressed) growCap(point.position)
                         } ?: return@awaitEachGesture
                         if (dragging) {
                             val radius = size.width / 2f
@@ -440,7 +486,11 @@ internal fun PlayArea(
                     key(glyph) {
                         val on = slot in selection
                         val final = centers[slot]
-                        Label(glyph.letter.toString(), wheelGlyphSize(side), if (on) p.onAccent else p.ink,
+                        val parked = bonusFlights.any { flight ->
+                            val i = flight.starts.indexOfFirst { it.slot == slot }
+                            i >= 0 && flight.parked[i].value
+                        }
+                        Label(glyph.letter.toString(), wheelGlyphSize(side), if (on || parked) p.onAccent else p.ink,
                             Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset {
                                 IntOffset((final.x - target / 2).roundToInt(), (final.y - target / 2).roundToInt())
                             }.size(48.dp).graphicsLayer {
@@ -476,34 +526,13 @@ internal fun PlayArea(
                     contentAlignment = Alignment.Center) { Label(bonus.toString(), 12, p.onAccent, bold = true, fixed = true) }
             }
             if (onHint != null) Control("hint", stringResource(R.string.hint), p, Modifier.align(Alignment.BottomEnd).size(52.dp), inputEnabled, onHint)
-            for (flight in bonusFlights) key(flight) {
-                val elapsed = remember { Animatable(0f) }
-                val duration = 300 + flight.word.lastIndex * 24
-                LaunchedEffect(flight) {
-                    elapsed.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
-                    bonusFlights.remove(flight)
-                    scope.launch {
-                        bonusBump.animateTo(.84f, tween(85))
-                        bonusBump.animateTo(1f, spring(.46f, 435f))
-                    }
-                }
-                flight.word.forEachIndexed { i, letter ->
-                    Label(letter.toString(), 17, p.strong, Modifier.align(AbsoluteAlignment.TopLeft).size(28.dp).graphicsLayer {
-                        val time = elapsed.value - i * 24
-                        val t = FastOutSlowInEasing.transform((time / 300).coerceIn(0f, 1f))
-                        val at = flight.starts[i] + (badgeCenter - flight.starts[i]) * t - controlsOrigin
-                        translationX = at.x - size.width / 2
-                        translationY = at.y - size.height / 2 - sin(t * PI).toFloat() * 12.dp.toPx()
-                        uniformScale(1f - .5f * t)
-                        alpha = if (time < 0f) 0f else ((1f - t) * 5).coerceAtMost(1f)
-                    }.clearAndSetSemantics {}.wrapContentSize(Alignment.Center), fixed = true)
-                }
-            }
         }
     }
 }
 
-private val takeSpring = spring(1f, 460f, .005f)
+private val takeGrowth = tween<Float>(104, delayMillis = 16, easing = EaseOutQuad)
+private val capGrowth = tween<Float>(32, easing = LinearEasing)
+private const val fingerCapRadius = 18.5f
 private val retractSpring = spring(.8f, 205f, .01f)
 private val wheelSpring = spring(.76f, 460f, .005f)
 
@@ -511,8 +540,9 @@ private data class Trail(val letters: String, val slots: List<Int>) {
     val parent get() = if (slots.size > 1) copy(slots = slots.dropLast(1)) else null
 }
 
-private class TrailLink(val centers: List<Offset>, initialReach: Float = 0f) {
-    val reach = Animatable(initialReach)
+private class TrailLink(val centers: List<Offset>) {
+    val reach = Animatable(.02f)
+    var growing: Job? = null
     var retractFrom = 0f
     var radiusAtSlot = 0f
 }
@@ -530,9 +560,14 @@ private class WheelGlyph(val letter: Char, turn: Float, scale: Float) {
     }
 }
 
-internal class WheelDeparture(val center: Offset, val diameterPx: () -> Float)
+internal class WheelDeparture(val center: Offset, val slot: Int, val diameterPx: () -> Float)
 
-private class BonusFlight(val word: String, val starts: List<Offset>)
+private class BonusFlight(val word: String, val starts: List<WheelDeparture>) {
+    val diameters = starts.map { it.diameterPx() }
+    val elapsed = Animatable(0f)
+    val duration = 300 + word.lastIndex * 24
+    val parked = starts.indices.map { i -> derivedStateOf { elapsed.value <= i * 24 } }
+}
 
 private class DismissedTrace(val word: String) {
     var shake by mutableStateOf(false)
@@ -541,6 +576,7 @@ private class DismissedTrace(val word: String) {
 private class FingerCap {
     var point = Offset.Unspecified
     var growth = 0f
+    var entrance by mutableStateOf<Animatable<Float, AnimationVector1D>?>(null)
 }
 
 internal suspend inline fun AwaitPointerEventScope.trackPointer(
@@ -603,7 +639,7 @@ internal fun tailEnd(
 ): Pair<Offset, Float> {
     var end = if (reach == 1f) blob else tip + (blob - tip) * reach
     val distance = (tip - end).getDistance()
-    val radius = 1.25f * maxOf(14f * tailUnit, 17f * tailUnit - distance / 28)
+    val radius = fingerCapRadius * tailUnit
     val back = if (distance > 0f) (tip - end) / distance else Offset(1f, 0f)
     // Each step exits an overlapping disc along the same ray, so it cannot reenter that disc.
     repeat(used.size) {
