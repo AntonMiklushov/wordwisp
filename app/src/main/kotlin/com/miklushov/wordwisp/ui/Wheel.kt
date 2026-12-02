@@ -61,8 +61,8 @@ internal fun PlayArea(
     val spacing = (2 * ring * sin(PI / pitches.coerceAtLeast(2))).toFloat()
     val touchRadius = minOf(maxOf(44 * unit, target / 2), spacing / 2)
     val sampleHit by rememberUpdatedState(touchRadius)
-    val dragHit by rememberUpdatedState(minOf(wheelDiscRadius(start = false) * unit, touchRadius))
-    val startDragHit by rememberUpdatedState(minOf(wheelDiscRadius(start = true) * unit, touchRadius))
+    val dragHit by rememberUpdatedState(wheelDiscRadius(start = false) * unit)
+    val startDragHit by rememberUpdatedState(wheelDiscRadius(start = true) * unit)
     val capExposure by rememberUpdatedState((wheelDiscRadius(start = true) - fingerCapRadius) * unit)
     val center = Offset(wheelSize / 2, wheelSize / 2)
     fun position(turn: Float) = center + radial(ring, 2 * PI * turn - PI / 2)
@@ -103,17 +103,9 @@ internal fun PlayArea(
             radius > 0f && (currentPosition(glyph.turn.value) - point).getDistanceSquared() <= radius * radius
         }) return null
         val positions = drawnCenters
-        var nearest: Int? = null
-        var best = Float.POSITIVE_INFINITY
-        for (slot in slots) {
-            val distance = (positions[slot] - point).getDistanceSquared()
-            val radius = radiusFor(slot)
-            if (distance < best && distance <= radius * radius) {
-                nearest = slot
-                best = distance
-            }
-        }
-        return nearest
+        val slot = slots.minByOrNull { (positions[it] - point).getDistanceSquared() } ?: return null
+        val radius = radiusFor(slot)
+        return slot.takeIf { (positions[it] - point).getDistanceSquared() <= radius * radius }
     }
     var dismissed by remember { mutableStateOf<DismissedTrace?>(null) }
     val bonusFlights = remember { mutableStateListOf<BonusFlight>() }
@@ -169,6 +161,8 @@ internal fun PlayArea(
     fun startTrace(slot: Int) {
         cap.point = Offset.Unspecified
         cap.entrance = null
+        cap.glide = null
+        cap.clipped = false
         selection = emptyList()
         select(slot)
     }
@@ -177,7 +171,7 @@ internal fun PlayArea(
         val traced = if (currentAcceptsInput()) selectedWord() else ""
         val slots = selection
         releasedTail = if (finger != null && slots.isNotEmpty() && cap.point != Offset.Unspecified)
-            ReleasedTail(Trail(letters, slots), cap.point, cap.growth) else null
+            ReleasedTail(Trail(letters, slots), cap.point - cap.offset, cap.growth) else null
         selection = emptyList()
         finger = null
         if (traced.isNotEmpty()) {
@@ -300,13 +294,24 @@ internal fun PlayArea(
                     val emerging = if (touch != null && distance > 0f && distance < tip.second) {
                         blob + toFinger * ((tip.second / distance - 1f) * (1f - growth))
                     } else blob
-                    val (end, radius) = tailEnd(tip.first, emerging, reach, used, tailUnit,
-                        if (touch != null) previousCap else Offset.Unspecified, cap.aim)
+                    val (projected, radius) = tailEnd(tip.first, emerging, reach, used, tailUnit)
+                    if (touch != null) {
+                        val clipped = projected != emerging
+                        // The ray can switch sides as the finger clears an earlier disc.
+                        if (clipped != cap.clipped && previousCap != Offset.Unspecified &&
+                            (previousCap - projected).getDistanceSquared() > radius * radius
+                        ) {
+                            val glide = Animatable(previousCap - projected, Offset.VectorConverter)
+                            cap.glide = glide
+                            scope.launch { glide.animateTo(Offset.Zero, tween(280, easing = EaseInOutQuint)) }
+                        }
+                        cap.clipped = clipped
+                    }
+                    val end = projected + cap.offset * reach
                     val toEnd = end - tip.first
-                    if (end == blob || toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f) {
+                    if (toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f) {
                         if (path.tailShape(tip.first, tip.second, end, radius, tailUnit) && touch != null) {
                             cap.point = end
-                            cap.aim = emerging
                             cap.growth = growth
                         }
                     }
@@ -411,7 +416,6 @@ internal fun PlayArea(
                     var dwell: Job? = null
                     var dwellPoint = down.position
                     var dwellSlot = first
-                    var liftFrom = down.position
                     val slop = viewConfiguration.touchSlop
                     fun Offset.beyondSlop() = (this - down.position).getDistance() > slop
                     try {
@@ -427,28 +431,34 @@ internal fun PlayArea(
                                 // Avoid sweeping from a pre-resize finger position.
                                 dwell?.cancel()
                                 if (point.position != point.previousPosition)
-                                    dragHitAt(point.position, 1f)?.let(::select)
+                                    hitAt(point.position, visibleSlots)?.let {
+                                        if ((drawnCenters[it] - point.position).getDistance() <= dragRadius(it)) select(it)
+                                    }
                             } else if (dragging) {
                                 val positions = drawnCenters
                                 point.segments { from, to ->
-                                    if (from != to) {
+                                    val move = to - from
+                                    sweep(from, to, positions, ::dragRadius) { if (it in visibleSlots) select(it) }
+                                    if (move != Offset.Zero) {
                                         lastSample = from
-                                        sweep(from, to, positions, ::dragRadius) { if (it in visibleSlots) select(it) }
+                                        dragHitAt(to, 1f)?.let { slot ->
+                                            val toward = positions[slot] - to
+                                            val ahead = move.x * toward.x + move.y * toward.y
+                                            val across = abs(move.x * toward.y - move.y * toward.x)
+                                            if (ahead > across) select(slot)
+                                        }
                                     }
                                 }
                             }
-                            if (point.position != lastSample) liftFrom = lastSample
-                            // A deliberate stop can use the wider target, but a passing swipe cannot.
                             val slot = if (dragging) dragHitAt(point.position) else null
-                            val grazingRim = slot?.let {
+                            val movingAway = slot?.let {
                                 val at = drawnCenters[it]
-                                val distance = (at - point.position).getDistance()
-                                // Give receding samples half a pixel of clearance from the cutoff.
-                                val from = if (point.pressed) lastSample else liftFrom
-                                distance > 1.3f * dragRadius(it) - .5f && distance > (at - from).getDistance()
+                                (at - point.position).getDistance() > (at - lastSample).getDistance() + slop / 16
                             } == true
-                            if (!point.pressed && !grazingRim && slot != null && slot != selection.lastOrNull()) select(slot)
-                            if (slot == null || !point.pressed || grazingRim || slot == selection.lastOrNull()) {
+                            if (!point.pressed && slot != null && !movingAway &&
+                                (point.position != lastSample || (dwell?.isActive == true && slot == dwellSlot))
+                            ) select(slot)
+                            if (slot == null || !point.pressed || movingAway || slot == selection.lastOrNull()) {
                                 dwell?.cancel()
                                 dwell = null
                             } else if (dwell?.isActive != true || slot != dwellSlot ||
@@ -591,8 +601,10 @@ private class DismissedTrace(val word: String) {
 }
 
 private class FingerCap {
+    var glide: Animatable<Offset, AnimationVector2D>? = null
+    val offset get() = glide?.value ?: Offset.Zero
+    var clipped = false
     var point = Offset.Unspecified
-    var aim = Offset.Unspecified
     var growth = 0f
     var entrance by mutableStateOf<Animatable<Float, AnimationVector1D>?>(null)
 }
@@ -619,6 +631,7 @@ internal inline fun PointerInputChange.segments(visit: (Offset, Offset) -> Unit)
 }
 
 private inline fun sweep(from: Offset, to: Offset, centers: List<Offset>, radius: (Int) -> Float, select: (Int) -> Unit) {
+    if (from == to) return
     val delta = to - from
     val length = delta.getDistanceSquared()
     centers.mapIndexedNotNull { slot, center ->
@@ -654,37 +667,21 @@ private fun Path.circlePath(c: Offset, r: Float) {
 
 internal fun tailEnd(
     tip: Offset, blob: Offset, reach: Float, used: List<Pair<Offset, Float>>, tailUnit: Float,
-    previous: Offset = Offset.Unspecified, previousAim: Offset = Offset.Unspecified,
 ): Pair<Offset, Float> {
     var end = if (reach == 1f) blob else tip + (blob - tip) * reach
+    val distance = (tip - end).getDistance()
     val radius = fingerCapRadius * tailUnit
-    var outward = Offset.Unspecified
-    // Start along the nearest outward ray to avoid crossing the disc at contact.
+    val back = if (distance > 0f) (tip - end) / distance else Offset(1f, 0f)
+    // Each step exits an overlapping disc along the same ray, so it cannot reenter that disc.
     repeat(used.size) {
         val (center, discRadius) = used.firstOrNull { (center, discRadius) ->
             val clearance = discRadius + radius
             discRadius > 0f && (end - center).getDistanceSquared() < clearance * clearance
         } ?: return end to radius
         val delta = end - center
-        val clearance = discRadius + radius + .01f
-        if (outward == Offset.Unspecified) {
-            val prior = if (previous == Offset.Unspecified) Offset.Zero else previous - center
-            if (prior != Offset.Zero && previousAim != Offset.Unspecified) {
-                // Follow the rim when the radial direction flips through the centre.
-                val turn = atan2(prior.x * delta.y - prior.y * delta.x, prior.x * delta.x + prior.y * delta.y)
-                val travel = 4f * maxOf(1f, (blob - previousAim).getDistance())
-                val limit = travel / clearance
-                val rim = radial(clearance, (atan2(prior.y, prior.x) + turn.coerceIn(-limit, limit)).toDouble())
-                val exit = rim - delta
-                outward = exit / exit.getDistance()
-            } else {
-                val away = if (delta == Offset.Zero) tip - center else delta
-                val length = away.getDistance()
-                outward = if (length > 0f) away / length else Offset(1f, 0f)
-            }
-        }
-        val along = delta.x * outward.x + delta.y * outward.y
-        end += outward * (sqrt(clearance * clearance - delta.getDistanceSquared() + along * along) - along)
+        val along = delta.x * back.x + delta.y * back.y
+        val clearance = discRadius + radius + 1f
+        end += back * (sqrt(clearance * clearance - delta.getDistanceSquared() + along * along) - along)
     }
     return end to radius
 }
