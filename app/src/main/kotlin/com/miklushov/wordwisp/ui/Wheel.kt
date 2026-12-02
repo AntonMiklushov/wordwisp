@@ -37,7 +37,7 @@ internal fun PlayArea(
     incomingLetters: String, side: Dp, width: Dp, wordHeight: Dp, controlsBelow: Boolean,
     bonus: Int, p: Palette, feedback: (Beat, Int) -> Unit,
     modifier: Modifier, onHint: (() -> Unit)?, onBonus: () -> Unit, acceptsInput: () -> Boolean = { true },
-    demoWord: String? = null, submit: (String, List<Offset>, (Trace) -> Unit) -> Unit,
+    demoWord: String? = null, submit: (String, List<WheelDeparture>, (Trace) -> Unit) -> Unit,
 ) {
     var letters by rememberSaveable { mutableStateOf(incomingLetters) }
     var order by rememberSaveable { mutableStateOf(ArrayList(letters.indices.toList())) }
@@ -143,7 +143,7 @@ internal fun PlayArea(
         else if (slot !in selection) {
             val slots = selection + slot
             val trail = Trail(letters, slots)
-            val initialReach = if (!tap && slots.size > 1) .25f else 0f
+            val initialReach = if (!tap && slots.size > 1) .02f else 0f
             val reach = maxOf(initialReach, trails[trail]?.reach?.value ?: 0f)
             trails[trail] = TrailLink(currentCenters, reach)
             selection = slots
@@ -165,17 +165,23 @@ internal fun PlayArea(
         val traced = if (currentAcceptsInput()) selectedWord() else ""
         val slots = selection
         releasedTail = if (finger != null && slots.isNotEmpty() && cap.point != Offset.Unspecified)
-            ReleasedTail(Trail(letters, slots), cap.point) else null
+            ReleasedTail(Trail(letters, slots), cap.point, cap.growth) else null
         selection = emptyList()
         finger = null
         if (traced.isNotEmpty()) {
             if (submitWord) {
                 val word = DismissedTrace(traced)
                 dismissed = word
-                val starts = slots.map { drawnCenters[it] + wheelOrigin }
+                val starts = slots.mapIndexed { i, slot ->
+                    val trail = Trail(letters, slots.take(i + 1))
+                    val link = trails[trail]
+                    WheelDeparture(drawnCenters[slot] + wheelOrigin) {
+                        if (link != null && trails[trail] === link) 2 * link.radiusAtSlot else 0f
+                    }
+                }
                 currentSubmit(traced, starts) { verdict ->
                     word.shake = verdict == Trace.None
-                    if (verdict == Trace.Bonus || verdict == Trace.Hidden) bonusFlights.add(BonusFlight(traced, starts))
+                    if (verdict == Trace.Bonus || verdict == Trace.Hidden) bonusFlights.add(BonusFlight(traced, starts.map(WheelDeparture::center)))
                 }
             } else currentFeedback(Beat.Back, 0)
         }
@@ -235,6 +241,7 @@ internal fun PlayArea(
                 drawCircle(p.surface, 146 * unit, center + offset)
                 path.rewind()
                 val discs = mutableMapOf<Trail, Pair<Offset, Float>>()
+                var pressReach = 0f
                 for ((trail, link) in chain) {
                     val reach = link.reach.value.coerceIn(0f, 1f)
                     val slots = trail.slots
@@ -246,7 +253,11 @@ internal fun PlayArea(
                         val amount = (reach / link.retractFrom).coerceAtMost(1f)
                         previous.first + (target - positions[slots[slots.lastIndex - 1]]) * amount
                     } else target
-                    val radius = wheelDiscRadius(start = slots.size == 1) * unit * reach
+                    val first = slots.size == 1
+                    val radius = wheelDiscRadius(start = first) * unit * reach
+                    if (first && trail.letters == letters && slots.first() == activeTrail.slots.firstOrNull())
+                        pressReach = reach
+                    link.radiusAtSlot = if (at == target) radius else 0f
                     path.circlePath(at, radius)
                     if (previous != null) path.bridgePath(previous.first, previous.second, at, radius, .5f * reach)
                     discs[trail] = at to radius
@@ -260,13 +271,19 @@ internal fun PlayArea(
                 val reach = if (touch != null) 1f else retracting?.reach?.value?.coerceIn(0f, 1f) ?: 0f
                 if (tailTrail != null && blob != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
                     val used = generateSequence(tailTrail.parent) { it.parent }.mapNotNull(discs::get).toList()
-                    val tailUnit = unit * reach
+                    if (touch != null && (blob - tip.first).getDistanceSquared() <= 2f * unit * unit &&
+                        tailTrail.slots.size == 1) return@let
+                    val growth = if (touch != null) pressReach else retracting?.growth ?: 0f
+                    val tailUnit = unit * reach * growth
+                    if (tailUnit <= 0f) return@let
                     val (end, radius) = tailEnd(tip.first, blob, reach, used, tailUnit)
                     val toFinger = blob - tip.first
                     val toEnd = end - tip.first
                     if (end == blob || toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f) {
-                        if (path.tailShape(tip.first, tip.second, end, radius, tailUnit) && touch != null)
+                        if (path.tailShape(tip.first, tip.second, end, radius, tailUnit) && touch != null) {
                             cap.point = end
+                            cap.growth = growth
+                        }
                     }
                 }
                 translate(offset.x, offset.y) {
@@ -497,9 +514,10 @@ private data class Trail(val letters: String, val slots: List<Int>) {
 private class TrailLink(val centers: List<Offset>, initialReach: Float = 0f) {
     val reach = Animatable(initialReach)
     var retractFrom = 0f
+    var radiusAtSlot = 0f
 }
 
-private class ReleasedTail(val trail: Trail, val point: Offset) {
+private class ReleasedTail(val trail: Trail, val point: Offset, val growth: Float) {
     val reach = Animatable(1f)
 }
 
@@ -512,6 +530,8 @@ private class WheelGlyph(val letter: Char, turn: Float, scale: Float) {
     }
 }
 
+internal class WheelDeparture(val center: Offset, val diameterPx: () -> Float)
+
 private class BonusFlight(val word: String, val starts: List<Offset>)
 
 private class DismissedTrace(val word: String) {
@@ -520,6 +540,7 @@ private class DismissedTrace(val word: String) {
 
 private class FingerCap {
     var point = Offset.Unspecified
+    var growth = 0f
 }
 
 internal suspend inline fun AwaitPointerEventScope.trackPointer(

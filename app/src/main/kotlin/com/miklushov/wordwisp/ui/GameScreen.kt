@@ -810,8 +810,8 @@ internal fun PlayGame(
                                 val stagger = if (timed) 16 else 24
                                 flights += hit.zip(starts).mapIndexedNotNull { i, (cell, start) ->
                                     if (cell in progress.revealed) return@mapIndexedNotNull null
-                                    Flight(level.step, cell, cells.getValue(cell), start - origin, play.wheel,
-                                        duration, i * stagger, startDisc = i == 0)
+                                    Flight(level.step, cell, cells.getValue(cell), start.center - origin, play.wheel,
+                                        duration, i * stagger, start.diameterPx())
                                 }
                             }
                             update(progress.copy(revealed = progress.revealed + hit))
@@ -882,7 +882,7 @@ internal fun RuleHint(p: Palette, modifier: Modifier = Modifier) {
 
 private data class Flight(
     val step: Int, val cell: Cell, val letter: String, val from: Offset, val wheel: Dp,
-    val duration: Int, val delay: Int, val startDisc: Boolean,
+    val duration: Int, val delay: Int, val diameterPx: Float,
 ) {
     val landing get() = duration + delay
 }
@@ -894,12 +894,15 @@ private fun FlyLetter(flight: Flight, camera: BoardCamera, p: Palette, onLanded:
         elapsed.animateTo(flight.landing.toFloat(), tween(flight.landing, easing = LinearEasing))
         onLanded()
     }
-    val side = maxOf(1.dp, flight.wheel * (2 * wheelDiscRadius(flight.startDisc) / 300))
+    val side = maxOf(1.dp, camera.side.dp, flight.wheel * (2 * wheelDiscRadius(start = true) / 300))
     val glyphSize = wheelGlyphSize(flight.wheel)
     val landingGlyphScale = gridGlyphSize(camera.side).toFloat() / glyphSize
+    val layoutWidth = with(LocalDensity.current) { side.roundToPx().coerceAtLeast(1) }
+    val launchDiscScale = flight.diameterPx.coerceAtLeast(1f) / layoutWidth
     val landingDiscScale = camera.side.dp / side
+    // The flight holds its departure appearance in place until its stagger expires.
     fun fraction() = motionFraction(elapsed.value, flight.delay, flight.duration)
-    fun discScale(t: Float) = 1 + (landingDiscScale - 1) * t
+    fun discScale(t: Float) = launchDiscScale + (landingDiscScale - launchDiscScale) * t
     Box(Modifier.size(side).graphicsLayer {
         val t = fraction()
         val to = camera.at(flight.cell).let { Offset(it.x.dp.toPx(), it.y.dp.toPx()) }
@@ -907,8 +910,6 @@ private fun FlyLetter(flight: Flight, camera: BoardCamera, p: Palette, onLanded:
         translationX = center.x - size.width / 2
         translationY = center.y - size.height / 2
         uniformScale(discScale(t))
-        // Removal reveals the matching grid glyph in the same composition.
-        alpha = if (elapsed.value >= flight.delay) 1f else 0f
     }.background(p.accent, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         Label(flight.letter, glyphSize, p.onAccent, Modifier.graphicsLayer {
             val t = fraction()
