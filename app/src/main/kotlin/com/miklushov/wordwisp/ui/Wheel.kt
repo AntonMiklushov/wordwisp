@@ -252,7 +252,7 @@ internal fun PlayArea(
             val demo = if (demoWord != null) eventMotion(demoWord, 0f, 2f,
                 tween(2800, delayMillis = 360, easing = LinearEasing), initial = 0f) else null
             val path = remember { Path() }
-            val discs = remember { mutableMapOf<Trail, Pair<Offset, Float>>() }
+            val discs = remember { mutableMapOf<Trail, DrawnDisc>() }
             Canvas(Modifier.matchParentSize()) {
                 val offset = wheelOrigin - controlsOrigin
                 drawCircle(p.surface, 146 * unit, center + offset)
@@ -268,23 +268,28 @@ internal fun PlayArea(
                     val positions = if (trail.letters == letters) drawnCenters else link.centers
                     val target = positions[slots.last()]
                     val previous = discs[trail.parent]
+                    val radius = wheelDiscRadius(start = slots.size == 1) * unit * discReach
                     val amount = if (link.retractFrom > 0f) (discReach / link.retractFrom).coerceAtMost(1f) else 1f
                     val at = if (previous != null && amount < 1f) {
-                        previous.first + (target - positions[slots[slots.lastIndex - 1]]) * amount
+                        // Collapse the last subpixel outline into its parent as it fades.
+                        val fade = if (touch == null && retracting == null) minOf(1f, radius / 2f) else 1f
+                        val travel = amount * fade * fade * fade * fade
+                        previous.center + (target - positions[slots[slots.lastIndex - 1]]) * travel
                     } else target
-                    val first = slots.size == 1
-                    val radius = wheelDiscRadius(start = first) * unit * discReach
                     link.radiusAtSlot = if (at == target) radius else 0f
-                    discs[trail] = at to radius
-                    path.circlePath(at, radius)
-                    if (previous != null) {
-                        val width = when {
-                            touch != null -> tube
-                            retracting != null -> tube * reach
-                            else -> maxOf(tube * amount, minOf(tube, previous.second, radius))
-                        }
-                        path.bridgePath(previous.first, previous.second, at, radius, width)
+                    val width = when {
+                        previous == null -> 0f
+                        touch != null -> tube
+                        retracting != null -> tube * reach
+                        else -> maxOf(tube * amount, minOf(tube, previous.radius, radius))
                     }
+                    val circle = at to radius
+                    path.circlePath(at, radius)
+                    val fold = previous?.let { parent ->
+                        path.bridgePath(parent.center, parent.radius, at, radius, width)
+                        parent.from?.let { path.joinPath(parent.center, it.circle, parent.width, circle, width, parent.fold) }
+                    }
+                    discs[trail] = DrawnDisc(circle, previous, width, fold)
                 }
                 var tailTrail = if (touch != null) activeTrail else retracting?.trail
                 while (tailTrail != null && tailTrail !in discs) tailTrail = tailTrail.parent
@@ -294,15 +299,15 @@ internal fun PlayArea(
                 cap.touch = touch
                 val blob = touch ?: retracting?.point
                 if (tailTrail != null && blob != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
-                    val used = generateSequence(tailTrail.parent) { it.parent }.mapNotNull(discs::get).toList()
-                    if (touch != null && (blob - tip.first).getDistanceSquared() <= 2f * unit * unit &&
+                    val used = generateSequence(tailTrail.parent) { it.parent }.mapNotNull { discs[it]?.circle }.toList()
+                    if (touch != null && (blob - tip.center).getDistanceSquared() <= 2f * unit * unit &&
                         tailTrail.slots.size == 1) return@let
-                    val toFinger = blob - tip.first
+                    val toFinger = blob - tip.center
                     val distance = toFinger.getDistance()
                     var growth = if (touch != null) cap.entrance?.value ?: 0f else retracting?.growth ?: 0f
                     // The bud can finish in the incoming tube. The newly exposed end leaves it at full width.
                     if (fullTube && growth < 1f) {
-                        val incoming = discs[tailTrail.parent]?.let { tip.first - it.first } ?: Offset.Zero
+                        val incoming = tip.from?.let { tip.center - it.center } ?: Offset.Zero
                         if (distance <= tube * (1f - growth) || incoming.x * toFinger.x + incoming.y * toFinger.y > 0f) {
                             cap.entrance = Animatable(1f)
                             growth = 1f
@@ -314,13 +319,13 @@ internal fun PlayArea(
                     // The entering cap grows at the rim even when the finger is already well beyond it.
                     val emerging = if (touch != null && distance > 0f) {
                         val radialDistance = when {
-                            distance < tip.second -> tip.second + (distance - tip.second) * growth
-                            entering && !fullTube -> minOf(distance, tip.second + 2f * fingerCapRadius * tailUnit)
+                            distance < tip.radius -> tip.radius + (distance - tip.radius) * growth
+                            entering && !fullTube -> minOf(distance, tip.radius + 2f * fingerCapRadius * tailUnit)
                             else -> distance
                         }
-                        tip.first + toFinger * (radialDistance / distance)
+                        tip.center + toFinger * (radialDistance / distance)
                     } else blob
-                    val (projected, radius) = tailEnd(tip.first, emerging, reach, used, tailUnit)
+                    val (projected, radius) = tailEnd(tip.center, emerging, reach, used, tailUnit)
                     if (touch != null) {
                         val clipped = projected != emerging
                         // The ray can switch sides as the finger clears an earlier disc.
@@ -334,7 +339,7 @@ internal fun PlayArea(
                         cap.clipped = clipped
                     }
                     var end = projected + cap.offset * reach
-                    val desired = end - tip.first
+                    val desired = end - tip.center
                     if (desired.x * toFinger.x + desired.y * toFinger.y <= 0f) return@let
                     if (touch != null && previousTouch != null && previousCap != Offset.Unspecified && !entering) {
                         val travel = end - previousCap
@@ -343,8 +348,12 @@ internal fun PlayArea(
                         val step = travel.getDistance()
                         if (step > limit) end = previousCap + travel * (limit / step)
                     }
-                    if ((end - tip.first).getDistance() + radius > tip.second) {
-                        path.tailShape(tip.first, tip.second, end, radius)
+                    if ((end - tip.center).getDistance() + radius > tip.radius) {
+                        path.tailShape(tip.center, tip.radius, end, radius)
+                        tip.from?.let { previous ->
+                            path.joinPath(tip.center, previous.circle, tip.width, end to radius, radius, tip.fold)
+                            previous.from?.let { path.joinPath(it.center, previous.center, previous.width, end, radius) }
+                        }
                         if (touch != null) {
                             cap.point = end
                             cap.growth = growth
@@ -606,6 +615,11 @@ private data class Trail(val letters: String, val slots: List<Int>) {
     val parent get() = if (slots.size > 1) copy(slots = slots.dropLast(1)) else null
 }
 
+private class DrawnDisc(val circle: Pair<Offset, Float>, val from: DrawnDisc?, val width: Float, val fold: FoldArc?) {
+    val center get() = circle.first
+    val radius get() = circle.second
+}
+
 private class TrailLink(val centers: List<Offset>) {
     val reach = Animatable(.02f)
     var growing: Job? = null
@@ -773,4 +787,151 @@ private fun Path.filletPath(center: Offset, axis: Offset, r: Float, h: Float, le
     lineTo(seam.x - edge.x, seam.y - edge.y)
     quadraticTo(control.x - edge.x, control.y - edge.y, surface.x - contact.x, surface.y - contact.y)
     close()
+}
+
+private fun Offset.dot(other: Offset) = x * other.x + y * other.y
+private fun Offset.cross(other: Offset) = x * other.y - y * other.x
+private fun Offset.perpendicular() = Offset(-y, x)
+
+private class FoldArc(val center: Offset, val radius: Float, val start: Offset, val end: Offset) {
+    fun faces(point: Offset): Boolean {
+        val ray = point - center
+        return start.cross(ray) >= 0f && ray.cross(end) >= 0f
+    }
+}
+
+private fun Path.joinPath(joint: Offset, from: Pair<Offset, Float>, fromWidth: Float,
+                          to: Pair<Offset, Float>, toWidth: Float, previous: FoldArc?): FoldArc? {
+    val incoming = from.first - joint
+    val outgoing = to.first - joint
+    val turn = incoming.cross(outgoing)
+    val f = .6f * minOf(fromWidth, toWidth)
+    if (f <= 0f || turn == 0f) return null
+    val a = if (turn > 0f) incoming else outgoing
+    val b = if (turn > 0f) outgoing else incoming
+    val ah = (if (turn > 0f) fromWidth else toWidth) + f
+    val bh = (if (turn > 0f) toWidth else fromWidth) + f
+    val ar = maxOf(ah, (if (turn > 0f) from.second else to.second) + f)
+    val br = maxOf(bh, (if (turn > 0f) to.second else from.second) + f)
+    val al = a.getDistance()
+    val bl = b.getDistance()
+    val u = a / al
+    val v = b / bl
+    if (u.dot(v) <= -.5f) return null
+    val n = u.perpendicular()
+    val m = -v.perpendicular()
+    val start = n * ah
+    val end = m * bh
+    fun onEdge(point: Offset, axis: Offset, cap: Offset, length: Float, radius: Float) =
+        point.dot(axis) in 0f..length && (point - cap).getDistanceSquared() >= radius * radius
+
+    fun onCap(point: Offset, axis: Offset, normal: Offset, length: Float, width: Float) =
+        point.dot(axis) >= length || point.dot(normal) >= width
+
+    fun edgeAndCap(line: Offset, axis: Offset, normal: Offset, length: Float, ownCap: Offset, ownRadius: Float,
+                   cap: Offset, capAxis: Offset, capNormal: Offset, capLength: Float, capWidth: Float, radius: Float): Offset? {
+        val separation = (cap - line).dot(normal)
+        val alongSquared = radius * radius - separation * separation
+        if (alongSquared <= 0f) return null
+        val point = line + axis * (cap.dot(axis) + sqrt(alongSquared))
+        return point.takeIf { onEdge(it, axis, ownCap, length, ownRadius) && onCap(it, capAxis, capNormal, capLength, capWidth) }
+    }
+    fun betweenCaps(): Offset? {
+        val delta = b - a
+        val distance = delta.getDistance()
+        val along = (distance * distance + ar * ar - br * br) / (2f * distance)
+        val heightSquared = ar * ar - along * along
+        if (heightSquared <= 0f) return null
+        val axis = delta / distance
+        val across = axis.perpendicular()
+        val height = sqrt(heightSquared) * if (across.dot(u + v) > 0f) 1f else -1f
+        val point = a + axis * along + across * height
+        return point.takeIf { onCap(it, u, n, al, ah) && onCap(it, v, m, bl, bh) }
+    }
+    // Intersect the two offset inner edges, switching to a circle where the edge curves around a disc.
+    val corner = start + u * ((end - start).cross(v) / u.cross(v))
+    val center = if (onEdge(corner, u, a, al, ar) && onEdge(corner, v, b, bl, br)) corner else
+        edgeAndCap(start, u, n, al, a, ar, b, v, m, bl, bh, br) ?:
+        edgeAndCap(end, v, m, bl, b, br, a, u, n, al, ah, ar) ?: betweenCaps() ?: return null
+    fun contact(axis: Offset, cap: Offset, length: Float, radius: Float): Offset =
+        if ((center - cap).getDistanceSquared() <= radius * radius + .01f) (cap - center) / radius
+        else (axis * center.dot(axis).coerceIn(0f, length) - center).let { it / it.getDistance() }
+    val left = contact(u, a, al, ar)
+    val right = contact(v, b, bl, br)
+    val arc = foldArc(joint + center, f, right, left, joint) ?: return null
+    if (previous != null) joinPath(previous, arc)
+    return arc
+}
+
+private fun Path.foldArc(center: Offset, radius: Float, a: Offset, b: Offset, anchor: Offset): FoldArc? {
+    val cross = a.cross(b)
+    val sweep = atan2(abs(cross), a.dot(b))
+    if (sweep <= 0f) return null
+    val start = if (cross >= 0f) a else b
+    val end = if (cross >= 0f) b else a
+    val point = center + start * radius
+    val degrees = 180f / PI.toFloat()
+    moveTo(point.x, point.y)
+    arcTo(Rect(center, radius), atan2(start.y, start.x) * degrees, sweep * degrees, false)
+    lineTo(anchor.x, anchor.y)
+    close()
+    return FoldArc(center, radius, start, end)
+}
+
+// Round the tip of a narrow lens where two adjacent concave fillets meet.
+private fun Path.joinPath(a: FoldArc, b: FoldArc) {
+    val delta = b.center - a.center
+    val distance = delta.getDistance()
+    val overlap = a.radius + b.radius - distance
+    if (overlap <= 0f || overlap > .5f * minOf(a.radius, b.radius) || distance <= abs(a.radius - b.radius)) return
+    val axis = delta / distance
+    val normal = axis.perpendicular()
+    fun intersection(ra: Float, rb: Float, side: Float): Offset {
+        val along = (distance * distance + ra * ra - rb * rb) / (2f * distance)
+        val across = sqrt((ra * ra - along * along).coerceAtLeast(0f))
+        return a.center + axis * along + normal * (side * across)
+    }
+    val radius = .48f * overlap
+    for (side in listOf(-1f, 1f)) {
+        val corner = intersection(a.radius, b.radius, side)
+        if (!a.faces(corner) || !b.faces(corner)) continue
+        // The new arc is internally tangent to both larger arcs.
+        val center = intersection(a.radius - radius, b.radius - radius, side)
+        val first = (center - a.center) / (a.radius - radius)
+        val second = (center - b.center) / (b.radius - radius)
+        val u = first.perpendicular()
+        val v = second.perpendicular()
+        val anchor = center + first * radius + u * (((second - first) * radius).cross(v) / u.cross(v))
+        foldArc(center, radius, first, second, anchor)
+    }
+}
+
+// A returning cap can graze the next older tube as it rounds the fold.
+private fun Path.joinPath(from: Offset, to: Offset, halfWidth: Float, cap: Offset, radius: Float) {
+    val delta = to - from
+    val length = delta.getDistance()
+    if (length <= 0f || halfWidth <= 0f) return
+    val axis = delta / length
+    val across = axis.perpendicular()
+    val offset = cap - from
+    val height = offset.dot(across)
+    val h = minOf(halfWidth, radius)
+    if (abs(abs(height) - halfWidth - radius) > .25f * h) return
+    val along = offset.dot(axis)
+    if (along !in 0f..length) return
+    val normal = if (height >= 0f) across else -across
+    val anchor = from + axis * along + normal * halfWidth
+    val f = .6f * h
+    val separation = abs(height) - halfWidth - f
+    val reach = sqrt(((radius + f) * (radius + f) - separation * separation).coerceAtLeast(0f))
+    val left = along - reach
+    val right = along + reach
+    if (left in 0f..length) {
+        val center = anchor - axis * reach + normal * f
+        foldArc(center, f, -normal, (cap - center) / (radius + f), anchor)
+    }
+    if (right in 0f..length) {
+        val center = anchor + axis * reach + normal * f
+        foldArc(center, f, -normal, (cap - center) / (radius + f), anchor)
+    }
 }
