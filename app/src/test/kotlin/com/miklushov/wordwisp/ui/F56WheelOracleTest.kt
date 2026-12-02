@@ -480,6 +480,15 @@ class F56WheelPath : ShadowNativePath() {
         fun reset() = circles.clear()
         fun latest(): List<Circle> = circles.values.lastOrNull().orEmpty().toList()
 
+        // Copy the native path before the wheel rewinds it on the next frame.
+        fun latestPath(): Path? {
+            val source = circles.entries.lastOrNull()?.takeIf { it.value.isNotEmpty() }?.key ?: return null
+            return Path().also { copy ->
+                val destination = org.robolectric.util.ReflectionHelpers.callInstanceMethod<Long>(copy, "readOnlyNI")
+                PathNatives.nSet(destination, source)
+            }
+        }
+
         @JvmStatic
         @Implementation(methodName = "nRewind")
         fun captureRewind(path: Long) {
