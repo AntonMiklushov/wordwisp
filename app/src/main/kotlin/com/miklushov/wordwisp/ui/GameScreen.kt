@@ -916,10 +916,9 @@ internal fun FlyingDisc(
     val landingDiscScale = landingSide / side
     fun glyphScale(t: Float) = 1 + (landingGlyphScale - 1) * t
     fun discScale(t: Float): Float {
-        val nominal = launchDiscScale + (landingDiscScale - launchDiscScale) * t
-        // Tiny departures expand behind their glyph once they leave the wheel.
-        val backing = 1.4f * glyphWidth * glyphScale(t)
-        return maxOf(nominal, backing * minOf(1f, t * 6f))
+        // Tiny departures expand quickly enough to back their glyph in flight.
+        val progress = if (launchDiscScale < landingDiscScale) 1f - (1f - t).pow(6) else t
+        return launchDiscScale + (landingDiscScale - launchDiscScale) * progress
     }
     Box(modifier.size(side).graphicsLayer {
         val t = fraction()
@@ -933,7 +932,7 @@ internal fun FlyingDisc(
             val t = fraction()
             // The disc and the glyph land at different scales.
             uniformScale(glyphScale(t) / discScale(t))
-            if (badge) alpha = (t * 6f).coerceAtMost(1f)
+            if (badge && t == 0f) alpha = 0f
         }, fixed = true, ink = ColorProducer {
             val t = fraction()
             p.inkAt((discScale(t) / (glyphWidth * glyphScale(t))).coerceIn(0f, 1f))

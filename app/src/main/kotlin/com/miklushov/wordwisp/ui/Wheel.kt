@@ -193,6 +193,7 @@ internal fun PlayArea(
                 }
                 currentSubmit(traced, starts) { verdict ->
                     word.shake = verdict == Trace.None
+                    if (currentTapMode && !word.shake && dismissed === word) dismissed = null
                     if (verdict == Trace.Bonus || verdict == Trace.Hidden) bonusFlights.add(BonusFlight(traced, starts))
                 }
             } else currentFeedback(Beat.Back, 0)
@@ -282,6 +283,7 @@ internal fun PlayArea(
                 val retracting = releasedTail
                 var tailTrail = if (touch != null) activeTrail else retracting?.trail
                 while (tailTrail != null && tailTrail !in discs) tailTrail = tailTrail.parent
+                val previousCap = cap.point
                 cap.point = Offset.Unspecified
                 val blob = touch ?: retracting?.point
                 val reach = if (touch != null) 1f else retracting?.reach?.value?.coerceIn(0f, 1f) ?: 0f
@@ -298,11 +300,13 @@ internal fun PlayArea(
                     val emerging = if (touch != null && distance > 0f && distance < tip.second) {
                         blob + toFinger * ((tip.second / distance - 1f) * (1f - growth))
                     } else blob
-                    val (end, radius) = tailEnd(tip.first, emerging, reach, used, tailUnit)
+                    val (end, radius) = tailEnd(tip.first, emerging, reach, used, tailUnit,
+                        if (touch != null) previousCap else Offset.Unspecified, cap.aim)
                     val toEnd = end - tip.first
                     if (end == blob || toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f) {
                         if (path.tailShape(tip.first, tip.second, end, radius, tailUnit) && touch != null) {
                             cap.point = end
+                            cap.aim = emerging
                             cap.growth = growth
                         }
                     }
@@ -319,7 +323,7 @@ internal fun PlayArea(
                 }
             }
 
-            // Parked bonus discs sit behind the original wheel glyphs.
+            // Keep each departing disc behind its wheel glyph until it clears it.
             for (flight in bonusFlights) key(flight) {
                 LaunchedEffect(flight) {
                     flight.elapsed.animateTo(flight.duration.toFloat(), tween(flight.duration, easing = LinearEasing))
@@ -331,13 +335,16 @@ internal fun PlayArea(
                 }
                 flight.word.forEachIndexed { i, letter ->
                     val from = flight.starts[i].center
-                    FlyingDisc(letter.toString(), side, flight.diameters[i], p, 22.dp, 9,
-                        Modifier.align(AbsoluteAlignment.TopLeft).zIndex(if (flight.parked[i].value) 0f else 1f),
-                        badge = true,
-                        fraction = { motionFraction(flight.elapsed.value, i * 24, 300) }) { t ->
-                        from + (badgeCenter - from) * t - controlsOrigin -
-                            Offset(0f, sin(t * PI).toFloat() * 12.dp.toPx())
+                    val rise = 12.dp.px()
+                    val clearance = (flight.diameters[i] + wheelGlyphSize(side).dp.px()) / 2
+                    fun progress() = motionFraction(flight.elapsed.value, i * 24, 300)
+                    fun displacement(t: Float) = (badgeCenter - from) * t - Offset(0f, sin(t * PI).toFloat() * rise)
+                    val clearOfGlyph by remember(clearance, rise) {
+                        derivedStateOf { displacement(progress()).getDistanceSquared() >= clearance * clearance }
                     }
+                    FlyingDisc(letter.toString(), side, flight.diameters[i], p, 22.dp, 9,
+                        Modifier.align(AbsoluteAlignment.TopLeft).zIndex(if (clearOfGlyph) 1f else 0f),
+                        badge = true, fraction = ::progress) { t -> from + displacement(t) - controlsOrigin }
                 }
             }
 
@@ -404,6 +411,7 @@ internal fun PlayArea(
                     var dwell: Job? = null
                     var dwellPoint = down.position
                     var dwellSlot = first
+                    var liftFrom = down.position
                     val slop = viewConfiguration.touchSlop
                     fun Offset.beyondSlop() = (this - down.position).getDistance() > slop
                     try {
@@ -429,15 +437,17 @@ internal fun PlayArea(
                                     }
                                 }
                             }
+                            if (point.position != lastSample) liftFrom = lastSample
                             // A deliberate stop can use the wider target, but a passing swipe cannot.
                             val slot = if (dragging) dragHitAt(point.position) else null
                             val grazingRim = slot?.let {
                                 val at = drawnCenters[it]
                                 val distance = (at - point.position).getDistance()
                                 // Give receding samples half a pixel of clearance from the cutoff.
-                                distance > 1.3f * dragRadius(it) - .5f && distance > (at - lastSample).getDistance()
+                                val from = if (point.pressed) lastSample else liftFrom
+                                distance > 1.3f * dragRadius(it) - .5f && distance > (at - from).getDistance()
                             } == true
-                            if (!point.pressed && slot != null && slot != selection.lastOrNull()) select(slot)
+                            if (!point.pressed && !grazingRim && slot != null && slot != selection.lastOrNull()) select(slot)
                             if (slot == null || !point.pressed || grazingRim || slot == selection.lastOrNull()) {
                                 dwell?.cancel()
                                 dwell = null
@@ -582,6 +592,7 @@ private class DismissedTrace(val word: String) {
 
 private class FingerCap {
     var point = Offset.Unspecified
+    var aim = Offset.Unspecified
     var growth = 0f
     var entrance by mutableStateOf<Animatable<Float, AnimationVector1D>?>(null)
 }
@@ -643,6 +654,7 @@ private fun Path.circlePath(c: Offset, r: Float) {
 
 internal fun tailEnd(
     tip: Offset, blob: Offset, reach: Float, used: List<Pair<Offset, Float>>, tailUnit: Float,
+    previous: Offset = Offset.Unspecified, previousAim: Offset = Offset.Unspecified,
 ): Pair<Offset, Float> {
     var end = if (reach == 1f) blob else tip + (blob - tip) * reach
     val radius = fingerCapRadius * tailUnit
@@ -654,13 +666,24 @@ internal fun tailEnd(
             discRadius > 0f && (end - center).getDistanceSquared() < clearance * clearance
         } ?: return end to radius
         val delta = end - center
+        val clearance = discRadius + radius + .01f
         if (outward == Offset.Unspecified) {
-            val away = if (delta == Offset.Zero) tip - center else delta
-            val length = away.getDistance()
-            outward = if (length > 0f) away / length else Offset(1f, 0f)
+            val prior = if (previous == Offset.Unspecified) Offset.Zero else previous - center
+            if (prior != Offset.Zero && previousAim != Offset.Unspecified) {
+                // Follow the rim when the radial direction flips through the centre.
+                val turn = atan2(prior.x * delta.y - prior.y * delta.x, prior.x * delta.x + prior.y * delta.y)
+                val travel = 4f * maxOf(1f, (blob - previousAim).getDistance())
+                val limit = travel / clearance
+                val rim = radial(clearance, (atan2(prior.y, prior.x) + turn.coerceIn(-limit, limit)).toDouble())
+                val exit = rim - delta
+                outward = exit / exit.getDistance()
+            } else {
+                val away = if (delta == Offset.Zero) tip - center else delta
+                val length = away.getDistance()
+                outward = if (length > 0f) away / length else Offset(1f, 0f)
+            }
         }
         val along = delta.x * outward.x + delta.y * outward.y
-        val clearance = discRadius + radius + .01f
         end += outward * (sqrt(clearance * clearance - delta.getDistanceSquared() + along * along) - along)
     }
     return end to radius
