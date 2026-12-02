@@ -283,7 +283,9 @@ internal fun PlayArea(
                 var tailTrail = if (touch != null) activeTrail else retracting?.trail
                 while (tailTrail != null && tailTrail !in discs) tailTrail = tailTrail.parent
                 val previousCap = cap.point
+                val previousTouch = cap.touch
                 cap.point = Offset.Unspecified
+                cap.touch = touch
                 val blob = touch ?: retracting?.point
                 val reach = if (touch != null) 1f else retracting?.reach?.value?.coerceIn(0f, 1f) ?: 0f
                 var tail: Pair<Offset, Float>? = null
@@ -301,9 +303,15 @@ internal fun PlayArea(
                     }
                     val tailUnit = unit * reach * growth
                     if (tailUnit <= 0f) return@let
-                    // A small cap forms on the rim before it could be hidden inside the tip.
-                    val emerging = if (touch != null && distance > 0f && distance < tip.second) {
-                        blob + toFinger * ((tip.second / distance - 1f) * (1f - growth))
+                    val entering = growth < .8f
+                    // The entering cap grows at the rim even when the finger is already well beyond it.
+                    val emerging = if (touch != null && distance > 0f) {
+                        val radialDistance = when {
+                            distance < tip.second -> tip.second + (distance - tip.second) * growth
+                            entering -> minOf(distance, tip.second + 2f * fingerCapRadius * tailUnit)
+                            else -> distance
+                        }
+                        tip.first + toFinger * (radialDistance / distance)
                     } else blob
                     val (projected, radius) = tailEnd(tip.first, emerging, reach, used, tailUnit)
                     if (touch != null) {
@@ -318,11 +326,17 @@ internal fun PlayArea(
                         }
                         cap.clipped = clipped
                     }
-                    val end = projected + cap.offset * reach
-                    val toEnd = end - tip.first
-                    if (toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f &&
-                        toEnd.getDistance() + radius > tip.second
-                    ) {
+                    var end = projected + cap.offset * reach
+                    val desired = end - tip.first
+                    if (desired.x * toFinger.x + desired.y * toFinger.y <= 0f) return@let
+                    if (touch != null && previousTouch != null && previousCap != Offset.Unspecified && !entering) {
+                        val travel = end - previousCap
+                        // Leave room for subpixel rounding when the cap catches up.
+                        val limit = (touch - previousTouch).getDistance() + .95f * fingerCapRadius * unit
+                        val step = travel.getDistance()
+                        if (step > limit) end = previousCap + travel * (limit / step)
+                    }
+                    if ((end - tip.first).getDistance() + radius > tip.second) {
                         tail = end to radius
                         if (touch != null) {
                             cap.point = end
@@ -642,6 +656,7 @@ private class FingerCap {
     val offset get() = glide?.value ?: Offset.Zero
     var clipped = false
     var point = Offset.Unspecified
+    var touch: Offset? = null
     var growth = 0f
     var entrance by mutableStateOf<Animatable<Float, AnimationVector1D>?>(null)
 }
