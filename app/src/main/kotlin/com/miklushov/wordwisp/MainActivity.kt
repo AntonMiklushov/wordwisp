@@ -155,9 +155,8 @@ internal data class BloomScore(val score: Int, val date: String)
 private fun BloomRun.scoreEntry() = BloomScore(score,
     Instant.ofEpochMilli(checkNotNull(ended)).atZone(ZoneId.systemDefault()).toLocalDate().toString())
 
-private val bloomKeys = listOf("", "ru:").flatMap { prefix ->
-    listOf("bloom-run", "bloom-confirmed", "bloom-top").map { prefix + it }
-}
+private val bloomFields = listOf("bloom-run", "bloom-confirmed", "bloom-top")
+private val bloomKeys = listOf("", "ru:").flatMap { prefix -> bloomFields.map { prefix + it } }
 private val bloomWrites = Mutex()
 private val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -175,18 +174,17 @@ internal class ProgressStore(
 
         fun closeSession(
             prefs: SharedPreferences, bloomPrefs: SharedPreferences, language: String?, clock: () -> Stamp,
-        ) = synchronized(prefs) {
+        ): Unit = synchronized(prefs) {
             val board = prefs.all
             val edit = prefs.edit()
             if (language != null && board[LANGUAGE_KEY] != language) edit.putString(LANGUAGE_KEY, language)
-            for (name in board.keys) {
+            val unfinished = board.keys.filter { name ->
                 val key = name.removePrefix("ru:")
                 val prefix = name.removeSuffix(key)
-                if (key == "active-board" || key.startsWith("elapsed:") ||
-                    (key.startsWith("progress:") && prefix + "result:" + key.removePrefix("progress:") !in board)) {
-                    edit.remove(name)
-                }
+                key == "active-board" || key.startsWith("elapsed:") ||
+                    (key.startsWith("progress:") && prefix + "result:" + key.removePrefix("progress:") !in board)
             }
+            unfinished.forEach(edit::remove)
 
             val separate = bloomPrefs !== prefs
             val bloom = if (separate) bloomPrefs.all else board
@@ -208,8 +206,10 @@ internal class ProgressStore(
                     value as? String
                 }
             }
-            if (separate) check(bloomEdit.commit()) { "Could not close the Bloom session" }
-            check(edit.commit()) { "Could not close the board session" }
+            val bloomChanges = bloomKeys + listOf(SESSION_GENERATION, "migrated")
+            if (separate && !bloomEdit.commitOrRestore(bloomPrefs, bloom, bloomChanges)) return@synchronized
+            val boardChanges = unfinished + LANGUAGE_KEY + if (separate) legacy else bloomChanges
+            edit.commitOrRestore(prefs, board, boardChanges)
         }
     }
 
@@ -497,7 +497,7 @@ internal class ProgressStore(
                     val run = current.run.advance(current.time(stamp))
                     if (run.ended == null && !abandon) return@inSession
                     val ended = if (run.ended != null) run else run.copy(hp = 0.0, ended = run.at)
-                    checkNotNull(writeBloom(current.update(ended, stamp), record = true, consume = abandon))
+                    writeBloom(current.update(ended, stamp), record = true, consume = abandon)
                 }
             }
         }
@@ -530,11 +530,12 @@ internal class ProgressStore(
         val top = if (record) decodeScores(bloomValue("bloom-top")) else emptyList()
         val save = state.copy(personalBest = state.personalBest ||
             (record && state.run.score > (top.firstOrNull()?.score ?: 0)))
-        val edit = bloomFile.edit().dropBloom()
+        val file = bloomFile
+        val edit = file.edit().dropBloom()
         if (!consume) edit.putString(prefKey("bloom-run"), save.pack().toString())
         if (record) edit.recordBloom(save.run, top)
         if (durable) {
-            if (!edit.commit()) return null
+            if (!edit.commitOrRestore(file, file.all, bloomFields.map(::prefKey))) return null
         } else edit.apply()
         return save
     }
@@ -558,6 +559,30 @@ internal class ProgressStore(
 
     private fun SharedPreferences.Editor.putDays(name: String, days: Set<Int>) =
         putStringSet(prefKey("daily:$name"), days.mapTo(mutableSetOf(), Int::toString))
+}
+
+private fun SharedPreferences.Editor.commitOrRestore(
+    file: SharedPreferences, before: Map<String, *>, keys: List<String>,
+): Boolean {
+    if (commit()) return true
+
+    // Android updates the in-memory preferences even when the disk write fails.
+    val current = file.all
+    val changed = keys.filter { before[it] != current[it] }
+    if (changed.isNotEmpty()) {
+        file.edit().apply {
+            for (key in changed) when (val value = before[key]) {
+                null -> remove(key)
+                is String -> putString(key, value)
+                is Long -> putLong(key, value)
+                is Boolean -> putBoolean(key, value)
+                is Int -> putInt(key, value)
+                is Float -> putFloat(key, value)
+                is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }.apply()
+    }
+    return false
 }
 
 private val dailyResult = Regex("""result:daily:(\d+)""")
