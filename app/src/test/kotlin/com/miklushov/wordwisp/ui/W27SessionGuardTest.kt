@@ -1,6 +1,7 @@
 package com.miklushov.wordwisp.ui
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -25,12 +26,13 @@ import com.miklushov.wordwisp.launchDate
 import com.miklushov.wordwisp.readEngine
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -40,45 +42,41 @@ import org.robolectric.annotation.Config
 class W27SessionGuardTest {
     private val app get() = RuntimeEnvironment.getApplication()
 
-    @Test fun coldCleanupDiscardsTheRunIfRecordingFails() = runBlocking {
-        val prefs = app.getSharedPreferences("w27-progress", Context.MODE_PRIVATE)
-        val bloom = app.getSharedPreferences("w27-bloom", Context.MODE_PRIVATE)
+    @Test fun coldCleanupDiscardsLiveBloomWithoutRecordingIt() =
+        checkColdBloom(expired = false, alreadyRecorded = false)
+
+    @Test fun coldCleanupRecordsAnExpiredCheckpointMissingFromHistory() =
+        checkColdBloom(expired = true, alreadyRecorded = false)
+
+    @Test fun coldCleanupDoesNotDuplicateAnEndedConfirmationInHistory() =
+        checkColdBloom(expired = true, alreadyRecorded = true)
+
+    private fun checkColdBloom(expired: Boolean, alreadyRecorded: Boolean) {
+        val prefs = app.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
+        val bloom = app.getSharedPreferences("wordwisp-bloom", Context.MODE_PRIVATE)
         val store = ProgressStore(prefs, "en", bloom)
-        val engine = app.assets.readEngine("en")
-        val stamp = Stamp(100L, 0L, 1)
-        checkNotNull(store.saveBloom(BloomSave(BloomRun.start(engine, 60L, stamp.wall), stamp), false, null))
-
-        ProgressStore.closeSession(prefs, bloom, "en") { error("Failed to record abandoned run") }.await()
-
-        assertNull("The broken snapshot cannot fail another launch", store.bloom())
-    }
-
-    @Test fun coldCleanupRecordsAnEndedConfirmationMissingFromHistory() = recoverConfirmation(alreadyRecorded = false)
-
-    @Test fun coldCleanupDoesNotDuplicateAnEndedConfirmationInHistory() = recoverConfirmation(alreadyRecorded = true)
-
-    private fun recoverConfirmation(alreadyRecorded: Boolean) = runBlocking {
-        val prefs = app.getSharedPreferences("w27-progress", Context.MODE_PRIVATE)
-        val bloom = app.getSharedPreferences("w27-bloom", Context.MODE_PRIVATE)
-        val store = ProgressStore(prefs, "en", bloom)
-        val engine = app.assets.readEngine("en")
-        val wall = launchDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val active = BloomSave(BloomRun.start(engine, 63L, wall).copy(score = 180), Stamp(wall, 0L, 1))
-        checkNotNull(store.saveBloom(active, false, null))
-        val ended = active.copy(run = active.run.copy(hp = 0.0, ended = wall))
-        val interrupted = IllegalStateException("Interrupted after the confirmation commit")
-        val failure = runCatching { store.saveBloom(ended, true) { throw interrupted } }.exceptionOrNull()
-        assertEquals(interrupted.message, failure?.message)
-        assertEquals(wall, store.bloom()?.run?.ended)
+        val wall = launchDate.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        check(SystemClock.setCurrentTimeMillis(wall))
+        check(prefs.edit().putString(LANGUAGE_KEY, "en").putBoolean("sound", false).commit())
+        val at = if (expired) wall - 160_000 else wall
+        val active = BloomRun.start(app.assets.readEngine("en"), 63L, at).copy(score = 180)
+        val run = if (alreadyRecorded) active.advance(wall) else active
+        runBlocking {
+            checkNotNull(store.saveBloom(BloomSave(run, Stamp(at, 0, null)), alreadyRecorded, null))
+        }
         if (alreadyRecorded) {
-            check(bloom.edit().putString("bloom-top", """[[180,"$launchDate"]]""").commit())
+            check(bloom.edit().putString("bloom-confirmed", bloom.getString("bloom-run", null)).commit())
         }
 
+        val expected = if (expired) listOf(BloomScore(180, launchDate.toString())) else emptyList()
         repeat(2) {
-            ProgressStore.closeSession(prefs, bloom, "en") { error("The run already ended") }.await()
-            assertEquals(listOf(BloomScore(180, launchDate.toString())), store.bloomScores())
-            assertFalse(bloom.contains("bloom-confirmed"))
-            assertFalse(bloom.contains("bloom-run"))
+            Robolectric.buildActivity(MainActivity::class.java).create().use {
+                assertEquals("History at return from onCreate, including on a second launch", expected, store.bloomScores())
+                assertFalse(bloom.contains("bloom-confirmed"))
+                val remaining = bloom.getString("bloom-run", null)
+                if (remaining != null) assertFalse("Any surviving snapshot has ended", JSONArray(remaining).isNull(12))
+                if (!expired) assertFalse("Still-running snapshot was discarded", bloom.contains("bloom-run"))
+            }
         }
     }
 

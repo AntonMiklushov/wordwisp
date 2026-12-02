@@ -10,7 +10,7 @@ internal fun restoreActivityWithSeededRoute() = Robolectric.buildActivity(MainAc
     savedStateWithoutComposeRoute(),
 )
 
-private fun savedStateWithoutComposeRoute(): Bundle {
+internal fun savedStateWithoutComposeRoute(): Bundle {
     // Save Android state without a Compose screen overriding the route seeded in preferences.
     val state = Bundle()
     Robolectric.buildActivity(ComponentActivity::class.java).setup()

@@ -288,21 +288,20 @@ class F55SessionOracleTest {
         }
     }
 
-    @Test fun coldStartRecordsBothRunningBloomRunsThenDropsThem() = runEmptyComposeUiTest {
+    @Test fun coldStartDropsBothRunningBloomRunsWithoutChangingHistory() = runEmptyComposeUiTest {
         val expected = mutableMapOf<String, List<BloomScore>>()
         ActivityScenario.launch(MainActivity::class.java).use {
             await("home-screen")
             for ((language, score) in listOf("en" to 175, "ru" to 225)) {
                 val prior = seedTop(language)
                 seedBloom(language, score)
-                expected[language] = listOf(BloomScore(score, today.toString())) + prior.take(9)
+                expected[language] = prior
             }
             // A confirmed word may reach disk before it is copied to bloom-run.
             seedConfirmed("ru", score = 275, ended = false)
-            expected["ru"] = listOf(BloomScore(275, today.toString())) + expected.getValue("ru").drop(1)
-            for ((language, history) in expected) {
+            for ((language, score) in listOf("en" to 175, "ru" to 275)) {
                 val running = requireNotNull(savedBloom(language))
-                assertEquals("Fixture score for $language", history.first().score, running.score)
+                assertEquals("Fixture score for $language", score, running.score)
                 assertNull("Fixture is still running for $language", running.ended)
             }
         }
@@ -310,12 +309,12 @@ class F55SessionOracleTest {
             await("home-screen")
             val runningKeys = setOf("bloom-run", "ru:bloom-run", "ru:bloom-confirmed")
             val actual = expected.keys.associateWith { store(it).bloomScores() }
-            assertEquals("Cold start records both runs, then clears their snapshots",
+            assertEquals("Cold start drops both live snapshots and keeps both histories",
                 expected to emptySet<String>(), actual to bloomPrefs.all.keys.intersect(runningKeys))
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             await("home-screen")
-            assertEquals("The next cold start does not record the same runs twice",
+            assertEquals("Another cold start keeps both histories unchanged",
                 expected, expected.keys.associateWith { store(it).bloomScores() })
         }
     }
@@ -331,13 +330,14 @@ class F55SessionOracleTest {
         val ignoredKeys = setOf("progress:$dayKey", "elapsed:$dayKey", "active-board",
             "ru:progress:$dayKey", "ru:elapsed:$dayKey", "ru:active-board")
         val original = prefs.all - ignoredKeys
-        val originalBloom = bloomPrefs.all.toMap()
+        val originalBloom = bloomPrefs.all.filterKeys { it.endsWith("bloom-top") }
         ActivityScenario.launch(MainActivity::class.java).use {
             waitUntil("Home or reopened board", 10_000) { exists("home-screen") || exists("wheel") }
-            assertEquals("Whole game preference map except the six unfinished keys", original, prefs.all - ignoredKeys)
+            assertEquals("Existing game data outside the six unfinished keys", original, prefs.all.filterKeys { it in original })
+            assertFalse("All six unfinished keys were removed", prefs.all.keys.any { it in ignoredKeys })
             assertEquals("Bloom records stay identical when ended confirmations are consumed",
-                originalBloom - setOf("bloom-confirmed", "ru:bloom-confirmed").filterNot(bloomPrefs::contains),
-                bloomPrefs.all)
+                originalBloom, bloomPrefs.all.filterKeys { it.endsWith("bloom-top") })
+            assertFalse("Ended confirmations are transient", bloomPrefs.all.keys.any { it.endsWith("bloom-confirmed") })
         }
     }
 
@@ -476,8 +476,9 @@ class F55SessionOracleTest {
             .putString("${name}progress:$custom", finished.encode()).commit())
         store.saveProgress(dayKey, GameProgress(level.reveal.toSet(), bonus = finished.bonus), dayKey, savedMillis)
         seedTop(language)
-        seedBloom(language, 95, ended = true)
-        seedConfirmed(language, 90, ended = true)
+        seedBloom(language, 90, ended = true)
+        check(bloomPrefs.edit().putString("${name}bloom-confirmed",
+            bloomPrefs.getString("${name}bloom-run", null)).commit())
     }
 
     private fun unfinishedKeys() = prefs.all.keys.filter {

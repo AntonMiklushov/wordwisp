@@ -48,13 +48,14 @@ class F63SessionFinalTest {
             val active = bloomSave()
             val ended = active.copy(run = active.run.copy(hp = 0.0, ended = active.run.at))
             runBlocking { checkNotNull(store.saveBloom(ended, true, null)) }
-            val original = bloom.all
+            val original = bloom.getString("bloom-top", null)
             check(bloom.edit().putString("bloom-confirmed", bloom.getString("bloom-run", null)).commit())
 
             ActivityScenario.launch(MainActivity::class.java).use {
                 waitUntilAtLeastOneExists(hasTestTag("home-screen"), timeoutMillis = 5000)
                 assertEquals("Finished Bloom data stays and its transient confirmation is consumed",
-                    original, bloom.all)
+                    original, bloom.getString("bloom-top", null))
+                assertFalse(bloom.contains("bloom-confirmed"))
             }
         }
 
@@ -65,7 +66,7 @@ class F63SessionFinalTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitUntilAtLeastOneExists(hasTestTag("home-screen"), timeoutMillis = 5000)
             assertEquals("Unreadable session checkpoints are discarded on close",
-                mapOf("bloom-top" to savedTop), bloom.all)
+                mapOf("bloom-top" to savedTop), bloom.all.filterKeys { it.startsWith("bloom-") })
         }
     }
 
@@ -88,10 +89,11 @@ class F63SessionFinalTest {
                 waitUntilAtLeastOneExists(hasTestTag("home-screen"), timeoutMillis = 3000)
                 assertFalse("The previous Bloom write is still pending", writer.isDone)
                 releaseWrite.countDown()
-                waitUntil("Abandoned Bloom is recorded once", 5000) {
-                    store.bloomScores().map(BloomScore::score) == listOf(180) &&
-                        !bloom.contains("bloom-run") && !bloom.contains("bloom-confirmed")
+                writer.get(5, SECONDS)
+                waitUntil("Neither snapshot survives the cold launch", 5000) {
+                    !bloom.contains("bloom-run") && !bloom.contains("bloom-confirmed")
                 }
+                assertEquals("A still-running Bloom leaves history unchanged", emptyList<BloomScore>(), store.bloomScores())
             }
         } finally {
             releaseWrite.countDown()

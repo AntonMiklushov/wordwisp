@@ -4,28 +4,22 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
-import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.test.core.app.ActivityScenario
 import com.miklushov.wordwisp.*
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Placed
-import com.miklushov.wordwisp.engine.ShareCode
 import com.miklushov.wordwisp.engine.Tier
 import java.time.ZoneId
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.FutureTask
-import java.util.concurrent.TimeUnit.SECONDS
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,227 +28,250 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
+@Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi", shadows = [F64PreferenceEditor::class])
 class F64SessionCloseTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private fun prefs(name: String) = app.getSharedPreferences(name, Context.MODE_PRIVATE)
     private val boardPrefs get() = prefs(PROGRESS_PREFS)
     private val bloomPrefs get() = prefs("wordwisp-bloom")
+    private val day = launchDate.plusDays(1)
+    private val wall = day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private val prior = (200 downTo 110 step 10).map { BloomScore(it, day.toString()) }
+    private val withTie = (prior + BloomScore(180, day.toString())).sortedByDescending { it.score }.take(10)
     private val store get() = ProgressStore(boardPrefs, "en", bloomPrefs)
 
-    @Test fun coldStartRecoversADailySolvedBeforeTheResultWrite() = runEmptyComposeUiTest {
-        val today = launchDate.plusDays(1)
-        val wall = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        check(SystemClock.setCurrentTimeMillis(wall))
-        returningPlayer()
+    @Test fun boardSolveIsAtomicAtEveryPrefix() = runEmptyComposeUiTest {
+        fixture()
         val level = app.assets.readEngine("en").daily(1)
-        val key = "daily:1"
-        store.rememberLevel(key, level, key)
+        val cells = level.words.flatMap(Placed::cells).toSet()
+        val (word, missing) = level.words.firstNotNullOf { placed ->
+            placed.cells().firstOrNull { cell -> cell !in level.reveal &&
+                level.words.count { cell in it.cells() } == 1 }?.let { placed.word to it }
+        }
+        val partial = GameProgress(cells - missing, inputDate = day, dailyEligible = true)
+        store.rememberLevel("daily:1", level, "daily:1")
         store.markPlayed(1)
-        val solved = GameProgress(level.words.flatMap(Placed::cells).toSet(), inputDate = today, dailyEligible = true)
-        store.saveProgress(key, solved, key, 37_000)
-        store.saveElapsed(key, 37_000)
-        // The final cell and timer are durable. The process dies before finish() writes the result and streak.
-        check(boardPrefs.edit().putString("f64-durable-prefix", "last cell").commit())
-        assertNull(store.result(key))
-
-        ActivityScenario.launch(MainActivity::class.java).use {
-            waitUntilAtLeastOneExists(hasTestTag("home-screen"), timeoutMillis = 10_000)
-            onNodeWithTag("daily", useUnmergedTree = true).performClick()
-            waitUntilAtLeastOneExists(hasTestTag("game-menu") or hasTestTag("result"), timeoutMillis = 10_000)
-            assertEquals("A Daily solved before the kill keeps its result", GameResult(37, 1), store.result(key))
-            assertEquals("The solve earns a clean streak", 1, store.history(today).first.clean)
+        store.saveProgress("daily:1", partial, "daily:1", 37_000)
+        val cuts = Robolectric.buildActivity(MainActivity::class.java).setup(savedStateWithoutComposeRoute()).use {
+            await("wheel")
+            capture {
+                drag(word, level.wheel.length)
+                await("result")
+            }
+        }
+        val problems = mutableListOf<String>()
+        verify(problems, "final board edit") {
+            val progressCut = cuts.indexOfFirst { it.image.progress()?.revealed == cells }
+            val resultCut = cuts.indexOfFirst { "result:daily:1" in it.image.board }
+            assertTrue("Final progress was written", progressCut > 0)
+            assertEquals("The final word and result first appear together", progressCut, resultCut)
+        }
+        sweep("solve", cuts, problems) { before, after, cold ->
+            val solved = before.progress()?.revealed == cells
+            common(after, prior, if (solved) 2 else 1)
+            assertEquals("Result and final progress share an edit", solved, after.board.containsKey("result:daily:1"))
+            if (solved) {
+                assertEquals(cells, after.progress()?.revealed)
+                val result = JSONArray(after.board.getValue("result:daily:1") as String)
+                assertEquals(37L, result.getLong(0))
+                assertEquals(2, result.getInt(1))
+            } else assertEquals(if (cold) null else partial, after.progress())
         }
     }
 
-    @Test fun coldStartRecordsTwoDifferentBloomRunsWithEqualScoresOnTheSameDate() = runBlocking {
-        val first = bloomSave(seed = 641).ended()
-        checkNotNull(store.saveBloom(first, record = true, confirmed = null))
-        store.clearBloom()
-        val next = bloomSave(seed = 642)
-        checkNotNull(store.saveBloom(next, record = false, confirmed = null))
-        val kill = IllegalStateException("Killed between Bloom confirmation and history writes")
-        assertEquals(kill.message,
-            runCatching { store.saveBloom(next.ended(), record = true) { throw kill } }.exceptionOrNull()?.message)
-        assertEquals(next.run.seed, store.bloom()?.run?.seed)
-        assertNotNull(store.bloom()?.run?.ended)
-
-        repeat(2) { close(boardPrefs, bloomPrefs) }
-        assertEquals("Two different seeds earned the same score on the same date", listOf(180, 180),
-            store.bloomScores().map(BloomScore::score))
-        assertFalse(bloomPrefs.contains("bloom-confirmed"))
+    @Test fun boardRestartDraftAndAdvancePreserveDurableData() = runEmptyComposeUiTest {
+        fixture()
+        val level = app.assets.readEngine("en").daily(0)
+        val custom = "custom:fixture"
+        val endless = "endless:EASY:0"
+        val progress = GameProgress(level.reveal.toSet(), bonus = listOf("DRAFT"))
+        val cuts = capture {
+            check(boardPrefs.edit().putLong(ENDLESS_SALT_KEY, 64L).commit())
+            store.rememberLevel(custom, level)
+            store.openBoard(custom)
+            store.saveProgress(custom, progress, custom, 5_000)
+            store.saveElapsed(custom, 6_000)
+            store.restartBoard(custom)
+            store.rememberLevel(endless, level, endless)
+            store.advance(Tier.EASY, 0, endless)
+            store.closeBoard()
+        }
+        sweep("board maintenance", cuts) { before, after, cold ->
+            common(after, prior)
+            for (key in listOf("active-board", "progress:$custom", "elapsed:$custom", "elapsed:$endless")) {
+                assertEquals(key, if (cold) null else before.board[key], after.board[key])
+            }
+            for (key in listOf(ENDLESS_SALT_KEY, "index:EASY", "level:$endless", "level:$custom")) {
+                assertEquals(key, before.board[key], after.board[key])
+            }
+        }
     }
 
-    @Test fun savedStateRestoreFinishesInterruptedColdBloomCleanup() = runEmptyComposeUiTest {
-        returningPlayer()
-        val abandoned = bloomSave(seed = 643, wall = System.currentTimeMillis())
-        runBlocking { checkNotNull(store.saveBloom(abandoned, record = false, confirmed = null)) }
-        check(bloomPrefs.edit().putBoolean("f64-durable-prefix", true).commit())
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val other = prefs("f64-unrelated")
-        val writer = FutureTask {
-            runBlocking {
-                ProgressStore(other).saveBloom(abandoned, record = false) {
-                    entered.countDown()
-                    check(release.await(15, SECONDS))
+    @Test fun bloomHpEndRecordsIdenticalScoresExactlyOnceAtEveryPrefix() = runEmptyComposeUiTest {
+        fixture()
+        val elapsed = mutableLongStateOf(0)
+        val engine = app.assets.readEngine("en")
+        seedBloom(641, wall)
+        store.openBoard("bloom")
+        val cuts = Robolectric.buildActivity(ComponentActivity::class.java).setup().use { host ->
+            host.get().setContent {
+                App(engine, boardPrefs, { day }, { wall + elapsed.longValue }, { elapsed.longValue }, { null })
+            }
+            await("hp")
+            capture {
+                runOnIdle { elapsed.longValue = 160_000 }
+                await("bloom-result")
+            }
+        }
+        check(SystemClock.setCurrentTimeMillis(wall + 160_000))
+        assertTrue("HP expiry wrote a Bloom result", cuts.any { it.image.history() == withTie })
+        sweep("HP expiry", cuts, openRestoredBloom = true) { _, after, _ ->
+            common(after, withTie)
+            assertFalse("The expired run cannot reopen as live", after.live("bloom-run") || after.live("bloom-confirmed"))
+        }
+        assertAtomicBloomEnd(cuts, seed = 641)
+    }
+
+    @Test fun bloomStartOverRecordsOldRunAtEveryPrefix() = runEmptyComposeUiTest {
+        fixture()
+        val cuts = Robolectric.buildActivity(MainActivity::class.java).setup(savedStateWithoutComposeRoute()).use {
+            openBloom(seed = 642)
+            tag("game-menu").performClick()
+            capture {
+                tag("menu-restart").performClick()
+                waitUntil("Start over writes its new seed", 5000) {
+                    image().seed("bloom-run")?.let { it != 642L } == true && image().history() == withTie
                 }
             }
         }
-        Thread(writer, "f64-bloom-writer").start()
-        try {
-            check(entered.await(5, SECONDS))
-            val old = Robolectric.buildActivity(MainActivity::class.java).setup()
-            waitUntilAtLeastOneExists(hasTestTag("home-screen"), timeoutMillis = 5000)
-            val saved = Bundle()
-            old.pause().stop().saveInstanceState(saved).destroy()
-            assertFalse(saved.isEmpty)
-            assertTrue(bloomPrefs.contains("bloom-run"))
-            // Simulate process death by discarding the process-local cleanup job while the disk image is unchanged.
-            val field = MainActivity::class.java.getDeclaredField("sessionClosures").apply { isAccessible = true }
-            @Suppress("UNCHECKED_CAST")
-            val pending = field.get(null) as MutableMap<SharedPreferences, Deferred<Unit>>
-            runBlocking { checkNotNull(pending.remove(boardPrefs)).cancelAndJoin() }
-            release.countDown()
-            writer.get(5, SECONDS)
-
-            Robolectric.buildActivity(MainActivity::class.java).setup(saved).use {
-                waitUntilAtLeastOneExists(hasTestTag("home-screen"), timeoutMillis = 5000)
-                onNodeWithTag("mode:bloom", useUnmergedTree = true).performClick()
-                waitUntilAtLeastOneExists(hasTestTag("hp"), timeoutMillis = 10_000)
-                assertEquals("The abandoned run is recorded after saved-instance restoration", listOf(180),
-                    store.bloomScores().map(BloomScore::score))
-                assertNotEquals("Bloom opens a new run", abandoned.run.seed, runBlocking { store.bloom()?.run?.seed })
-            }
-        } finally {
-            release.countDown()
-            writer.get(5, SECONDS)
+        assertTrue("Start over wrote the old run's score", cuts.any { it.image.history() == withTie })
+        val problems = mutableListOf<String>()
+        verify(problems, "Start over write") { assertAtomicBloomEnd(cuts, seed = 642) }
+        sweep("Start over", cuts, problems) { before, after, cold ->
+            val ended = before.history() == withTie
+            common(after, if (ended) withTie else prior)
+            val expectedSeed = if (cold) null else before.seed("bloom-run")
+            assertEquals("A dropped old Bloom run cannot reopen", expectedSeed, after.seed("bloom-run"))
+            assertFalse("No transient confirmation remains", after.bloom.containsKey("bloom-confirmed"))
         }
     }
 
-    @Test fun atomicBoardWritesKeepCompletedDataAcrossColdStart() = runBlocking {
-        val source = prefs("f64-board-source")
-        val sourceStore = ProgressStore(source)
-        val date = launchDate.plusDays(1)
-        val engine = app.assets.readEngine("en")
-        val level = engine.daily(1)
-        val daily = "daily:1"
-        val endless = "endless:EASY:0"
-        val custom = "custom:${ShareCode.encode(level.words.flatMap(Placed::cells).toSet(), seed = 64)}"
-        val solved = GameProgress(level.words.flatMap(Placed::cells).toSet(), inputDate = date, dailyEligible = true)
-        val partial = GameProgress(level.reveal.toSet(), bonus = listOf("EXAMPLE"))
-        fun endlessLevel() = checkNotNull(sourceStore.level(endless))
-        fun endlessProgress() = GameProgress(endlessLevel().words.flatMap(Placed::cells).toSet())
-        val steps = listOf<Pair<String, suspend () -> Unit>>(
-            "remember level" to { sourceStore.rememberLevel(daily, level, daily) },
-            "mark played" to { sourceStore.markPlayed(1) },
-            "save progress" to { sourceStore.saveProgress(daily, partial, daily, 10_000) },
-            "save elapsed" to { sourceStore.saveElapsed(daily, 12_000) },
-            "restart" to { sourceStore.restartBoard(daily) },
-            "save final Daily progress" to { sourceStore.saveProgress(daily, solved, daily, 20_000) },
-            "save final Daily elapsed" to { sourceStore.saveElapsed(daily, 20_000) },
-            "finish Daily" to { sourceStore.finish(daily, 1, date, solved, 20_000) },
-            "install salt before draft" to { check(source.edit().putLong(ENDLESS_SALT_KEY, 64L).commit()) },
-            "prefetch Endless" to { sourceStore.endless(engine, Tier.EASY, 0) },
-            "open Endless" to { sourceStore.rememberLevel(endless, endlessLevel(), endless) },
-            "save final Endless progress" to { sourceStore.saveProgress(endless, endlessProgress(), endless, 20_000) },
-            "save final Endless elapsed" to { sourceStore.saveElapsed(endless, 20_000) },
-            "finish Endless" to { sourceStore.finish(endless, null, date, endlessProgress(), 20_000) },
-            "advance Endless" to { sourceStore.advance(Tier.EASY, 0, endless) },
-            "close board" to { sourceStore.closeBoard() },
-            "prefetch next Endless" to { sourceStore.endless(engine, Tier.EASY, 1) },
-            "open next Endless" to {
-                val next = "endless:EASY:1"
-                sourceStore.rememberLevel(next, checkNotNull(sourceStore.level(next)), next)
-            },
-            "save Custom definition" to { sourceStore.rememberLevel(custom, level) },
-            "open Custom" to { sourceStore.rememberLevel(custom, level, custom) },
-            "save Custom progress" to { sourceStore.saveProgress(custom, partial, custom, 5_000) },
-        )
-        for ((i, step) in steps.withIndex()) {
-            val (phase, write) = step
-            write()
-            val disk = source.all.toMap()
-            val restored = prefs("f64-board-cut-$i")
-            copyPrefs(disk, restored)
-            close(restored, restored)
-            val protected = disk.filterKeys { key ->
-                key != "active-board" && !key.startsWith("elapsed:") &&
-                    (!key.startsWith("progress:") || "result:${key.removePrefix("progress:")}" in disk)
+    @Test fun coldCloseIsSynchronousAndDurableAtEveryPrefix() = runEmptyComposeUiTest {
+        fixture()
+        val level = app.assets.readEngine("en").daily(1)
+        store.rememberLevel("daily:1", level, "daily:1")
+        store.saveProgress("daily:1", GameProgress(level.reveal.toSet(), bonus = listOf("OLD")), "daily:1", 10_000)
+        val russian = ProgressStore(boardPrefs, "ru", bloomPrefs)
+        val russianLevel = app.assets.readEngine("ru").daily(1)
+        russian.rememberLevel("daily:1", russianLevel, "daily:1")
+        russian.saveProgress("daily:1", GameProgress(russianLevel.reveal.toSet()), "daily:1", 10_000)
+        seedBloom(643, wall - 160_000)
+        seedBloom(644, wall, language = "ru")
+
+        var returned = image()
+        val cuts = capture {
+            Robolectric.buildActivity(MainActivity::class.java).create().use {
+                returned = image()
+                waitUntil("Both language snapshots have been closed", 5000) {
+                    image().history() == withTie && !image().live("ru:bloom-run")
+                }
             }
-            assertEquals("Durable data after $phase", protected, restored.all.filterKeys { it in protected })
-            assertFalse("Active route after $phase", restored.contains("active-board"))
-            assertFalse("Elapsed state after $phase", restored.all.keys.any { it.startsWith("elapsed:") })
-            val partialKey = when (phase) {
-                "save progress", "save elapsed" -> daily
-                "save Custom progress" -> custom
-                else -> null
+        }
+        val problems = mutableListOf<String>()
+        verify(problems, "return from onCreate") {
+            common(returned, withTie)
+            assertEquals("Russian history is unchanged", prior, returned.history("ru:"))
+            assertNull("Russian live run was dropped", returned.seed("ru:bloom-run"))
+            assertNull("English unfinished progress was dropped", returned.progress())
+            assertNull("Russian unfinished progress was dropped", returned.progress("ru:"))
+        }
+        verify(problems, "close edits") {
+            assertEquals("One synchronous relevant edit per preference file",
+                listOf("bloom", "board"), cuts.drop(1).filter(Cut::synchronous).mapNotNull(Cut::file).sorted())
+            assertTrue("All close edits were synchronous", cuts.drop(1).all(Cut::synchronous))
+        }
+        sweep("cold close", cuts, problems) { before, after, cold ->
+            val recorded = before.history() == withTie
+            common(after, if (cold || recorded) withTie else prior)
+            assertEquals("Russian live run must never score", prior, after.history("ru:"))
+            if (cold || recorded) assertFalse("The English run cannot reopen as live", after.live("bloom-run"))
+            else assertEquals(before.seed("bloom-run"), after.seed("bloom-run"))
+            assertEquals(if (cold) null else before.seed("ru:bloom-run"), after.seed("ru:bloom-run"))
+            for (prefix in listOf("", "ru:")) {
+                assertEquals("Dropped unfinished progress cannot resurrect for $prefix", if (cold) null
+                    else before.progress(prefix), after.progress(prefix))
+                assertEquals(if (cold) null else before.board["${prefix}active-board"], after.board["${prefix}active-board"])
             }
-            if (partialKey != null) assertFalse("Unfinished progress after $phase", restored.contains("progress:$partialKey"))
         }
     }
 
-    @Test fun bloomWriteCutsRecordActiveRunsOnceAcrossMigrationAndRestart() = runBlocking {
-        val source = prefs("f64-bloom-source")
-        val sourceStore = ProgressStore(source)
-        val active = bloomSave(seed = 644)
-        suspend fun recover(label: String, board: Map<String, *>, bloom: Map<String, *>, expected: List<Int>) {
-            val boardFile = prefs("f64-bloom-board-$label")
-            val bloomFile = prefs("f64-bloom-store-$label")
-            copyPrefs(board, boardFile)
-            copyPrefs(bloom, bloomFile)
-            repeat(2) { close(boardFile, bloomFile) }
-            assertEquals("Bloom history after $label", expected,
-                ProgressStore(boardFile, "en", bloomFile).bloomScores().map(BloomScore::score))
-            assertFalse("Transient confirmation after $label", bloomFile.contains("bloom-confirmed"))
+    @Test
+    @Config(shadows = [F64PreferenceEditor::class, BloomSubmitShadow::class],
+        instrumentedPackages = ["com.miklushov.wordwisp.engine"])
+    fun submissionFromAnEarlierActivityCannotResurrectAClosedRun() = runEmptyComposeUiTest {
+        fixture()
+        Robolectric.buildActivity(MainActivity::class.java).setup(savedStateWithoutComposeRoute()).use {
+            val run = openBloom(seed = 645)
+            val gate = BloomSubmitShadow.Gate(run.stage.words.first().word)
+            BloomSubmitShadow.gate = gate
+            try {
+                drag(gate.word, run.stage.wheel.length)
+                waitUntil("Earlier activity's input is in flight", 5000) { gate.entered.count == 0L }
+                Robolectric.buildActivity(MainActivity::class.java).create().use {
+                    waitUntil("Cold close has removed the old snapshot", 5000) { image().seed("bloom-run") == null }
+                    val closed = image().history()
+                    gate.release.countDown()
+                    waitUntil("The earlier input has returned from the engine", 5000) { gate.finished }
+                    try {
+                        waitUntil("Observation window for the earlier submission's write", 1000) {
+                            image().seed("bloom-run") != null || image().seed("bloom-confirmed") != null
+                        }
+                    } catch (_: ComposeTimeoutException) {
+                        // A rejected stale write leaves no preference change to wait for.
+                    }
+                    val problems = mutableListOf<String>()
+                    verify(problems, "old submission") {
+                        assertNull("A stale submission must not recreate the dropped run", image().seed("bloom-run"))
+                        assertNull("A stale submission must not recreate the confirmation", image().seed("bloom-confirmed"))
+                    }
+                    verify(problems, "new launch") { common(image(), prior) }
+                    assertEquals("The old submission cannot alter the new launch's history", closed, image().history())
+                    assertTrue(problems.joinToString("\n"), problems.isEmpty())
+                }
+            } finally {
+                gate.release.countDown()
+                BloomSubmitShadow.gate = null
+            }
         }
+    }
 
-        recover("before-write", emptyMap<String, Any>(), emptyMap<String, Any>(), emptyList())
-        recover("after-open-route-before-run", mapOf("active-board" to "bloom"), emptyMap<String, Any>(), emptyList())
-        checkNotNull(sourceStore.saveBloom(active, record = false, confirmed = null))
-        val legacy = source.all.toMap()
+    @Test fun coldStartKeepsLegacyTopTenAndDiscardsMigratedLiveBloom() = runEmptyComposeUiTest {
+        fixture()
+        seedBloom(646, wall)
+        val legacy = image().bloom
         val migrated = legacy + ("migrated" to true)
-        recover("before-migration", legacy, emptyMap<String, Any>(), listOf(180))
-        recover("after-migration-copy", legacy, migrated, listOf(180))
-        recover("after-migration-removal", emptyMap<String, Any>(), migrated, listOf(180))
-
-        val updated = active.copy(run = active.run.copy(score = 190))
-        val kill = IllegalStateException("Killed after word confirmation")
-        assertEquals(kill.message,
-            runCatching { sourceStore.saveBloom(updated, record = false) { throw kill } }.exceptionOrNull()?.message)
-        recover("after-word-confirmation", emptyMap<String, Any>(), source.all, listOf(190))
-        checkNotNull(sourceStore.saveBloom(updated, record = false, confirmed = null))
-        recover("after-word-snapshot", emptyMap<String, Any>(), source.all, listOf(190))
-        val left = updated.copy(run = updated.run.advance(updated.run.at + 1000))
-        sourceStore.leaveBloom(left)
-        assertEquals(left, sourceStore.bloom())
-        recover("after-leave-checkpoint", emptyMap<String, Any>(), source.all, listOf(190))
-
-        checkNotNull(sourceStore.saveBloom(updated.ended(), record = true, confirmed = null))
-        recover("after-death-and-record", emptyMap<String, Any>(), source.all, listOf(190))
-        recover("after-result-route-removal", emptyMap<String, Any>(), source.all, listOf(190))
-        sourceStore.clearBloom()
-        recover("after-result-snapshot-removal", mapOf("active-board" to "bloom"), source.all, listOf(190))
-        recover("after-result-dismiss", emptyMap<String, Any>(), source.all, listOf(190))
-
-        checkNotNull(sourceStore.saveBloom(active, record = false, confirmed = null))
-        sourceStore.endBloom({ active.stamp }, active)
-        recover("after-restart-consumes", emptyMap<String, Any>(), source.all, listOf(190, 180))
-        val fresh = bloomSave(seed = 645).let { it.copy(run = it.run.copy(score = 0)) }
-        checkNotNull(sourceStore.saveBloom(fresh, record = false, confirmed = null))
-        recover("after-restart-saves-new-run", emptyMap<String, Any>(), source.all, listOf(190, 180, 0))
-
-        val russian = ProgressStore(source, "ru")
-        val ruRun = BloomRun.start(app.assets.readEngine("ru"), 646, active.stamp.wall).copy(score = 170)
-        checkNotNull(russian.saveBloom(BloomSave(ruRun, active.stamp), record = false, confirmed = null))
-        sourceStore.endBloom({ fresh.stamp })
-        recover("after-English-cleanup-before-Russian", emptyMap<String, Any>(), source.all, listOf(190, 180, 0))
-        val resumedFile = prefs("f64-bloom-store-after-English-cleanup-before-Russian")
-        assertEquals(listOf(170), ProgressStore(resumedFile, "ru").bloomScores().map(BloomScore::score))
-        assertFalse(resumedFile.contains("ru:bloom-run"))
+        val cuts = listOf(legacy to emptyMap(), legacy to migrated, emptyMap<String, Any?>() to migrated)
+        val problems = mutableListOf<String>()
+        for ((index, cut) in cuts.withIndex()) {
+            val (board, bloom) = cut
+            replace(boardPrefs, image().board.filterKeys { !it.startsWith("bloom-") } + board)
+            replace(bloomPrefs, bloom)
+            Robolectric.buildActivity(MainActivity::class.java).create().use {
+                waitUntil("Migrated live run was dropped", 5000) {
+                    !boardPrefs.contains("bloom-run") && !bloomPrefs.contains("bloom-run")
+                }
+                verify(problems, "legacy migration prefix $index") { common(image(), prior) }
+            }
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
 
     @Test
@@ -267,7 +284,7 @@ class F64SessionCloseTest {
             runEmptyComposeUiTest {
                 returningPlayer("ru")
                 ProgressStore(boardPrefs, "ru", bloomPrefs).openBoard("daily:1")
-                Robolectric.buildActivity(MainActivity::class.java).setup(Bundle()).use { activity ->
+                Robolectric.buildActivity(MainActivity::class.java).setup(savedStateWithoutComposeRoute()).use { activity ->
                     assertEquals(240, activity.get().window.decorView.width)
                     assertEquals(2f, activity.get().resources.configuration.fontScale, .001f)
                     waitUntilAtLeastOneExists(hasTestTag("game-menu"), timeoutMillis = 5000)
@@ -288,27 +305,137 @@ class F64SessionCloseTest {
         }
     }
 
+    private fun fixture() {
+        check(SystemClock.setCurrentTimeMillis(wall))
+        returningPlayer()
+        val level = app.assets.readEngine("en").daily(0)
+        val progress = GameProgress(level.words.flatMap(Placed::cells).toSet(), inputDate = launchDate, dailyEligible = true)
+        store.saveProgress("daily:0", progress, "daily:0", 44_000)
+        store.markPlayed(0)
+        store.finish("daily:0", 0, launchDate, progress, 44_000)
+        store.saveProgress("endless:EASY:4", GameProgress(level.reveal.toSet(), bonus = listOf("DRAFT")),
+            "endless:EASY:4", 8000)
+        store.closeBoard()
+        val top = JSONArray(prior.map { listOf(it.score, it.date) }).toString()
+        check(bloomPrefs.edit().putString("bloom-top", top).putString("ru:bloom-top", top).commit())
+    }
+
     private fun returningPlayer(language: String = "en") {
         check(boardPrefs.edit().putString(LANGUAGE_KEY, language).putBoolean("tutorial-done", true)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
     }
 
-    private fun bloomSave(seed: Long, wall: Long = launchDate.atTime(12, 0)
-        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()): BloomSave {
-        val run = BloomRun.start(app.assets.readEngine("en"), seed, wall).copy(score = 180)
-        return BloomSave(run, Stamp(wall, SystemClock.elapsedRealtime(), null))
+    private fun seedBloom(seed: Long, started: Long, language: String = "en"): BloomRun {
+        val run = BloomRun.start(app.assets.readEngine(language), seed, started).copy(score = 180)
+        val save = BloomSave(run, Stamp(started, SystemClock.elapsedRealtime(), null))
+        runBlocking { checkNotNull(ProgressStore(boardPrefs, language, bloomPrefs).saveBloom(save, false, null)) }
+        return run
     }
 
-    private fun BloomSave.ended() = copy(run = run.copy(hp = 0.0, ended = run.at))
+    private fun image() = Image(boardPrefs.all.toMap(), bloomPrefs.all.toMap())
 
-    private suspend fun close(board: SharedPreferences, bloom: SharedPreferences) {
-        ProgressStore.closeSession(board, bloom, "en") {
-            Stamp(launchDate.atTime(12, 1).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), 60_000L, null)
-        }.await()
+    private data class Image(val board: Map<String, *>, val bloom: Map<String, *>) {
+        fun progress(prefix: String = "") = (board["${prefix}progress:daily:1"] as? String)?.let(GameProgress::decode)
+        private fun payload(key: String) = (bloom[key] as? String)?.let(::JSONArray)
+        fun seed(key: String) = payload(key)?.getLong(0)
+        fun live(key: String) = payload(key)?.isNull(12) == true
+        fun history(prefix: String = ""): List<BloomScore> {
+            val rows = JSONArray(bloom["${prefix}bloom-top"] as? String ?: "[]")
+            return List(rows.length()) { index -> rows.getJSONArray(index).let { BloomScore(it.getInt(0), it.getString(1)) } }
+        }
     }
 
-    private fun copyPrefs(source: Map<String, *>, target: SharedPreferences) {
-        val edit = target.edit()
+    private data class Cut(val image: Image, val file: String? = null, val synchronous: Boolean = false)
+
+    private fun capture(action: () -> Unit): List<Cut> {
+        val cuts = mutableListOf(Cut(image()))
+        F64PreferenceEditor.afterWrite = { prefs, sync ->
+            val file = when (prefs) {
+                boardPrefs -> "board"
+                bloomPrefs -> "bloom"
+                else -> null
+            }
+            if (file != null) synchronized(cuts) {
+                val before = cuts.last().image
+                val after = image()
+                if (after != before) cuts += Cut(after, file, sync)
+            }
+        }
+        return try {
+            action()
+            synchronized(cuts) { cuts.toList() }
+        } finally {
+            F64PreferenceEditor.afterWrite = null
+        }
+    }
+
+    private fun assertAtomicBloomEnd(cuts: List<Cut>, seed: Long) {
+        for ((index, cut) in cuts.withIndex()) {
+            val current = cut.image
+            val recorded = current.history() == withTie
+            val oldStillLive = current.seed("bloom-run") == seed && current.live("bloom-run")
+            assertEquals("Prefix $index records the score in the edit that ends or removes the run", !oldStillLive, recorded)
+            if (recorded) assertFalse("Prefix $index did not leave an ended confirmation",
+                current.bloom.containsKey("bloom-confirmed"))
+        }
+    }
+
+    private fun ComposeUiTest.sweep(label: String, cuts: List<Cut>, problems: MutableList<String> = mutableListOf(),
+                                   openRestoredBloom: Boolean = false, check: (Image, Image, Boolean) -> Unit) {
+        val state = savedStateWithoutComposeRoute()
+        for ((index, cut) in cuts.withIndex()) for (cold in listOf(true, false)) {
+            replace(boardPrefs, cut.image.board)
+            replace(bloomPrefs, cut.image.bloom)
+            val controller = Robolectric.buildActivity(MainActivity::class.java)
+            val resumeBloom = !cold && openRestoredBloom && cut.image.history() != withTie
+            if (cold) {
+                controller.create()
+                waitUntil("Cold launch settles Bloom", 5000) {
+                    val current = image()
+                    listOf("", "ru:").none { current.live("${it}bloom-run") || current.live("${it}bloom-confirmed") }
+                }
+            } else if (resumeBloom) {
+                controller.setup(Bundle(state))
+                waitUntilAtLeastOneExists(hasTestTag("hp") or hasTestTag("bloom-result") or hasTestTag("home-screen"),
+                    timeoutMillis = 5000, useUnmergedTree = true)
+                if (onAllNodesWithTag("home-screen", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+                    tag("mode:bloom").performClick()
+                }
+                waitUntil("A restored Bloom run expires", 5000) { image().history() != prior }
+            } else controller.create(Bundle(state))
+            try {
+                verify(problems, "$label prefix $index, ${if (cold) "cold" else "saved state"}") {
+                    val after = image()
+                    check(cut.image, after, cold)
+                    assertEquals("The unrelated unfinished Endless board follows the close decision",
+                        if (cold) null else cut.image.board["progress:endless:EASY:4"],
+                        after.board["progress:endless:EASY:4"])
+                }
+            } finally {
+                if (resumeBloom) controller.close() else controller.destroy()
+            }
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    private fun verify(problems: MutableList<String>, label: String, check: () -> Unit) {
+        try {
+            check()
+        } catch (failure: AssertionError) {
+            problems += "$label: ${failure.message}"
+        }
+    }
+
+    private fun common(image: Image, history: List<BloomScore>, streak: Int = 1) {
+        assertEquals("Full Bloom top ten", history, image.history())
+        assertEquals("Prior Daily result", GameResult(44, 1).encode(), image.board["result:daily:0"])
+        val days = (0 until streak).map(Int::toString).toSet()
+        assertEquals("Daily streak", days, image.board["daily:completed"])
+        assertEquals("Clean Daily streak", days, image.board["daily:clean"])
+    }
+
+    private fun replace(target: SharedPreferences, source: Map<String, *>) {
+        val edit = target.edit().clear()
         for ((key, value) in source) when (value) {
             is String -> edit.putString(key, value)
             is Int -> edit.putInt(key, value)
@@ -318,5 +445,67 @@ class F64SessionCloseTest {
             else -> error("Unexpected preference $key")
         }
         check(edit.commit())
+    }
+
+    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
+    private fun ComposeUiTest.await(name: String) {
+        try {
+            waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 5000, useUnmergedTree = true)
+        } catch (timeout: ComposeTimeoutException) {
+            throw AssertionError("Expected $name\n${onRoot(useUnmergedTree = true).printToString()}", timeout)
+        }
+    }
+
+    private fun ComposeUiTest.openBloom(seed: Long): BloomRun {
+        await("home-screen")
+        val run = seedBloom(seed, System.currentTimeMillis())
+        tag("mode:bloom").performClick()
+        await("hp")
+        return run
+    }
+
+    private fun ComposeUiTest.drag(word: String, wheelSize: Int) {
+        val wheel = tag("wheel")
+        val origin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
+        val slots = (0 until wheelSize).toMutableList()
+        val path = word.uppercase().map { char ->
+            val index = slots.first {
+                tag("letter:$it").fetchSemanticsNode().config[SemanticsProperties.Text].first().text == char.toString()
+            }
+            slots.remove(index)
+            tag("letter:$index").fetchSemanticsNode().boundsInRoot.center - origin
+        }
+        wheel.performTouchInput {
+            down(path.first())
+            for ((from, to) in path.zipWithNext()) {
+                for (i in 1..4) moveTo(lerp(from, center, i / 4f))
+                for (i in 1..4) moveTo(lerp(center, to, i / 4f))
+            }
+            up()
+        }
+    }
+}
+
+@Implements(className = "android.app.SharedPreferencesImpl\$EditorImpl", isInAndroidSdk = false)
+class F64PreferenceEditor {
+    @RealObject private lateinit var editor: SharedPreferences.Editor
+
+    @Implementation
+    protected fun apply() {
+        Shadow.directlyOn<Void>(editor, className, "apply")
+        observed(false)
+    }
+
+    @Implementation
+    protected fun commit(): Boolean =
+        Shadow.directlyOn<Boolean>(editor, className, "commit").also { if (it) observed(true) }
+
+    private fun observed(synchronous: Boolean) {
+        afterWrite?.invoke(ReflectionHelpers.getField(editor, "this\$0"), synchronous)
+    }
+
+    companion object {
+        private const val className = "android.app.SharedPreferencesImpl\$EditorImpl"
+        @Volatile var afterWrite: ((SharedPreferences, Boolean) -> Unit)? = null
     }
 }

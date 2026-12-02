@@ -364,9 +364,11 @@ class F60SessionVerifyTest {
         assertTrue("The wall clock is still on the previous day", observed.wall < midnight)
         assertEquals(42, observed.boot)
         assertEquals(midnight + 2_000, fixture.run.advance(fixture.time(observed)).ended)
-        ActivityScenario.launch(MainActivity::class.java).use {
-            await("home-screen")
-            assertEquals(listOf(BloomScore(175, today.plusDays(1).toString())), store.bloomScores())
+        val expected = listOf(BloomScore(175, today.plusDays(1).toString()))
+        repeat(2) {
+            Robolectric.buildActivity(MainActivity::class.java).create().use {
+                assertEquals("The midnight score is settled by onCreate and recorded once", expected, store.bloomScores())
+            }
         }
     }
 
