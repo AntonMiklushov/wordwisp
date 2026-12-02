@@ -12,8 +12,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -424,7 +422,7 @@ internal fun ShareMenu(p: Palette, text: String, code: Boolean = false) {
 @Composable
 internal fun Page(
     tag: String, p: Palette, title: String, home: (() -> Unit)? = null, modifier: Modifier = Modifier,
-    scroll: Boolean = true, bottomAligned: Boolean = false,
+    scroll: Boolean = true,
     actions: @Composable ColumnScope.(compact: Boolean) -> Unit = {},
     content: @Composable ColumnScope.(compact: Boolean) -> Unit,
 ) = BoxWithConstraints(modifier.widthIn(max = 540.dp).fillMaxSize().testTag(tag)) {
@@ -434,8 +432,7 @@ internal fun Page(
         Arrangement.spacedBy(8.dp)) {
         if (!compact) heading()
         val body = Modifier.weight(1f).fillMaxWidth()
-        val bodyArrangement = if (bottomAligned) Arrangement.spacedBy(8.dp, Alignment.Bottom) else Arrangement.spacedBy(8.dp)
-        Column(if (scroll) body.verticalScroll(rememberScrollState()) else body, bodyArrangement) {
+        Column(if (scroll) body.verticalScroll(rememberScrollState()) else body, Arrangement.spacedBy(8.dp)) {
             if (compact) heading()
             content(compact)
         }
@@ -455,31 +452,6 @@ internal fun Menu(tag: String, text: String, p: Palette, accent: Boolean = false
         .background(if (highlighted) p.accent else p.surface, RoundedCornerShape(14.dp))
         .then(semantics).padding(horizontal = horizontalPadding).wrapContentSize(alignment)
     Label(text, 17, if (highlighted) p.onAccent else if (enabled) p.ink else p.muted, surface, multiline = multiline)
-}
-
-@Composable
-private fun Toggle(
-    name: String, text: String, on: Boolean, p: Palette, modifier: Modifier = Modifier, stacked: Boolean = false,
-    change: (Boolean) -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    var clicks by remember { mutableIntStateOf(0) }
-    val feedback = rememberFeedback()
-    val state = stringResource(if (on) R.string.on else R.string.off)
-    val target = modifier.fillMaxWidth().pressScale(interaction, clicks).testTag("setting:$name")
-        .semantics { stateDescription = state }
-        .toggleable(value = on, interactionSource = interaction, indication = null, role = Role.Switch) {
-            clicks++
-            feedback(Beat.Back, if (it) 3 else 0)
-            change(it)
-        }.background(p.surface, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp)
-    if (stacked) Column(target, Arrangement.Center) {
-        Label(text, 17, p.ink, multiline = true)
-        Label(state, 14, p.muted, multiline = true)
-    } else Row(target, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Label(text, 17, p.ink, Modifier.weight(1f), multiline = true)
-        Label(state, 16, p.muted, multiline = true)
-    }
 }
 
 @Composable
@@ -533,12 +505,6 @@ internal fun Tier.title() = stringResource(when (this) {
 
 @Composable
 private fun Tier.levelTitle(index: Int) = stringResource(R.string.tier_level, title(), index + 1)
-
-private fun String.themeTitle() = when (this) {
-    "light" -> R.string.theme_light
-    "dark" -> R.string.theme_dark
-    else -> R.string.theme_system
-}
 
 internal data class GameSettings(
     val tapMode: Boolean = false, val sound: Boolean = true, val haptics: Boolean = true,
