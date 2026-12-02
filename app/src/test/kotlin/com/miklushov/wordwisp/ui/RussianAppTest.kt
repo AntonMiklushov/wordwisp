@@ -47,13 +47,12 @@ class RussianAppTest {
         assertTrue("Русский must open Cyrillic puzzles. ${contents.joinToString()}", contents.isEmpty())
     }
 
-    @Test fun a2RussianNounRuleIsShownBeforeTracing() = withRussianApp {
-        if (!motionTagExists("rule-hint")) openPuzzle("daily")
-        val hint = motionTag("rule-hint")
-        assertTrue("No rule-hint on Russian home or first Daily puzzle", motionTagExists("rule-hint"))
-        hint.assertIsDisplayed()
-        val rule = Regex("существительные\\s+в\\s+начальной\\s+форме", RegexOption.IGNORE_CASE)
-        assertTrue("rule-hint must teach ‘существительные в начальной форме’", rule.containsMatchIn(hint.labels()))
+    @Test fun a2RussianHomeAndDailyHaveNoNounRuleHint() = withRussianApp {
+        await("home-screen")
+        val homeHint = motionTagExists("rule-hint")
+        openPuzzle("daily")
+        val dailyHint = motionTagExists("rule-hint")
+        assertTrue("Unexpected rule hint on Russian Home=$homeHint or Daily=$dailyHint", !homeHint && !dailyHint)
     }
 
     @Test fun a3TracingRussianInflectionListsTheBonusAndIncrementsTheCounter() = withRussianApp(seed = { store ->
@@ -109,11 +108,6 @@ class RussianAppTest {
     }, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
         node.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { it.text }
     }
-
-    private fun SemanticsNodeInteraction.labels(): String = generateSequence(listOf(fetchSemanticsNode())) { nodes ->
-        nodes.flatMap { it.children }.takeIf { it.isNotEmpty() }
-    }.flatten().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty().asSequence() }
-        .joinToString(" ") { it.text }
 
     private val foldedCyrillic = Regex("[А-Яа-я]+")
 }
