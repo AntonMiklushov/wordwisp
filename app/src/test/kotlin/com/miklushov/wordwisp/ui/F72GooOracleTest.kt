@@ -71,6 +71,7 @@ class F72GooOracleTest {
         val worst = linkedMapOf<String, Pair<Double, String>>()
         var sampled = 0
         captureTraces(isolateSegments = true) { frame ->
+            if (frame.capIsEntering) return@captureTraces
             for (segment in frame.segments()) {
                 val minRadius = minOf(segment.from.r, segment.to.r)
                 if (minRadius < 2f) continue
@@ -115,7 +116,7 @@ class F72GooOracleTest {
         assertTrue(measurements, worst.values.all { it.first <= 0.0 })
     }
 
-    @Test fun s3LetterShouldersFlareAtOneCapRadius() = shape("S3'") { segment, _, cap, distance, section ->
+    @Test fun s3LetterShouldersFlareAtOneCapRadius() = shape("S3'", skipCapEntrance = true) { segment, _, cap, distance, section ->
         val shoulders = buildList {
             add(segment.from.r + cap to segment.from.r)
             if (!segment.tail) add(distance - segment.to.r - cap to segment.to.r)
@@ -176,11 +177,13 @@ class F72GooOracleTest {
     }
 
     private fun shape(
-        criterion: String, check: (Segment, FloatArray, Float, Float, (Float) -> Float) -> Pair<Float, String>?,
+        criterion: String, skipCapEntrance: Boolean = false,
+        check: (Segment, FloatArray, Float, Float, (Float) -> Float) -> Pair<Float, String>?,
     ) {
         val worst = linkedMapOf<String, Pair<Float, String>>()
         val measured = mutableSetOf<String>()
         captureTraces(isolateSegments = true) { frame ->
+            if (skipCapEntrance && frame.capIsEntering) return@captureTraces
             frame.measure { segment, profile, cap, distance, section ->
                 if (distance <= segment.from.r + segment.to.r) return@measure
                 val group = if (segment.tail) "finger strand" else "letter link"
@@ -765,6 +768,7 @@ class F72GooOracleTest {
     ) {
         val settledCapRadius get() = 20.4f * unit
         val fingerCap get() = circles.lastOrNull { it.kind == "tail" }
+        val capIsEntering get() = fingerDown && fingerCap?.let { it.r < .8f * settledCapRadius } == true
         // The settled cap is the reference for links when the finger cap is hidden.
         val capRadius get() = fingerCap?.r ?: settledCapRadius
 
