@@ -1,6 +1,7 @@
 package com.miklushov.wordwisp.ui
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Path
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -69,6 +71,29 @@ class F56WheelOracleTest {
             radii.last() > 10f && radii.zipWithNext().all { (a, b) -> a - b <= 2f })
     }
 
+    @Test fun stationaryPressBeginsSmallAndGrowsAcrossFrames() = capture("A", pressHoldFrames = 24) { frames ->
+        val held = frames.takeWhile { it.event in listOf("idle", "down", "hold") }
+        // The cap and start disc overlap at rest. Use the radius of the visible outline.
+        val radii = held.map { frame -> frame.discs.maxOfOrNull { it.r } ?: 0f }
+        val first = radii.indexOfFirst { it > 0f }
+        assertTrue("The stationary press must produce a blob after an empty frame", first > 0)
+        val full = radii.last()
+        val changes = radii.zipWithNext { a, b -> b - a }
+        val growingFrames = changes.count { it > .05f }
+        val cap = held.map { it.tail?.r ?: 0f }.dropWhile { it == 0f }.takeWhile { it > 0f }
+        val peakCap = cap.maxOrNull() ?: 0f
+        val capGrowth = cap.take(cap.indexOf(peakCap) + 1).zipWithNext { a, b -> b - a }
+        val capGrew = cap.isEmpty() || (cap.first() <= .10f * peakCap &&
+            capGrowth.count { it > .05f } >= 2 && capGrowth.all { it >= -.05f })
+        assertTrue(
+            "Press f${first - 1}→f$first radius ${radii[first - 1]} → ${radii[first]} px " +
+                "(limit ${.10f * full} px, settled $full px, $growingFrames growing frames). " +
+                "Cap first radius ${cap.firstOrNull()} px, peak $peakCap px (limit ${.10f * peakCap} px).",
+            full > 10f && radii[first] <= .10f * full && growingFrames >= 3 &&
+                changes.all { it >= -.05f } && capGrew,
+        )
+    }
+
     @Test fun selectingNextLetterDoesNotBlinkTheTravelingCap() = capture("A") { frames ->
         val blinks = frames.windowed(3).mapNotNull { (a, b, c) ->
             val previous = a.tail ?: return@mapNotNull null
@@ -99,6 +124,57 @@ class F56WheelOracleTest {
         val diameter = flight.width * flight.scale
         assertTrue("Frame $launch departure diameter $disc → $diameter px", abs(diameter - disc) <= .15f * disc)
     }
+
+    @Test fun gridFlightsKeepTheirRenderedDiscColourAndSizeAtTakeover() {
+        val pixels = mutableListOf<List<List<IntArray>>>()
+        capture("B", readPixels = { bitmap, centers -> pixels += bitmap.departureRays(centers) }) { frames ->
+            val flights = frames.first { it.flights.size == 5 }.flights
+            val failures = mutableListOf<String>()
+            for ((slot, flight) in flights.withIndex()) {
+                val launch = frames.indexOfFirst { frame -> frame.flights.any { it.id == flight.id && it.alpha > .05f } }
+                assertTrue("No takeover frame for ${"STONE"[slot]}", launch > 0)
+                for ((ray, idle) in pixels.first()[slot].withIndex()) {
+                    val before = pixels[launch - 1][slot][ray]
+                    val after = pixels[launch][slot][ray]
+                    fun edge(samples: IntArray) = samples.indices
+                        .lastOrNull { colorDelta(samples[it], idle[it]) > 20 }?.plus(14) ?: 0
+                    val beforeEdge = edge(before)
+                    val afterEdge = edge(after)
+                    val beforeColor = before[4] // 18 px from the wheel letter, clear of the glyph.
+                    val afterColor = after[4]
+                    val delta = colorDelta(beforeColor, afterColor)
+                    if (abs(afterEdge - beforeEdge) > 2 || delta > 8) {
+                        failures += "${"STONE"[slot]} f${launch - 1}→f$launch ray $ray: " +
+                            "outward edge ${if (beforeEdge == 0) "<14" else beforeEdge} → " +
+                            "${if (afterEdge == 0) "<14" else afterEdge} px, " +
+                            "RGB %06X → %06X (max Δ %d)".format(beforeColor and 0xFFFFFF, afterColor and 0xFFFFFF, delta)
+                    }
+                }
+            }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        }
+    }
+
+    private fun Bitmap.departureRays(centers: List<Offset>): List<List<IntArray>> {
+        val middle = centers.reduce { sum, point -> sum + point } / centers.size.toFloat()
+        return centers.map { center ->
+            val outward = center - middle
+            val tangent = Offset(-outward.y, outward.x)
+            // The outward rays avoid the bridge to the neighbouring wheel discs.
+            listOf(-.35f, 0f, .35f).map { tilt ->
+                val ray = outward + tangent * tilt
+                val step = ray / ray.getDistance()
+                IntArray(28) { i ->
+                    val point = center + step * (14f + i)
+                    getPixel(point.x.roundToInt(), point.y.roundToInt())
+                }
+            }
+        }
+    }
+
+    private fun colorDelta(a: Int, b: Int) = maxOf(
+        abs(Color.red(a) - Color.red(b)), abs(Color.green(a) - Color.green(b)), abs(Color.blue(a) - Color.blue(b)),
+    )
 
     @Test fun flightsFromAWordWithItsFirstCellRevealedStartAtTheirOwnDiscSizes() =
         capture("B", firstCellRevealed = true) { frames ->
@@ -237,7 +313,7 @@ class F56WheelOracleTest {
 
     private fun capture(
         sequence: String, dir: File? = null, csv: ((String) -> Unit)? = null, firstCellRevealed: Boolean = false,
-        verify: (List<Frame>) -> Unit = {},
+        pressHoldFrames: Int = 8, readPixels: ((Bitmap, List<Offset>) -> Unit)? = null, verify: (List<Frame>) -> Unit = {},
     ) = withBoard(firstCellRevealed) { result ->
         val samples = mutableListOf<Frame>()
         val wheel = motionTag("wheel")
@@ -245,12 +321,15 @@ class F56WheelOracleTest {
         val points = "STONE".indices.map {
             motionTag("letter:$it").fetchSemanticsNode().boundsInRoot.center - origin
         }
+        val rootPoints = points.map { it + origin }
         val zero = mainClock.currentTime
         mainClock.autoAdvance = false
         var frame = 0
         var finger: Offset? = null
         fun record(event: String) {
             val shot = onRoot().captureToImage().asAndroidBitmap()
+            // Use the same rendered pixels that the optional PNG export writes.
+            readPixels?.invoke(shot, rootPoints)
             if (dir != null) File(dir, "frame-%03d.png".format(frame)).outputStream().use {
                 check(shot.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
@@ -339,7 +418,7 @@ class F56WheelOracleTest {
         record("idle")
         val trace = when (sequence) { "A" -> listOf(0, 1, 2); "B" -> listOf(0, 1, 2, 3, 4); else -> listOf(1, 2, 3) }
         press(points[trace.first()])
-        repeat(8) { tick() }
+        repeat(pressHoldFrames) { tick() }
         trace.drop(1).forEach { slide(points[it], "toward-${"STONE"[it]}", 10) }
         repeat(if (firstCellRevealed) 24 else 8) { tick() }
         if (sequence == "A") {

@@ -63,6 +63,7 @@ class F61SelectionTakeOracleTest {
         }
 
         val fullRadius = 27.115f // Settled ordinary disc on the 319 px wheel.
+        val maxStartRadius = .10f * fullRadius
         val maxRadiusStep = .35f * fullRadius
         val failures = mutableListOf<String>()
         fun take(slot: Int, label: String, verify: Boolean) {
@@ -91,8 +92,8 @@ class F61SelectionTakeOracleTest {
                     val disc = current.singleOrNull { it.kind == "disc" && it.distanceTo(target) <= 3f }
                     if (disc == null) issues.putIfAbsent("center", "f$frame no disc within 3 px of $target")
                     if (disc != null) {
-                        if (step == 0 && disc.r > maxRadiusStep)
-                            issues["start"] = "f$frame disc $disc exceeds $maxRadiusStep px on selection"
+                        if (step == 0 && disc.r > maxStartRadius)
+                            issues["start"] = "f${frame - 1}→f$frame radius 0 → ${disc.r} px (limit $maxStartRadius px)"
                         if (disc.r + .05f < largestDisc)
                             issues.putIfAbsent("shrink", "f$frame radius $largestDisc → ${disc.r} px")
                         if (disc.r > largestDisc + .05f) growthFrames++
