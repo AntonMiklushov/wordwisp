@@ -808,11 +808,11 @@ internal fun PlayGame(
                             if (!reducedMotion) {
                                 val duration = if (timed) 190 else 240
                                 val stagger = if (timed) 16 else 24
-                                flights += hit.zip(starts).filter { (cell, _) -> cell !in progress.revealed }
-                                    .mapIndexed { i, (cell, start) ->
-                                        Flight(level.step, cell, cells.getValue(cell), start - origin, play.wheel,
-                                            duration, i * stagger, startDisc = i == 0)
-                                    }
+                                flights += hit.zip(starts).mapIndexedNotNull { i, (cell, start) ->
+                                    if (cell in progress.revealed) return@mapIndexedNotNull null
+                                    Flight(level.step, cell, cells.getValue(cell), start - origin, play.wheel,
+                                        duration, i * stagger, startDisc = i == 0)
+                                }
                             }
                             update(progress.copy(revealed = progress.revealed + hit))
                             if (timed && found.names.size == total) {

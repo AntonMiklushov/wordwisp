@@ -143,10 +143,7 @@ internal fun PlayArea(
         else if (slot !in selection) {
             val slots = selection + slot
             val trail = Trail(letters, slots)
-            val initialReach = if (!tap && slots.size > 1) {
-                if (cap.point != Offset.Unspecified) cap.discFraction
-                else minCapRadius / wheelDiscRadius(start = false)
-            } else 0f
+            val initialReach = if (!tap && slots.size > 1) .25f else 0f
             val reach = maxOf(initialReach, trails[trail]?.reach?.value ?: 0f)
             trails[trail] = TrailLink(currentCenters, reach)
             selection = slots
@@ -268,13 +265,8 @@ internal fun PlayArea(
                     val toFinger = blob - tip.first
                     val toEnd = end - tip.first
                     if (end == blob || toEnd.x * toFinger.x + toEnd.y * toFinger.y > 0f) {
-                        val capRadius = if (touch != null && tailTrail.slots.size > 1) {
-                            minOf(radius, (tip.second + toEnd.getDistance() - 2f * unit).coerceAtLeast(0f))
-                        } else radius
-                        if (path.tailShape(tip.first, tip.second, end, capRadius, tailUnit) && touch != null) {
+                        if (path.tailShape(tip.first, tip.second, end, radius, tailUnit) && touch != null)
                             cap.point = end
-                            cap.discFraction = (capRadius / (wheelDiscRadius(start = false) * unit)).coerceAtMost(1f)
-                        }
                     }
                 }
                 translate(offset.x, offset.y) {
@@ -331,6 +323,10 @@ internal fun PlayArea(
                     val visibleSlots = order.indices.reversed().filter(::visibleGlyph)
                     val first = hitAt(down.position, visibleSlots) ?: return@awaitEachGesture
                     fun dragRadius(slot: Int) = if (slot == first) startDragHit else dragHit
+                    fun dragHitAt(point: Offset, allowance: Float = 1.3f) = hitAt(point, visibleSlots)?.takeIf {
+                        val radius = allowance * dragRadius(it)
+                        (drawnCenters[it] - point).getDistanceSquared() <= radius * radius
+                    }
                     dismissed = null
                     finger = down.position
                     var dragging = !currentTapMode
@@ -355,9 +351,7 @@ internal fun PlayArea(
                                 // Avoid sweeping from a pre-resize finger position.
                                 dwell?.cancel()
                                 if (point.position != point.previousPosition)
-                                    hitAt(point.position, visibleSlots)?.let {
-                                        if ((drawnCenters[it] - point.position).getDistance() <= dragRadius(it)) select(it)
-                                    }
+                                    dragHitAt(point.position, 1f)?.let(::select)
                             } else if (dragging) {
                                 val positions = drawnCenters
                                 point.segments { from, to ->
@@ -368,7 +362,7 @@ internal fun PlayArea(
                                 }
                             }
                             // A deliberate stop can use the wider target, but a passing swipe cannot.
-                            val slot = if (dragging) hitAt(point.position, visibleSlots) else null
+                            val slot = if (dragging) dragHitAt(point.position) else null
                             val movingAway = slot?.let {
                                 val move = point.position - lastSample
                                 val toward = drawnCenters[it] - point.position
@@ -394,7 +388,7 @@ internal fun PlayArea(
                                 dwellSlot = slot
                                 dwell = scope.launch {
                                     delay(72)
-                                    if (finger?.let { hitAt(it, visibleSlots) } == slot) select(slot)
+                                    if (finger?.let { dragHitAt(it) } == slot) select(slot)
                                 }
                             }
                             previousCenters = centers
@@ -526,7 +520,6 @@ private class DismissedTrace(val word: String) {
 
 private class FingerCap {
     var point = Offset.Unspecified
-    var discFraction = 0f
 }
 
 internal suspend inline fun AwaitPointerEventScope.trackPointer(
@@ -584,14 +577,12 @@ private fun Path.circlePath(c: Offset, r: Float) {
     if (r > 0f) asAndroidPath().addCircle(c.x, c.y, r, android.graphics.Path.Direction.CCW)
 }
 
-private const val minCapRadius = 14f * 1.25f
-
 internal fun tailEnd(
     tip: Offset, blob: Offset, reach: Float, used: List<Pair<Offset, Float>>, tailUnit: Float,
 ): Pair<Offset, Float> {
     var end = if (reach == 1f) blob else tip + (blob - tip) * reach
     val distance = (tip - end).getDistance()
-    val radius = maxOf(minCapRadius * tailUnit, 1.25f * (17f * tailUnit - distance / 28))
+    val radius = 1.25f * maxOf(14f * tailUnit, 17f * tailUnit - distance / 28)
     val back = if (distance > 0f) (tip - end) / distance else Offset(1f, 0f)
     // Each step exits an overlapping disc along the same ray, so it cannot reenter that disc.
     repeat(used.size) {
