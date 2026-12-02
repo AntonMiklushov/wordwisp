@@ -155,6 +155,10 @@ internal data class BloomSave(
 }
 
 internal data class BloomScore(val score: Int, val date: String)
+
+private fun BloomRun.scoreEntry() = BloomScore(score,
+    Instant.ofEpochMilli(checkNotNull(ended)).atZone(ZoneId.systemDefault()).toLocalDate().toString())
+
 private val bloomWrites = Mutex()
 private val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -427,9 +431,12 @@ internal class ProgressStore(
                 try {
                     val current = visible ?: savedBloom()
                     if (current == null || current.run.ended != null) {
-                        if (coldStart) {
-                            if (bloomSnapshot("bloom-run")?.run?.ended == null) clearBloom()
-                            else bloomFile.edit().remove(prefKey("bloom-confirmed")).apply()
+                        if (coldStart) when {
+                            bloomSnapshot("bloom-run")?.run?.ended != null ->
+                                bloomFile.edit().remove(prefKey("bloom-confirmed")).apply()
+                            current != null && current.run.scoreEntry() !in bloomScores() ->
+                                writeBloom(current, record = true, confirmed = null, consume = true)
+                            else -> clearBloom()
                         }
                         return@withLock
                     }
@@ -464,8 +471,7 @@ internal class ProgressStore(
             if (consume) edit.remove(prefKey("bloom-run")) else edit.putString(prefKey("bloom-run"), payload)
             edit.remove(prefKey("bloom-confirmed"))
             if (record) {
-                val date = Instant.ofEpochMilli(checkNotNull(save.run.ended)).atZone(ZoneId.systemDefault()).toLocalDate()
-                val scores = (top + BloomScore(save.run.score, date.toString())).sortedByDescending { it.score }.take(10)
+                val scores = (top + save.run.scoreEntry()).sortedByDescending { it.score }.take(10)
                 edit.putString(prefKey("bloom-top"), JSONArray(scores.map { json(it.score, it.date) }).toString())
             }
             edit.apply()
