@@ -341,7 +341,8 @@ internal fun PlayArea(
                 flight.word.forEachIndexed { i, letter ->
                     val from = flight.starts[i].center
                     val rise = 12.dp.px()
-                    val clearance = (flight.diameters[i] + wheelGlyphSize(side).dp.px()) / 2
+                    val glyphPx = wheelGlyphSize(side).dp.px()
+                    val clearance = maxOf((flight.diameters[i] + glyphPx) / 2, sqrt(2f) * glyphPx)
                     fun progress() = motionFraction(flight.elapsed.value, i * 24, 300)
                     fun displacement(t: Float) = (badgeCenter - from) * t - Offset(0f, sin(t * PI).toFloat() * rise)
                     val clearOfGlyph by remember(clearance, rise) {
@@ -349,7 +350,9 @@ internal fun PlayArea(
                     }
                     FlyingDisc(letter.toString(), side, flight.diameters[i], p, 22.dp, 9,
                         Modifier.align(AbsoluteAlignment.TopLeft).zIndex(if (clearOfGlyph) 1f else 0f),
-                        badge = true, fraction = ::progress) { t -> from + displacement(t) - controlsOrigin }
+                        badge = true, glyphVisible = { clearOfGlyph }, fraction = ::progress) { t ->
+                        from + displacement(t) - controlsOrigin
+                    }
                 }
             }
 

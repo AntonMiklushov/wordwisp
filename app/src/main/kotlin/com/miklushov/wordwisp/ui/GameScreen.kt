@@ -904,7 +904,8 @@ private fun FlyLetter(flight: Flight, camera: BoardCamera, p: Palette, onLanded:
 @Composable
 internal fun FlyingDisc(
     letter: String, wheel: Dp, diameterPx: Float, p: Palette, landingSide: Dp, landingGlyphSize: Int,
-    modifier: Modifier = Modifier, badge: Boolean = false, fraction: () -> Float, center: Density.(Float) -> Offset,
+    modifier: Modifier = Modifier, badge: Boolean = false, glyphVisible: () -> Boolean = { true },
+    fraction: () -> Float, center: Density.(Float) -> Offset,
 ) {
     val side = maxOf(1.dp, landingSide, wheel * (2 * wheelDiscRadius(start = true) / 300))
     val glyphSize = wheelGlyphSize(wheel)
@@ -932,7 +933,7 @@ internal fun FlyingDisc(
             val t = fraction()
             // The disc and the glyph land at different scales.
             uniformScale(glyphScale(t) / discScale(t))
-            if (badge && t == 0f) alpha = 0f
+            if (!glyphVisible()) alpha = 0f
         }, fixed = true, ink = ColorProducer {
             val t = fraction()
             p.inkAt((discScale(t) / (glyphWidth * glyphScale(t))).coerceIn(0f, 1f))
