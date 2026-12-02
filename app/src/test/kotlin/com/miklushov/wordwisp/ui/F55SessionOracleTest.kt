@@ -34,6 +34,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowAudioTrack
+import org.robolectric.shadows.ShadowSystem
 import org.robolectric.shadows.ShadowSystemClock
 
 @OptIn(ExperimentalTestApi::class)
@@ -426,7 +427,7 @@ class F55SessionOracleTest {
     private fun savedBloom(language: String) = runBlocking { store(language).bloom()?.run }
     private fun seedBloom(language: String, score: Int, hp: Double = .5, ended: Boolean = false,
                           target: SharedPreferences = bloomPrefs): BloomRun {
-        val wall = System.currentTimeMillis()
+        val wall = ShadowSystem.currentTimeMillis()
         val engine = app.assets.readEngine(language)
         val run = BloomRun.start(engine, seed = 55L, now = wall - 5_000).copy(
             score = score, hp = if (ended) 0.0 else hp, at = wall, ended = wall.takeIf { ended })

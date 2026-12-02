@@ -32,6 +32,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowSystem
 import org.robolectric.util.ReflectionHelpers
 
 @OptIn(ExperimentalTestApi::class)
@@ -458,7 +459,7 @@ class F64SessionCloseTest {
 
     private fun ComposeUiTest.openBloom(seed: Long): BloomRun {
         await("home-screen")
-        val run = seedBloom(seed, System.currentTimeMillis())
+        val run = seedBloom(seed, ShadowSystem.currentTimeMillis())
         tag("mode:bloom").performClick()
         await("hp")
         return run

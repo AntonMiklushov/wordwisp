@@ -68,14 +68,14 @@ fun App(engine: Engine, prefs: SharedPreferences, today: () -> LocalDate, now: (
 @Composable
 fun App(
     engine: Engine, prefs: SharedPreferences, today: () -> LocalDate,
-    now: () -> Long = { System.currentTimeMillis() }, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
+    now: () -> Long = ::wallTimeMillis, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
     bootCount: () -> Int? = LocalContext.current.let { context -> { context.bootCount() } },
 ) = App(prefs, today, now, monotonic, bootCount) { Result.success(engine) }
 
 @Composable
 internal fun App(
     prefs: SharedPreferences, today: () -> LocalDate,
-    now: () -> Long = { System.currentTimeMillis() }, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
+    now: () -> Long = ::wallTimeMillis, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
     bootCount: () -> Int? = LocalContext.current.let { context -> { context.bootCount() } },
     session: Long? = null, engineFor: @Composable (String) -> Result<Engine>?,
 ) {

@@ -24,6 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystem
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -100,7 +101,7 @@ class F33PlayerTest {
     @Test fun staleBloomIsReplacedWithoutChangingRecords() {
         val prefs = prepare("ru")
         val store = ProgressStore(prefs, "ru", bloomPrefs)
-        val now = System.currentTimeMillis()
+        val now = ShadowSystem.currentTimeMillis()
         val pending = BloomRun.start(engine("en"), seed = 42L, now = now)
         checkNotNull(runBlocking { store.saveBloom(BloomSave(pending, Stamp(now, 0, null)), false, null) })
         val records = "[[250,\"2026-11-29\"]]"

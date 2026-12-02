@@ -128,7 +128,10 @@ class F62PagesFinalTest {
             archiveState(2, "Unplayed")
             click("archive:1")
             await("wheel")
-            for (word in engine.daily(0).words) motionTrace(word.word)
+            for (word in engine.daily(0).words) {
+                if (motionTagExists("result")) break
+                motionTrace(word.word)
+            }
             await("result")
             click("home")
             click("archive")

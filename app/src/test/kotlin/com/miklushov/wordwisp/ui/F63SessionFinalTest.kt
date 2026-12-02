@@ -28,6 +28,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowAudioTrack
+import org.robolectric.shadows.ShadowSystem
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -140,7 +141,7 @@ class F63SessionFinalTest {
     }
 
     private fun bloomSave(): BloomSave {
-        val wall = System.currentTimeMillis()
+        val wall = ShadowSystem.currentTimeMillis()
         val run = BloomRun.start(app.assets.readEngine("en"), 63L, wall).copy(score = 180)
         return BloomSave(run, Stamp(wall, SystemClock.elapsedRealtime(), null))
     }

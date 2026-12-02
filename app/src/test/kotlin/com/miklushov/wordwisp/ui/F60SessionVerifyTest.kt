@@ -36,6 +36,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAudioTrack
 import org.robolectric.shadows.ShadowPausedSystemClock
+import org.robolectric.shadows.ShadowSystem
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -360,7 +361,7 @@ class F60SessionVerifyTest {
         assertEquals(uptime, SystemClock.uptimeMillis())
         assertEquals(20_000, SystemClock.elapsedRealtime() - elapsed)
         // In the paused clock shadow, deep sleep advances only elapsedRealtime.
-        val observed = Stamp(System.currentTimeMillis(), SystemClock.elapsedRealtime(), app.bootCount())
+        val observed = Stamp(ShadowSystem.currentTimeMillis(), SystemClock.elapsedRealtime(), app.bootCount())
         assertTrue("The wall clock is still on the previous day", observed.wall < midnight)
         assertEquals(42, observed.boot)
         assertEquals(midnight + 2_000, fixture.run.advance(fixture.time(observed)).ended)
@@ -372,7 +373,7 @@ class F60SessionVerifyTest {
         }
     }
 
-    private fun save(hp: Double = .5, wall: Long = System.currentTimeMillis()): BloomSave {
+    private fun save(hp: Double = .5, wall: Long = ShadowSystem.currentTimeMillis()): BloomSave {
         val run = BloomRun.start(app.assets.readEngine("en"), seed = 60L, now = wall)
         return BloomSave(run.copy(hp = hp, score = 175),
             Stamp(wall, SystemClock.elapsedRealtime(), app.bootCount()))

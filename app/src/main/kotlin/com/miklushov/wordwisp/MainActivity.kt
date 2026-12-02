@@ -38,12 +38,14 @@ class MainActivity : ComponentActivity() {
         language?.let { EngineAssets.load(app, it) }
         if (savedInstanceState == null) {
             ProgressStore.closeSession(prefs, bloomPrefs, language) {
-                Stamp(Calendar.getInstance().timeInMillis, SystemClock.elapsedRealtime(), app.bootCount())
+                Stamp(wallTimeMillis(), SystemClock.elapsedRealtime(), app.bootCount())
             }
         }
         val session = bloomPrefs.getLong(SESSION_GENERATION, 0)
         setContent {
-            App(prefs, LocalDate::now, session = session) { language ->
+            App(prefs, today = {
+                Instant.ofEpochMilli(wallTimeMillis()).atZone(ZoneId.systemDefault()).toLocalDate()
+            }, session = session) { language ->
                 key(language) {
                     val loaded by produceState<Result<Engine>?>(null, language) {
                         value = EngineAssets.load(app, language).await()
@@ -54,6 +56,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+internal fun wallTimeMillis() = Calendar.getInstance().timeInMillis
 
 internal object EngineAssets {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

@@ -33,6 +33,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowArscAssetManager14
+import org.robolectric.shadows.ShadowSystem
 import org.robolectric.util.ReflectionHelpers.ClassParameter.from
 
 @OptIn(ExperimentalTestApi::class)
@@ -58,7 +59,7 @@ class F32PlayerTest {
     }
 
     @Test fun staleBloomRunIsCyrillic() = russianApp(seed = { store ->
-        val now = System.currentTimeMillis()
+        val now = ShadowSystem.currentTimeMillis()
         val run = BloomRun.start(assets.readEngine("en"), seed = 42L, now = now)
         val stamp = Stamp(now, SystemClock.elapsedRealtime(), null)
         checkNotNull(runBlocking { store.saveBloom(BloomSave(run, stamp), record = false, confirmed = null) })
