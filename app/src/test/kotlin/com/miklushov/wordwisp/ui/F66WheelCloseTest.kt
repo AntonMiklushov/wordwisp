@@ -42,11 +42,15 @@ import org.robolectric.util.ReflectionHelpers
 @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi", shadows = [F56WheelPath::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class F66WheelCloseTest {
-    @Test fun liftSelectsAfterStoppingInTheOuterRingOfAPassedLetter() = checkOuterStop(dwell = false)
+    @Test fun liftKeepsTheDraftAfterRecedingFromAPassedLetter() = checkOuterStop(dwell = false, receding = true)
 
-    @Test fun dwellSelectsAfterStoppingInTheOuterRingOfAPassedLetter() = checkOuterStop(dwell = true)
+    @Test fun dwellKeepsTheDraftAfterRecedingFromAPassedLetter() = checkOuterStop(dwell = true, receding = true)
 
-    private fun checkOuterStop(dwell: Boolean) {
+    @Test fun liftSelectsAfterApproachingTheOuterRing() = checkOuterStop(dwell = false, receding = false)
+
+    @Test fun dwellSelectsAfterApproachingTheOuterRing() = checkOuterStop(dwell = true, receding = false)
+
+    private fun checkOuterStop(dwell: Boolean, receding: Boolean) {
         val misses = mutableListOf<String>()
         for (step in listOf(16L, 8L)) withWheel(step) { points, submissions ->
             val target = points[1]
@@ -54,7 +58,7 @@ class F66WheelCloseTest {
             val tangent = Offset(-outward.y, outward.x)
             val radius = 25.5f * 319 / 300
             val closest = target + outward * (1.07f * radius)
-            val stop = closest + tangent * 18f
+            val stop = closest + tangent * (if (receding) 18f else -18f)
             val stopDistance = (stop - target).getDistance()
             check(stopDistance in radius..1.3f * radius)
 
@@ -62,7 +66,7 @@ class F66WheelCloseTest {
             wheel.performTouchInput {
                 down(points[0])
                 moveTo(closest - tangent * 50f, delayMillis = step)
-                moveTo(closest, delayMillis = step)
+                if (receding) moveTo(closest, delayMillis = step)
                 moveTo(stop, delayMillis = step)
             }
             mainClock.advanceTimeByFrame()
@@ -72,8 +76,9 @@ class F66WheelCloseTest {
             wheel.performTouchInput { up() }
             mainClock.advanceTimeByFrame()
             val result = if (dwell) held else submissions.single()
-            if (result != "ST") misses += "${step}ms, stopped %.2fpx from T (limit %.2fpx): %s"
-                .format(stopDistance, 1.3f * radius, result)
+            val expected = if (receding) "S" else "ST"
+            if (result != expected) misses += "${step}ms, stopped %.2fpx from T (limit %.2fpx), expected %s, submitted %s"
+                .format(stopDistance, 1.3f * radius, expected, result)
         }
         assertTrue(misses.joinToString("\n"), misses.isEmpty())
     }
