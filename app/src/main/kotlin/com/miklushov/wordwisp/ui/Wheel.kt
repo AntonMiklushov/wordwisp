@@ -790,31 +790,22 @@ private fun Path.joinPath(joint: Offset, from: Offset, h1: Float, to: Offset, h2
     val a = from - joint
     val b = to - joint
     val turn = a.cross(b)
-    if (turn == 0f || a.dot(b) <= 0f || minOf(h1, h2) <= 0f) return
+    val h = minOf(h1, h2)
+    if (turn == 0f || h <= 0f) return
     val lengthA = a.getDistance()
     val lengthB = b.getDistance()
     val u = a / lengthA
     val v = b / lengthB
-    val side = sign(turn)
-    val edgeA = Offset(-u.y, u.x) * (h1 * side)
-    val edgeB = Offset(v.y, -v.x) * (h2 * side)
-    val sine = u.cross(v)
-    if (abs(sine) < .00001f) return
-    val alongA = (edgeB - edgeA).cross(v) / sine
-    val alongB = (edgeB - edgeA).cross(u) / sine
-    val endA = lengthA + h1
-    val endB = lengthB + h2
-    if (alongA !in 0f..endA && alongB !in 0f..endB) return
-    // A backward setback would reverse the patch's winding over the shorter tube.
-    if (alongA > endA || alongB > endB) return
-    val corner = joint + edgeA + u * alongA
-    val t = .6f * minOf(h1, h2) * (1f + u.dot(v)) / abs(sine)
-    val aEnd = joint + edgeA + u * (alongA + t).coerceIn(0f, endA)
-    val bEnd = joint + edgeB + v * (alongB + t).coerceIn(0f, endB)
-    val start = if (turn > 0f) bEnd else aEnd
-    val end = if (turn > 0f) aEnd else bEnd
-    moveTo(start.x, start.y)
-    quadraticTo(corner.x, corner.y, end.x, end.y)
-    lineTo(joint.x, joint.y)
+    if (u.dot(v) <= -.5f) return
+    val sinHalf = (u - v).getDistance() / 2f
+    if (sinHalf <= 0f) return
+    val s = minOf(1.5f * h / sinHalf, lengthA, lengthB)
+    val first = joint + (if (turn < 0f) u else v) * s
+    val second = joint + (if (turn < 0f) v else u) * s
+    val middle = (first + second) / 2f
+    val control = middle + (joint - middle) * .05f
+    moveTo(joint.x, joint.y)
+    lineTo(first.x, first.y)
+    quadraticTo(control.x, control.y, second.x, second.y)
     close()
 }
