@@ -79,8 +79,12 @@ internal fun App(
     prefs: SharedPreferences, today: () -> LocalDate,
     now: () -> Long = { System.currentTimeMillis() }, monotonic: () -> Long = { SystemClock.elapsedRealtime() },
     bootCount: () -> Int? = LocalContext.current.let { context -> { context.bootCount() } },
-    engineFor: @Composable (String) -> Result<Engine>?,
+    bloomCleanup: Deferred<Unit>? = null, engineFor: @Composable (String) -> Result<Engine>?,
 ) {
+    val bloomReady by produceState(bloomCleanup?.isCompleted != false, bloomCleanup) {
+        bloomCleanup?.await()
+        value = true
+    }
     val context = LocalContext.current
     val bloomPrefs = remember(context, prefs) { context.bloomPreferences(prefs) }
     var language by remember(prefs, bloomPrefs) { mutableStateOf(prefs.gameLanguage(bloomPrefs)) }
@@ -184,14 +188,15 @@ internal fun App(
                 "tutorial" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
                 else TutorialScreen(engine, palette, closeTutorial)
                 "home" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
-                else HomeScreen(engine, store, date, palette, solved = store::hasDailyResult) { destination ->
+                else HomeScreen(engine, store, date, palette, bloomReady, solved = store::hasDailyResult) { destination ->
                     if (destination == "daily") {
                         val launch = today()
                         open(if (launch < launchDate) "preview:0" else "daily:${launch.dailyIndex()}")
                     } else open(destination)
                 }
                 "bloom" -> {
-                    if (engine == null) Loading(engineResult, R.string.bloom_unavailable)
+                    if (!bloomReady) Loading(R.string.loading)
+                    else if (engine == null) Loading(engineResult, R.string.bloom_unavailable)
                     else BloomScreen(engine, store, now, monotonic, bootCount, home) { open("home", dismissBloom = true) }
                 }
                 "custom" -> if (engine == null) Loading(engineResult, R.string.puzzle_unavailable)
@@ -211,7 +216,8 @@ internal fun App(
                         }
                     }
                 }
-                "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
+                "stats" -> if (!bloomReady) Loading(R.string.loading)
+                else StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
                 "settings" -> Page("settings-screen", palette, stringResource(R.string.settings), bottomAligned = true) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val grouped = maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.2f
@@ -977,7 +983,7 @@ private fun growthDelays(words: List<List<Cell>>, kept: Set<Cell>): Map<Cell, In
 private fun reducedBoardMotion() = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
 
 // Keep a brief cross-fade when the system disables movement.
-private object FadeDuration : MotionDurationScale { override val scaleFactor = 1f }
+internal object FadeDuration : MotionDurationScale { override val scaleFactor = 1f }
 
 private fun motionFraction(time: Float, start: Int, duration: Int) =
     FastOutSlowInEasing.transform(((time - start) / duration).coerceIn(0f, 1f))

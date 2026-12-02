@@ -43,7 +43,7 @@ private data class DailyPreview(val cells: Set<Cell>, val filled: Set<Cell>, val
 
 @Composable
 internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, palette: Palette,
-                        solved: (Int) -> Boolean, open: (String) -> Unit) {
+                        bloomReady: Boolean, solved: (Int) -> Boolean, open: (String) -> Unit) {
     val day = date.dailyIndex()
     val route = if (date < launchDate) "preview:0" else "daily:$day"
     val daily by key(engine, store, date) {
@@ -63,7 +63,7 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
             DailyPreview(cells, filled, status, result?.seconds)
         }
     }
-    val best = remember(store) { store.bloomScores().firstOrNull()?.score }
+    val best = remember(store, bloomReady) { if (bloomReady) store.bloomScores().firstOrNull()?.score else null }
     val dark = LocalGameSettings.current.dark()
     val tier = when (day % 7) {
         0, 1 -> Tier.EASY

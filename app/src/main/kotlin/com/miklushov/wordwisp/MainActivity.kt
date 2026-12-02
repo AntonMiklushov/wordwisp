@@ -48,10 +48,9 @@ class MainActivity : ComponentActivity() {
         }
         val cleanup = sessionClosures[prefs]
         setContent {
-            App(prefs, LocalDate::now) { language ->
+            App(prefs, LocalDate::now, bloomCleanup = cleanup) { language ->
                 key(language) {
                     val loaded by produceState<Result<Engine>?>(null, language) {
-                        cleanup?.await()
                         value = EngineAssets.load(app, language).await()
                     }
                     loaded
@@ -187,7 +186,7 @@ internal class ProgressStore(
             edit.apply()
             return bloomCheckpoints.async {
                 for (code in listOf("en", "ru")) {
-                    ProgressStore(prefs, code, bloomPrefs).endBloom(clock, discardOnFailure = true)
+                    ProgressStore(prefs, code, bloomPrefs).endBloom(clock, coldStart = true)
                 }
             }
         }
@@ -421,20 +420,26 @@ internal class ProgressStore(
         bloomWrites.withLock { writeBloom(state, record, confirmed) }
 
     suspend fun endBloom(
-        clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true, discardOnFailure: Boolean = false,
+        clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true, coldStart: Boolean = false,
     ) {
         withContext(Dispatchers.IO) {
             bloomWrites.withLock {
                 try {
-                    val current = visible ?: savedBloom() ?: return@withLock
-                    if (current.run.ended != null) return@withLock
+                    val current = visible ?: savedBloom()
+                    if (current == null || current.run.ended != null) {
+                        if (coldStart) {
+                            if (bloomSnapshot("bloom-run")?.run?.ended == null) clearBloom()
+                            else bloomFile.edit().remove(prefKey("bloom-confirmed")).apply()
+                        }
+                        return@withLock
+                    }
                     val stamp = clock()
                     val run = current.run.advance(current.time(stamp))
                     if (run.ended == null && !abandon) return@withLock
                     val ended = if (run.ended != null) run else run.copy(hp = 0.0, ended = run.at)
                     writeBloom(current.update(ended, stamp), true, null, consume = abandon)
                 } catch (failure: Exception) {
-                    if (!discardOnFailure) throw failure
+                    if (!coldStart) throw failure
                     currentCoroutineContext().ensureActive()
                     runCatching { clearBloom() }
                 }

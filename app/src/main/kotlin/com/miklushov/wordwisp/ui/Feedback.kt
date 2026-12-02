@@ -73,6 +73,7 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
 private class ClickPlayer {
     private var bank = emptyMap<Beat, List<AudioTrack?>>()
     private var fallback: AudioTrack? = null
+    private val allocated = mutableSetOf<AudioTrack>()
     @Volatile private var closed = false
 
     fun prepare() {
@@ -82,7 +83,7 @@ private class ClickPlayer {
             }
         }
         synchronized(this) {
-            if (closed) tracks.values.flatten().forEach { it?.release() } else bank = tracks
+            if (!closed) bank = tracks
         }
     }
 
@@ -91,7 +92,7 @@ private class ClickPlayer {
         if (closed) return
         val clips = bank[beat]
         val track = if (clips != null) clips[index.coerceIn(0, clips.lastIndex)] else {
-            fallback?.stopAndRelease()
+            fallback?.let(::release)
             // The first tap can arrive before the asynchronous bank is ready.
             loadClip(synthesize(beat, index.coerceIn(0, 7)), immediate = true).also { fallback = it }
         } ?: return
@@ -105,41 +106,50 @@ private class ClickPlayer {
     @Synchronized
     fun close() {
         closed = true
-        bank.values.flatten().filterNotNull().forEach(AudioTrack::stopAndRelease)
-        fallback?.stopAndRelease()
+        allocated.forEach(AudioTrack::stopAndRelease)
+        allocated.clear()
         fallback = null
         bank = emptyMap()
+    }
+
+    @Synchronized
+    private fun release(track: AudioTrack) {
+        if (allocated.remove(track)) track.stopAndRelease()
+    }
+
+    private fun loadClip(pcm: ShortArray, immediate: Boolean = false): AudioTrack? {
+        val bytes = pcm.size * 2
+        // Register the track before writing PCM so ON_STOP can release it during the write.
+        val track = synchronized(this) {
+            if (closed) return null
+            runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(bytes)
+                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                    .build()
+            }.getOrNull()?.also(allocated::add)
+        } ?: return null
+        val loaded = runCatching {
+            if (immediate) {
+                val buffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+                buffer.asShortBuffer().put(pcm)
+                track.write(buffer, bytes, AudioTrack.WRITE_NON_BLOCKING) == bytes
+            } else track.write(pcm, 0, pcm.size) == pcm.size
+        }.getOrDefault(false)
+        if (loaded) return track
+        release(track)
+        return null
     }
 }
 
 private fun AudioTrack.stopAndRelease() {
     runCatching { stop() }
     release()
-}
-
-private fun loadClip(pcm: ShortArray, immediate: Boolean = false): AudioTrack? {
-    val bytes = pcm.size * 2
-    val track = runCatching {
-        AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(bytes)
-            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-            .build()
-    }.getOrNull() ?: return null
-    val loaded = runCatching {
-        if (immediate) {
-            val buffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
-            buffer.asShortBuffer().put(pcm)
-            track.write(buffer, bytes, AudioTrack.WRITE_NON_BLOCKING) == bytes
-        } else track.write(pcm, 0, pcm.size) == pcm.size
-    }.getOrDefault(false)
-    if (loaded) return track
-    track.release()
-    return null
 }
 
 private class Biquad(frequency: Double, twiceQ: Double, private val bandPass: Boolean) {

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.miklushov.wordwisp.R
+import kotlinx.coroutines.withContext
 
 internal class GameMenuState {
     var mounted by mutableStateOf(false)
@@ -66,16 +67,18 @@ internal fun GameMenuSheet(p: Palette, menu: GameMenuState, home: () -> Unit, re
         close()
     }
 
+    val slide = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
     BackHandler { dismiss() }
     LaunchedEffect(menu.open) {
-        progress.animateTo(if (menu.open) 1f else 0f, tween(185))
+        val target = if (menu.open) 1f else 0f
+        if (slide) progress.animateTo(target, tween(185))
+        else withContext(FadeDuration) { progress.animateTo(target, tween(150)) }
         if (!menu.open) {
             menu.mounted = false
             afterClose?.invoke()
         }
     }
 
-    val slide = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
     Popup(Alignment.Center, onDismissRequest = { dismiss() }, properties = PopupProperties(focusable = true)) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { alpha = progress.value },
             contentAlignment = Alignment.BottomCenter) {
