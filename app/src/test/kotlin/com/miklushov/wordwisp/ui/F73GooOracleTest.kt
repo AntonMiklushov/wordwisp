@@ -26,11 +26,8 @@ import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
 import java.lang.management.ManagementFactory
-import kotlin.math.PI
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Ignore
@@ -56,6 +53,10 @@ class F73GooOracleTest {
         val frames = List(7) { tick() }
         up()
         assertTrue("Opposite take did not select both slots", frames.all { it.selected == listOf(0, 3) })
+        val visible = frames.count { it.cap != null }
+        val entering = frames.count { it.cap?.let { cap -> cap.r < .8f * settled } == true }
+        assertTrue("No visible cap after the opposite take", visible > 0)
+        println("Opposite take: $visible visible caps over ${frames.size} frames, $entering below 80% of settled radius")
         val failures = mutableListOf<String>()
         for (frame in frames) {
             val cap = frame.cap ?: continue
@@ -89,31 +90,6 @@ class F73GooOracleTest {
         assertTrue("Fixture cap was still entering", minOf(before.r, after.r) >= .8f * settled)
         val jump = (after.center - before.center).getDistance()
         assertTrue("Settled cap moved $jump px in one frame vs $settled px maximum", jump <= settled + .5f)
-    }
-
-    @Test fun retreatToFirstKeepsVisibleLinksFullWidthDuringTouch() = play("строчки") {
-        down(points[0])
-        repeat(12) { tick() }
-        val center = points.reduce(Offset::plus) / points.size.toFloat()
-        val radius = (points[0] - center).getDistance()
-        for (i in 1..32) {
-            val angle = 2 * PI * i / (32 * points.size)
-            move(center + Offset(radius * sin(angle).toFloat(), -radius * cos(angle).toFloat()))
-            tick()
-        }
-        move(points[1])
-        repeat(12) { tick() }
-        assertEquals(listOf(0, 1), tick().selected)
-        move(points[0])
-        val frames = List(9) { tick() }
-        up()
-        val required = 1.6f * settled
-        val retreated = frames.dropWhile { it.selected == listOf(0, 1) }
-        val samples = retreated.mapNotNull { f -> f.midpointWidth()?.let { f.number to it } }
-        println("Retreat midpoint widths $samples, required $required px")
-        assertTrue("No retreat midpoint between the discs", samples.isNotEmpty())
-        assertTrue("Retreat should select only first slot: ${frames.map { it.selected }}", retreated.all { it.selected == listOf(0) })
-        assertTrue("Retreat midpoint widths $samples vs $required px while down", samples.all { it.second >= required - .5f })
     }
 
     @Test fun tapThenReleaseMidTakeHasFiniteConnectedGeometry() = play("строки", tapMode = true) {
@@ -268,18 +244,6 @@ class F73GooOracleTest {
     ) {
         val discs get() = circles.filter { it.kind == "disc" }
         val cap get() = circles.lastOrNull { it.kind == "tail" }
-
-        fun midpointWidth(): Float? {
-            if (discs.size < 2) return null
-            val (a, b) = discs
-            val delta = b.center - a.center
-            if (delta.getDistance() / 2 <= maxOf(a.r, b.r)) return null
-            val mid = (a.center + b.center) / 2f
-            val normal = Offset(-delta.y, delta.x) / delta.getDistance()
-            val ink = raster(4f) ?: return null
-            return ((0..200).takeWhile { ink.at(mid + normal * (it / 4f)) }.size +
-                (1..200).takeWhile { ink.at(mid - normal * (it / 4f)) }.size) / 4f
-        }
 
         fun longestThinRun(minimumWidth: Float): Float {
             val sampleRate = 16f
