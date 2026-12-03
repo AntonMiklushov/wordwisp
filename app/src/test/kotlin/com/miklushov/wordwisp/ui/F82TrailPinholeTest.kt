@@ -6,6 +6,13 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import java.io.File
 import java.util.Locale
 import kotlin.math.PI
@@ -22,40 +29,133 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "ru-rRU-w320dp-h640dp-port-night-mdpi", shadows = [F56WheelPath::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class F82TrailPinholeTest {
-    @Test fun settledHolesHoldAFourUnitDisc() {
-        val failures = mutableListOf<String>()
-        val pngDir = System.getenv("F82_HOLE_PNG_DIR")?.let(::File)
+    @Test fun settledHolesHoldADiscLargerThanEightUnits() = checkSettledHoles(heldOut = false)
+
+    @Test fun heldOutSettledHolesHoldADiscLargerThanEightUnits() = checkSettledHoles(heldOut = true)
+
+    private fun checkSettledHoles(heldOut: Boolean) {
+        val suite = if (heldOut) "held-out" else "reference"
+        val pngDir = if (heldOut) null else System.getenv("F82_HOLE_PNG_DIR")?.let(::File)
+        val bands = IntArray(4)
+        var checked = 0
+        var failed = 0
+        var seed = 0x82C011
+        fun draw(bound: Int): Int {
+            seed = seed xor (seed shl 13)
+            seed = seed xor (seed ushr 17)
+            seed = seed xor (seed shl 5)
+            return (seed ushr 1) % bound
+        }
         for (letters in listOf("струя", "строки", "строчки", "листопад")) {
             val slots = letters.indices.toList()
             val half = slots.size / 2
-            val interleaved = List(slots.size) { i -> i / 2 + if (i % 2 == 1) half else 0 }
-                .take(2 * half) + slots.drop(2 * half)
-            F80TrailContinuityTest().play(letters) { trace ->
-                for (order in listOf(slots, interleaved)) for (count in 3..slots.size) {
-                    val route = order.take(count)
-                    trace.select(route)
-                    val angle = 2 * PI * route.last() / slots.size
-                    trace.at(Offset(sin(angle).toFloat(), -cos(angle).toFloat()) * 96f)
-                    // The hit targets have rounded layout coordinates. Use the drawn letter centre.
-                    val tip = F56WheelPath.latest().last { it.kind == "disc" }
-                    val frame = trace.at(trace.units(Offset(tip.x, tip.y)))
-                    val holes = checkHoles(frame.path, trace.unit, "${slots.size}-${route.joinToString("")}", pngDir)
-                    val label = "F82 ${slots.size} letters $route: ${holes.total} holes, ${holes.small} under 4u"
-                    println(label)
-                    if (holes.small > 0) failures += label
-                    trace.up()
+            val interleaved = List(2 * half) { i -> i / 2 + if (i % 2 == 1) half else 0 } + slots.drop(2 * half)
+            val lengths = 3..slots.size
+            val reference = listOf(slots, interleaved).flatMap { order -> lengths.map(order::take) }
+            val routes = if (!heldOut) reference else buildList {
+                val seen = reference.toMutableSet()
+                repeat(60) { index ->
+                    val length = lengths.first + index % lengths.count()
+                    while (true) {
+                        val available = slots.toMutableList()
+                        val route = List(length) { available.removeAt(draw(available.size)) }
+                        if (seen.add(route)) {
+                            add(route)
+                            break
+                        }
+                    }
                 }
             }
+            try {
+                F80TrailContinuityTest().play(letters) { trace ->
+                    val touch = if (heldOut) HeldOutTouch(trace, slots) else null
+                    for (route in routes) {
+                        val path = if (touch != null) touch.settle(route) else {
+                            trace.select(route)
+                            val angle = 2 * PI * route.last() / slots.size
+                            trace.at(Offset(sin(angle).toFloat(), -cos(angle).toFloat()) * 96f)
+                            val tip = F56WheelPath.latest().last { it.kind == "disc" }
+                            trace.at(trace.units(Offset(tip.x, tip.y))).path
+                        }
+                        val label = if (heldOut) suite else "${slots.size}-${route.joinToString("")}"
+                        val holes = checkHoles(path, trace.unit, label, pngDir) { radius ->
+                            bands[when {
+                                radius <= 2f -> 0
+                                radius <= LIMIT -> 1
+                                radius <= 12f -> 2
+                                else -> 3
+                            }]++
+                        }
+                        if (holes.small > 0) failed++
+                        checked++
+                        if (touch != null) touch.up() else trace.up()
+                    }
+                }
+            } catch (error: AssertionError) {
+                if (!heldOut) throw error
+                throw heldOutFailure(slots.size, checked, error)
+            } catch (error: Exception) {
+                if (!heldOut) throw error
+                throw heldOutFailure(slots.size, checked, error)
+            }
         }
-        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        assertEquals(if (heldOut) 240 else 36, checked)
+        val summary = "F82 $suite: $failed/$checked selections fail, hole bands <=2, (2,8], (8,12], >12: ${bands.toList()}"
+        println(summary)
+        assertTrue(summary, failed == 0)
     }
 
-    @Test fun injectedOneUnitHoleFailsAndFiveUnitHolePasses() {
-        for (radius in listOf(1f, 5f)) {
+    // Fixture failures can contain touch coordinates, so keep only the error type and stack location.
+    private fun heldOutFailure(wheelSize: Int, checked: Int, error: Throwable) = AssertionError(
+        "F82 held-out measurement failed on the $wheelSize-letter wheel after $checked selections " +
+            "(${error.javaClass.simpleName} at ${error.stackTrace.firstOrNull { it.className.startsWith(javaClass.name) }})",
+    )
+
+    private class HeldOutTouch(trace: F80TrailContinuityTest.Trace, slots: List<Int>) {
+        private val ui = trace.javaClass.getDeclaredField("ui").apply { isAccessible = true }.get(trace) as ComposeUiTest
+        private val wheel = ui.motionTag("wheel")
+        private val bounds = wheel.fetchSemanticsNode().boundsInRoot
+        private val glyphs = slots.map { ui.motionTag("letter:$it") }
+        private val points = glyphs.map { it.fetchSemanticsNode().boundsInRoot.center - bounds.topLeft }
+
+        fun settle(route: List<Int>): Path {
+            wheel.performTouchInput { down(points[route.first()]) }
+            for (slot in route.drop(1)) {
+                // A radial move avoids accidentally selecting an intervening letter on a direct chord.
+                wheel.performTouchInput {
+                    moveTo(center)
+                    moveTo(points[slot])
+                }
+            }
+            ui.mainClock.advanceTimeBy(400)
+            ui.onRoot().captureToImage().asAndroidBitmap().recycle()
+            val tip = ui.runOnUiThread { F56WheelPath.latest().last { it.kind == "disc" } }
+            wheel.performTouchInput { moveTo(Offset(tip.x, tip.y)) }
+            ui.mainClock.advanceTimeBy(400)
+            ui.onRoot().captureToImage().asAndroidBitmap().recycle()
+            val discs = ui.runOnUiThread { F56WheelPath.latest().filter { it.kind == "disc" } }
+            assertEquals(route.sorted(), glyphs.indices.filter {
+                glyphs[it].fetchSemanticsNode().config[SemanticsProperties.Selected]
+            })
+            assertEquals(route, discs.map { disc ->
+                points.indices.minBy { (points[it] - Offset(disc.x, disc.y)).getDistanceSquared() }
+            })
+            return ui.runOnUiThread { checkNotNull(F56WheelPath.latestPath()) }
+        }
+
+        fun up() {
+            wheel.performTouchInput { up() }
+            ui.mainClock.advanceTimeBy(600)
+        }
+    }
+
+    @Test fun injectedHolesOfRadiusOneFiveAndEightFailAndTenPasses() {
+        for (radius in listOf(1f, 5f, 8f, 10f)) {
             val path = Path().apply {
                 addCircle(0f, 0f, 20f, Path.Direction.CW)
                 addCircle(.035f, .07f, radius, Path.Direction.CCW)
@@ -63,15 +163,18 @@ class F82TrailPinholeTest {
             val measured = checkHoles(path, 1f, "control-$radius") { inradius ->
                 assertTrue("Injected radius ${radius}u measured as ${inradius}u", kotlin.math.abs(inradius - radius) < .15f)
             }
-            println("F82 injected radius ${radius}u: ${measured.total} holes, ${measured.small} under 4u")
-            assertEquals("Injected radius ${radius}u", Holes(1, if (radius < 4f) 1 else 0), measured)
+            assertEquals("Injected radius ${radius}u", Holes(1, if (radius <= LIMIT) 1 else 0), measured)
         }
+    }
+
+    private companion object {
+        const val LIMIT = 8f
     }
 
     private data class Holes(val total: Int, val small: Int)
 
     private fun checkHoles(
-        path: Path, unit: Float, frame: String, pngDir: File? = null, checkRadius: (Float) -> Unit = {},
+        path: Path, unit: Float, frame: String, pngDir: File? = null, recordRadius: (Float) -> Unit,
     ): Holes {
         val samples = 8
         val scale = samples / unit
@@ -121,28 +224,6 @@ class F82TrailPinholeTest {
         }
 
         flood(0)
-        val radius = 4 * samples
-        // Test a Euclidean disc against the occupied pixel squares, row by row.
-        val reach = IntArray(radius + 1) { dy ->
-            (0..radius).last { dx ->
-                val x = (dx - .5f).coerceAtLeast(0f)
-                val y = (dy - .5f).coerceAtLeast(0f)
-                x * x + y * y < radius * radius
-            }
-        }
-        fun fits(i: Int): Boolean {
-            val x = i % width
-            val y = i / width
-            if (x < radius || x + radius >= width || y < radius || y + radius >= height) return false
-            if (!background[i - radius] || !background[i + radius] ||
-                !background[i - radius * width] || !background[i + radius * width]) return false
-            for (dy in -radius..radius) {
-                val row = i + dy * width
-                val dx = reach[kotlin.math.abs(dy)]
-                if ((row - dx..row + dx).any { !background[it] }) return false
-            }
-            return true
-        }
         // Horizontal distance to the closest occupied square, in half pixels.
         val horizontal = lazy {
             IntArray(pixels.size).also { distances ->
@@ -209,11 +290,10 @@ class F82TrailPinholeTest {
                 if (!remaining[i]) continue
                 val size = flood(i)
                 total++
-                val undersized = (0 until size).none { fits(queue[it]) }
-                if (undersized) small++
                 val radiusUnits = inradius(size)
-                check(undersized == (radiusUnits < 4f)) { "$frame hole $total: radius disagrees with disc check" }
-                checkRadius(radiusUnits)
+                val undersized = radiusUnits <= LIMIT
+                if (undersized) small++
+                recordRadius(radiusUnits)
 
                 var alpha = 255
                 var left = width
@@ -238,7 +318,7 @@ class F82TrailPinholeTest {
                 val name = "$frame-h$total"
                 val area = size.toDouble() / (samples * samples)
                 println(String.format(Locale.ROOT, "F82 %s area=%.4f u² radius=%.4f u phoneAlpha=%d/255 %s",
-                    name, area, radiusUnits, alpha, if (undersized) "under 4u" else "pass"))
+                    name, area, radiusUnits, alpha, if (undersized) "at most 8u" else "pass"))
                 if (pngDir != null) {
                     check(pngDir.mkdirs() || pngDir.isDirectory)
                     saveCrop(bitmap, File(pngDir, "$name-8.png"), left, top, right, bottom, 3 * samples)
