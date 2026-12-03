@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -24,11 +24,9 @@ import org.robolectric.annotation.Config
 class F7PlayerTest {
     @Test fun backingOutAfterFinalInputStillCreditsDaily() = withApp { session ->
         open("daily", "game")
-        val total = session.engine.daily(0).words.flatMap { it.cells() }.toSet().size
-        while (shownCells() < total - 1) tag("hint").performClick()
-        val lastHint = checkNotNull(tag("hint").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val lastWord = motionSelect(motionSolveAllButLast(session.engine.daily(0)))
         runOnIdle {
-            lastHint()
+            lastWord()
             requireNotNull(activity).onBackPressedDispatcher.onBackPressed()
             session.date = launch.plusDays(1)
         }
@@ -44,20 +42,20 @@ class F7PlayerTest {
     }
 
     @Test fun revealedLettersKeepTheirPositionsForTalkBack() = withApp { session ->
-        open("daily", "game")
-        val words = session.engine.daily(0).words
-        val cells = words.flatMap { it.cells() }.toSet()
+        // Dailies have no hints, so the revealed cell comes from an Endless board.
+        open("tier:EASY", "game")
         tag("hint").performClick()
-        val revealed = cells.filter { cell ->
-            tag("cell:${cell.r}:${cell.c}").fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "Revealed"
-        }
+        val nodes = onAllNodes(SemanticsMatcher("crossword cell") {
+            it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("cell:") == true
+        }, useUnmergedTree = true).fetchSemanticsNodes()
+        fun at(node: SemanticsNode) = node.config[SemanticsProperties.TestTag].split(':').let { it[1].toInt() to it[2].toInt() }
+        val revealed = nodes.filter { it.config.getOrNull(SemanticsProperties.StateDescription) == "Revealed" }
         assertTrue(revealed.isNotEmpty())
         val cell = revealed.first()
-        val word = words.first { cell in it.cells() }
-        val letter = word.word[word.cells().indexOf(cell)].uppercaseChar()
-        val position = "Row ${cell.r - cells.minOf { it.r } + 1}, column ${cell.c - cells.minOf { it.c } + 1}"
-        val description = tag("cell:${cell.r}:${cell.c}").fetchSemanticsNode().config
-            .getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString()
+        val letter = cell.config[SemanticsProperties.Text].single().text
+        val (row, column) = at(cell)
+        val position = "Row ${row - nodes.minOf { at(it).first } + 1}, column ${column - nodes.minOf { at(it).second } + 1}"
+        val description = cell.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString()
         assertTrue("Expected the revealed letter $letter and $position, got [$description]",
             position in description && Regex("\\b$letter\\b").containsMatchIn(description))
     }
@@ -95,10 +93,6 @@ class F7PlayerTest {
     private fun ComposeUiTest.await(name: String) = waitUntil(timeoutMillis = 5_000) { exists(name) }
     private fun ComposeUiTest.open(from: String, to: String) { tag(from).performClick(); await(to) }
     private fun ComposeUiTest.text(name: String) = tag(name).fetchSemanticsNode().config[SemanticsProperties.Text].single().text
-    private fun ComposeUiTest.shownCells() = onAllNodes(SemanticsMatcher("visible crossword letter") {
-        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("cell:") == true &&
-            it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.isNotEmpty() }
-    }, useUnmergedTree = true).fetchSemanticsNodes().size
 
     private companion object {
         val launch: LocalDate = LocalDate.of(2026, 11, 30)

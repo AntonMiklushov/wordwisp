@@ -1,0 +1,7 @@
+<resources>
+    <!-- Matches the in-app background, so a cold start does not flash another color. -->
+    <color name="window_background">#F8FAFD</color>
+    <style name="Wordwisp" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

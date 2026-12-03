@@ -61,23 +61,21 @@ class F6PlayerTest {
 
     @Test fun previewSolveDoesNotConsumeLaunchDayStreak() = withApp(launch.minusDays(1)) { session ->
         open("daily", "game")
-        finishWithHints()
+        motionSolve(session.engine.daily(0))
         session.date = launch
         tag("home").performClick()
         tag("daily").performClick()
         waitUntil(timeoutMillis = 5_000) { exists("game") || exists("result") }
-        if (exists("game")) finishWithHints()
+        if (exists("game")) motionSolve(session.engine.daily(0))
         tag("home").performClick()
         assertEquals("The launch-day puzzle must still be eligible for a streak", "Streak 1", tag("streak").text())
     }
 
     @Test fun finalInputBeforeMidnightGetsCreditEvenIfTheResultRendersAfterMidnight() = withApp { session ->
         open("daily", "game")
-        val total = session.engine.daily(0).words.flatMap { it.cells() }.toSet().size
-        while (shownCells() < total - 1) tag("hint").performClick()
-        val lastHint = checkNotNull(tag("hint").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val lastWord = motionSelect(motionSolveAllButLast(session.engine.daily(0)))
         runOnIdle {
-            lastHint()
+            lastWord()
             session.date = launch.plusDays(1)
         }
         await("result")
@@ -85,10 +83,10 @@ class F6PlayerTest {
         assertEquals("Completion uses the local date of the last accepted input", "Streak 1", tag("streak").text())
     }
 
-    @Test fun anArchiveSolveCountsInStatsButDoesNotExtendTheStreak() = withApp(launch.plusDays(1)) {
+    @Test fun anArchiveSolveCountsInStatsButDoesNotExtendTheStreak() = withApp(launch.plusDays(1)) { session ->
         open("archive", "archive-screen")
         open("archive:1", "game")
-        finishWithHints()
+        motionSolve(session.engine.daily(0))
         tag("home").performClick()
         open("stats", "stats-screen")
         for ((id, value) in mapOf("played" to "1", "completed" to "1", "streak" to "0")) {
@@ -364,14 +362,6 @@ class F6PlayerTest {
     private fun realEngine(context: Context): Engine {
         fun read(name: String) = context.assets.open("$name.bin").use { it.readBytes() }
         return Engine(read("lexicon"), read("certified"), read("dailies"))
-    }
-
-    private fun ComposeUiTest.finishWithHints() {
-        repeat(80) {
-            if (exists("result")) return
-            tag("hint").performClick()
-        }
-        await("result")
     }
 
     private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)

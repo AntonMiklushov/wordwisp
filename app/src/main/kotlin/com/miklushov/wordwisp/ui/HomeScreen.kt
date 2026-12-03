@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.Layout
@@ -160,22 +161,8 @@ private fun DailyCard(day: Int, tier: Tier, data: DailyPreview?, wide: Boolean, 
         val previewDescription = stringResource(R.string.daily_preview)
         Canvas(Modifier.fillMaxWidth().height(if (wide) 236.dp else 164.dp).testTag("daily-preview")
             .semantics { contentDescription = previewDescription }.graphicsLayer { alpha = opacity }) {
-            val cells = data?.cells.orEmpty()
-            if (cells.isEmpty()) return@Canvas
-            val firstRow = cells.minOf(Cell::r)
-            val firstColumn = cells.minOf(Cell::c)
-            val rows = cells.maxOf(Cell::r) - firstRow + 1
-            val columns = cells.maxOf(Cell::c) - firstColumn + 1
-            val unit = minOf(size.width / (columns + 1), size.height / (rows + 1), 35.dp.toPx())
-            val origin = Offset((size.width - columns * unit) * .61f, (size.height - rows * unit) / 2)
-            val gap = unit * .16f
-            val tile = Size(unit - gap, unit - gap)
-            val radius = CornerRadius(unit * .2f)
-            for (cell in cells) {
-                val at = origin + Offset((cell.c - firstColumn) * unit, (cell.r - firstRow) * unit)
-                val filled = cell in data?.filled.orEmpty()
-                drawRoundRect(ink.copy(alpha = if (filled) .73f else .08f), at, tile, radius)
-                if (!filled) drawRoundRect(ink.copy(alpha = .55f), at, tile, radius, style = Stroke(1.2.dp.toPx()))
+            drawGridPreview(data?.cells.orEmpty(), ink, 35.dp.toPx(), .61f) { cell, _ ->
+                if (cell in data?.filled.orEmpty()) 1f else 0f
             }
         }
         HomeRow(Modifier.heightIn(min = 48.dp)) {
@@ -212,6 +199,28 @@ private fun DailyCard(day: Int, tier: Tier, data: DailyPreview?, wide: Boolean, 
             Label(status, 14, surface, Modifier.background(ink, CircleShape)
                 .padding(horizontal = 16.dp, vertical = 10.dp), bold = true, multiline = true)
         }
+    }
+}
+
+/** Draws a crossword silhouette; [fill] gets each cell and its diagonal index and returns 0 (outline) to 1 (filled). */
+internal fun DrawScope.drawGridPreview(
+    cells: Set<Cell>, ink: Color, maxUnit: Float, bias: Float = .5f, fill: (Cell, Int) -> Float,
+) {
+    if (cells.isEmpty()) return
+    val firstRow = cells.minOf(Cell::r)
+    val firstColumn = cells.minOf(Cell::c)
+    val rows = cells.maxOf(Cell::r) - firstRow + 1
+    val columns = cells.maxOf(Cell::c) - firstColumn + 1
+    val unit = minOf(size.width / (columns + 1), size.height / (rows + 1), maxUnit)
+    val origin = Offset((size.width - columns * unit) * bias, (size.height - rows * unit) / 2)
+    val gap = unit * .16f
+    val tile = Size(unit - gap, unit - gap)
+    val radius = CornerRadius(unit * .2f)
+    for (cell in cells) {
+        val at = origin + Offset((cell.c - firstColumn) * unit, (cell.r - firstRow) * unit)
+        val amount = fill(cell, cell.r - firstRow + cell.c - firstColumn)
+        drawRoundRect(ink.copy(alpha = .08f + .65f * amount), at, tile, radius)
+        if (amount < 1f) drawRoundRect(ink.copy(alpha = .55f * (1f - amount)), at, tile, radius, style = Stroke(1.2.dp.toPx()))
     }
 }
 

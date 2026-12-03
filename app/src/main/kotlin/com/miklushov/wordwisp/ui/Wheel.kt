@@ -208,7 +208,7 @@ internal fun PlayArea(
                 val canSubmit = inputEnabled && tracing && !touching
                 var wordModifier = if (tapMode) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("submit") else Modifier
                 if (tapMode || canSubmit) wordModifier = wordModifier.clickable(
-                    enabled = canSubmit, role = Role.Button, onClickLabel = stringResource(R.string.submit_word)) { finish(true) }
+                    interactionSource = null, indication = null, enabled = canSubmit, role = Role.Button, onClickLabel = stringResource(R.string.submit_word)) { finish(true) }
                 Label(word.ifEmpty { stringResource(R.string.submit) }, 24, p.onAccent, wordModifier.graphicsLayer {
                     uniformScale(shown)
                     alpha = if (tracing || word.isEmpty()) 1f else dismiss.value
