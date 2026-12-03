@@ -64,7 +64,7 @@ class F77CaptionsOracleTest {
 }
 
 private val boardSubtitle = Regex(
-    "(Daily|Кроссворд дня) [#№][0-9]+( · .+)?|Custom grid|Своя сетка|" +
+    "(Daily|Дейлик) [#№][0-9]+( · .+)?|Custom grid|Своя сетка|" +
         "(Easy|Medium|Hard|Expert|Лёгкий|Средний|Сложный|Эксперт)( [#№][0-9]+)?"
 )
 
