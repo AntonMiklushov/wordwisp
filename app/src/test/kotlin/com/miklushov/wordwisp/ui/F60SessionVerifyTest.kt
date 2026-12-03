@@ -284,10 +284,7 @@ class F60SessionVerifyTest {
         val menu = motionTag("game-menu").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val count = hasText("0/", substring = true)
         val hud = if (mode == "bloom") hasTestTag("hp") or hasTestTag("stage") or hasTestTag("score")
-        else hasText("Wordwisp") or count or
-            hasText("Daily", substring = true) or hasText("Кроссворд дня", substring = true) or
-            hasText("Medium", substring = true) or hasText("Средний", substring = true) or
-            hasText("Custom grid") or hasText("Своя сетка")
+        else count
         val matches = onAllNodes(hud and hasAnyAncestor(hasTestTag("game")), useUnmergedTree = true)
         val nodes = matches.fetchSemanticsNodes()
         if (mode == "bloom") {
@@ -296,6 +293,9 @@ class F60SessionVerifyTest {
             assertTrue("Expected a word counter in the $mode HUD", nodes.any(count::matches))
         }
         return buildList {
+            if (onAllNodes(gameCaption, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+                add("unexpected in-game caption")
+            }
             for ((index, node) in nodes.withIndex()) {
                 val bounds = node.boundsInRoot
                 val layouts = mutableListOf<TextLayoutResult>()

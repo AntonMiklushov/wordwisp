@@ -1,12 +1,11 @@
 <resources>
     <string name="game_language">Язык игры</string>
-    <string name="russian_rule_hint">В сетке — распространённые существительные в начальной форме. Другие слова и формы — бонус.</string>
     <string name="loading">Загрузка</string>
     <string name="puzzles_unavailable">Головоломки недоступны</string>
     <string name="puzzle_unavailable">Головоломка недоступна</string>
     <string name="bloom_unavailable">Расцвет недоступен</string>
-    <string name="daily">Кроссворд дня %1$s</string>
-    <string name="daily_number">Кроссворд дня №%1$d</string>
+    <string name="daily">Дейлик %1$s</string>
+    <string name="daily_number">Дейлик №%1$d</string>
     <string name="daily_title">№%1$d · %2$s</string>
     <string name="tier_level">%1$s №%2$d</string>
     <string name="level_number">№%1$d</string>
@@ -34,21 +33,19 @@
     <string name="upcoming">предстоит</string>
     <string name="solved_state">решено</string>
     <string name="missed">пропущено</string>
-    <string name="daily_preview">Контур кроссворда дня</string>
+    <string name="daily_preview">Контур дейлика</string>
     <string name="home_best">рекорд %1$d</string>
     <string name="archive_started">Начато</string>
     <string name="no_past_dailies">В архиве пока пусто</string>
     <string name="home">Главная</string>
-    <string name="stats_daily">Ежедневные</string>
+    <string name="stats_daily">Дейлики</string>
     <string name="stats_played">Сыграно</string>
     <string name="stats_completed">Решено</string>
     <string name="stats_streak">Серия</string>
     <string name="stats_best_streak">Рекорд</string>
-    <string name="stats_clean_streak">Чистая серия</string>
-    <string name="stats_best_clean">Лучшая чистая</string>
     <string name="stats_calendar">Последние пять недель</string>
     <string name="stats_time">Время решения, мин</string>
-    <string name="stats_empty_time">Решите задачу дня, чтобы заполнить график.</string>
+    <string name="stats_empty_time">Решите дейлик, чтобы заполнить график.</string>
     <string name="stats_empty_endless">Пройдите уровень, чтобы заполнить график.</string>
     <string name="stats_empty_bloom">Сыграйте в «Расцвет», чтобы записать результат.</string>
     <string name="stats_bloom_best">Лучший результат</string>
@@ -121,9 +118,11 @@
     <string name="score_date_pattern">dd.MM.uuuu</string>
     <string name="bloom_points">+%1$d</string>
     <string name="bloom_rare_points">+%1$d ✦ Редкое</string>
-    <string name="daily_share">Wordwisp %1$s\n%2$s\u0020\u0020%3$s\n%4$s · %5$s · %6$s</string>
+    <string name="daily_share">Wordwisp %1$s\n%2$s\u0020\u0020%3$s\n%4$s</string>
     <string name="bloom_share">Wordwisp · Расцвет · %1$d\n%2$s · %3$s</string>
-    <string name="puzzle_summary">%1$s · %2$s</string>
+    <string name="result_hints">Подсказки</string>
+    <string name="result_bonus">Бонусы</string>
+    <string name="result_time">Время</string>
     <string name="daily_tier">%1$s · %2$s</string>
     <plurals name="streak">
         <item quantity="one">Серия: %1$d день</item>
@@ -148,12 +147,6 @@
         <item quantity="few">%1$d слова</item>
         <item quantity="many">%1$d слов</item>
         <item quantity="other">%1$d слова</item>
-    </plurals>
-    <plurals name="solved_words">
-        <item quantity="one">%1$s слово</item>
-        <item quantity="few">%1$s слова</item>
-        <item quantity="many">%1$s слов</item>
-        <item quantity="other">%1$s слова</item>
     </plurals>
     <plurals name="bonus_count">
         <item quantity="one">+%1$d бонусное слово</item>

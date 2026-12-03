@@ -110,7 +110,7 @@ class HomeTest {
             }
 
             assertEquals("Gameplay hint must calibrate haptic and click request probes", enabled to enabled,
-                probe(listOf("daily", "hint")))
+                probe(listOf("tier:EASY", "hint")))
             for (route in routes) {
                 val (haptic, sound) = probe(route)
                 if (haptic != enabled || sound != enabled) {
@@ -185,7 +185,7 @@ class HomeTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun hintIconRendersWithoutDashedStrokes() = withApp { app ->
-        tap("daily")
+        tap("tier:EASY")
         await("hint")
         val bounds = tag("hint").fetchSemanticsNode().boundsInRoot
         val dashed = runOnUiThread {

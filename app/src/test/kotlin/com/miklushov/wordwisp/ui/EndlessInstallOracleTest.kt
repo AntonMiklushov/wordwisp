@@ -10,7 +10,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
@@ -56,7 +55,7 @@ class EndlessInstallOracleTest {
                     await("tutorial-close")
                     tag("tutorial-close").performClick()
                     openTier("EASY")
-                    onBoardTitle("Easy #1")
+                    assertOpenBoard("endless:EASY:0")
                     assertEquals("A fresh game starts at index 0", 0, prefs.getInt("index:EASY", 0))
                     val snapshot = prefs.getLong(SALT_KEY, 0L) to board()
                     // Finish the non-cancellable prefetch before clearing preferences for the next install.
@@ -120,7 +119,7 @@ class EndlessInstallOracleTest {
 
         withSaltSource({ 3L }) {
             restoreActivityWithSeededRoute().use {
-                onBoardTitle("Easy #8")
+                assertOpenBoard(route)
                 val visible = board()
                 assertEquals("Saved wheel on screen", "ABERZ", visible.wheel)
                 val cells = saved.words.flatMap { it.cells() }.associate { "cell:${it.r}:${it.c}" to "" }
@@ -152,7 +151,7 @@ class EndlessInstallOracleTest {
 
         withSaltSource({ 3L }) {
             restoreActivityWithSeededRoute().use {
-                onBoardTitle("Easy #8")
+                assertOpenBoard(route)
                 assertEquals(index, prefs.getInt("index:EASY", -1))
                 assertEquals(current.encode(), prefs.getString("level:$route", null))
                 assertEquals(progress, prefs.getString("progress:$route", null))
@@ -165,7 +164,7 @@ class EndlessInstallOracleTest {
                 }
                 await("next")
                 tag("next").performClick()
-                onBoardTitle("Easy #9")
+                assertOpenBoard(nextRoute)
                 val actual = checkNotNull(ProgressStore(prefs).level(nextRoute))
                 assertEquals(index + 1, prefs.getInt("index:EASY", -1))
                 assertEquals(actual.wheel.uppercase().toList().sorted().joinToString(""), board().wheel)
@@ -239,9 +238,10 @@ class EndlessInstallOracleTest {
         await("wheel")
     }
 
-    private fun ComposeUiTest.onBoardTitle(title: String) {
+    private fun ComposeUiTest.assertOpenBoard(route: String) {
         await("wheel")
-        onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
+        tag("wheel").assertIsDisplayed()
+        assertEquals("Active route of the open Endless board", route, runOnIdle { ProgressStore(prefs).activeRoute() })
     }
 
     private data class Board(val wheel: String, val cells: Map<String, String>)

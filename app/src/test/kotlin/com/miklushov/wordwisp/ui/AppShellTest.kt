@@ -148,7 +148,7 @@ class AppShellTest {
         openPuzzle("tier:MEDIUM")
         assertBoard(medium0)
         backToHome()
-        assertEquals(Stats(0, 0, 0, 0, 0, 0), stats())
+        assertEquals(Stats(0, 0, 0, 0), stats())
         backToHome()
         shell.restart()
         assertHome()
@@ -171,7 +171,7 @@ class AppShellTest {
         backToHome()
         openPuzzle("daily")
         solve(first)
-        assertShare(first, 1, "Mon", emptySet(), 0, 1)
+        assertShare(first, 1, "Mon", 0, 1)
         assertClickableTargets()
         backToHome()
 
@@ -180,29 +180,31 @@ class AppShellTest {
         openPuzzle("daily")
         solve(second)
         backToHome()
-        assertEquals(Stats(2, 2, 2, 2, 2, 2), stats())
+        assertEquals(Stats(2, 2, 2, 2), stats())
         backToHome()
 
         val third = shell.engine.daily(2)
         shell.restart(launch.plusDays(2))
         openPuzzle("daily")
-        val touched = hint(third)
+        // Owner decision 2026-12-02: a Daily has no hints, so every Daily solve is clean.
+        tag("hint").assertDoesNotExist()
         val bonus = bonusWord(shell.engine, third)
         drag(bonus, third)
         solve(third)
-        assertShare(third, 3, "Wed", setOf(touched), 1, 3)
+        assertShare(third, 3, "Wed", 1, 3)
         backToHome()
-        assertEquals(Stats(3, 3, 3, 3, 0, 2), stats())
+        assertEquals(Stats(3, 3, 3, 3), stats())
         backToHome()
 
         shell.restart(launch.plusDays(4))
         val missed = stats()
-        assertEquals(Stats(3, 3, 0, 3, 0, 2), missed)
+        assertEquals(Stats(3, 3, 0, 3), missed)
         backToHome()
         click("archive")
         for (number in 1..4) tag("archive:$number").assertIsDisplayed()
         tag("archive:5").assertDoesNotExist()
         openPuzzle("archive:4")
+        tag("hint").assertDoesNotExist()
         val archived = shell.engine.daily(3)
         assertBoard(archived)
         solve(archived)
@@ -413,25 +415,24 @@ class AppShellTest {
         return cell
     }
 
-    private fun ComposeUiTest.assertShare(level: Level, number: Int, weekday: String, hints: Set<Cell>, bonus: Int, streak: Int) {
+    private fun ComposeUiTest.assertShare(level: Level, number: Int, weekday: String, bonus: Int, streak: Int) {
         tag("result").assertIsDisplayed()
-        val squares = level.words.joinToString("") { word -> if (word.cells().any { it in hints }) "🟨" else "🟩" }
-        val hintCount = if (hints.size == 1) "1 hint" else "${hints.size} hints"
-        val expected = "Wordwisp #$number · $weekday\n$squares  ${level.words.size}/${level.words.size}\n" +
-            "+$bonus bonus · $hintCount · streak $streak"
+        val expected = "Wordwisp #$number · $weekday\n${"🟩".repeat(level.words.size)}  ${level.words.size}/${level.words.size}\n" +
+            "+$bonus bonus · streak $streak"
         val descriptions = tag("share").fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
         assertTrue("Expected exact share description:\n$expected\nActual:\n$descriptions", expected in descriptions)
     }
 
-    private data class Stats(val played: Int, val completed: Int, val streak: Int, val best: Int, val clean: Int, val bestClean: Int)
+    private data class Stats(val played: Int, val completed: Int, val streak: Int, val best: Int)
 
     private fun ComposeUiTest.stats(): Stats {
         click("stats")
         waitUntilAtLeastOneExists(hasTestTag("stats-screen"), timeoutMillis = 5_000, useUnmergedTree = true)
         tag("stats-screen").assertIsDisplayed()
         fun value(id: String) = tag("stats-tile:$id").fetchSemanticsNode().labels().firstNotNullOf(String::toIntOrNull)
-        return Stats(value("played"), value("completed"), value("streak"), value("best-streak"),
-            value("clean-streak"), value("best-clean"))
+        // Owner decision 2026-12-03: no clean-streak tiles, since every Daily solve is clean.
+        for (id in listOf("clean-streak", "best-clean")) tag("stats-tile:$id").assertDoesNotExist()
+        return Stats(value("played"), value("completed"), value("streak"), value("best-streak"))
     }
 
     private fun ComposeUiTest.toggle(name: String): Boolean {

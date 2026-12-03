@@ -125,10 +125,7 @@ internal fun LocalDate.archiveSize() = ChronoUnit.DAYS.between(launchDate, this)
 internal fun LocalDate.dailyIndex() = archiveSize().coerceAtMost(DAILY_COUNT - 1)
 internal fun dailyDate(index: Int) = launchDate.plusDays(index.toLong())
 
-internal data class DailyStats(
-    val played: Int, val completed: Int, val current: Int, val longest: Int,
-    val clean: Int, val longestClean: Int,
-)
+internal data class DailyStats(val played: Int, val completed: Int, val current: Int, val longest: Int)
 
 internal data class GameResult(val seconds: Long, val streak: Int) {
     fun encode() = json(seconds, streak).toString()
@@ -287,20 +284,6 @@ internal class ProgressStore(
 
     fun endlessIndex(tier: Tier) = prefs.getInt(prefKey("index:${tier.name}"), 0)
 
-    fun showRuleOnBoard(puzzleLanguage: String): Boolean {
-        if (puzzleLanguage != "ru") return false
-        val advanced = Tier.entries.sumOf(ProgressStore(prefs, "ru")::endlessIndex)
-        if (advanced >= 3) return false
-        val completed = prefs.all.keys.asSequence().mapNotNull {
-            when {
-                it.startsWith("result:custom:ru:") -> "custom:" + it.removePrefix("result:custom:ru:")
-                it.startsWith("ru:result:") && !it.startsWith("ru:result:custom:en:") -> it.removePrefix("ru:result:")
-                else -> null
-            }
-        }
-        return completed.distinct().take(3 - advanced).count() < 3 - advanced
-    }
-
     fun advance(tier: Tier, index: Int, key: String) = inSession {
         prefs.edit().putInt(prefKey("index:${tier.name}"), index + 1)
             .remove(prefKey("level:$key")).remove(prefKey("progress:$key"))
@@ -394,16 +377,14 @@ internal class ProgressStore(
     fun history(today: LocalDate): Pair<DailyStats, List<Long>> {
         val played = days("played")
         val completed = days("completed")
-        val clean = days("clean")
         val results = prefs.all.keys.mapNotNull { key ->
             if (!key.startsWith(prefix)) return@mapNotNull null
             val day = dailyResult.matchEntire(key.removePrefix(prefix))?.groupValues?.get(1)?.toIntOrNull()
                 ?: return@mapNotNull null
             result("daily:$day")?.let { day to it.seconds }
         }.toMap()
-        val end = streakEnd(today, completed)
-        return DailyStats(played.size, (completed + results.keys).size, currentRun(completed, end),
-            maxRun(completed), currentRun(clean, end), maxRun(clean)) to results.values.toList()
+        return DailyStats(played.size, (completed + results.keys).size,
+            currentRun(completed, streakEnd(today, completed)), maxRun(completed)) to results.values.toList()
     }
 
     fun endlessSolved(tier: Tier): Int {

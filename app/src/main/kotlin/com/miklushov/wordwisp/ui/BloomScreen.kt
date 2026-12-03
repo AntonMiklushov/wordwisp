@@ -187,8 +187,22 @@ private fun BloomContent(
     val run = save.run
     val p = rememberPalette(Tier.EXPERT.ordinal)
     val end = run.ended
-    val showRule = remember(store, engine) { store.showRuleOnBoard(engine.language) }
-    if (end == null || menu.mounted || restarting) {
+    // A run that ends on screen fades its board out before the result appears.
+    var settled by remember(run.seed) { mutableStateOf(end != null) }
+    val boardFade = remember(run.seed) { Animatable(1f) }
+    val feedback = rememberFeedback()
+    if (end != null && !settled && !menu.mounted && !restarting) LaunchedEffect(run.seed) {
+        feedback(Beat.Miss, 0)
+        withContext(FadeDuration) { boardFade.animateTo(0f, tween(260)) }
+        settled = true
+    }
+    if (end == null || !settled || menu.mounted || restarting) {
+        val view = LocalView.current
+        DisposableEffect(view) {
+            // The run has no pause, so the screen must not sleep under it.
+            view.keepScreenOn = true
+            onDispose { view.keepScreenOn = false }
+        }
         val stage = run.stage
         val entry = eventMotion(run.seed.takeIf { restarted }, .45f, 1f, tween(185))
         LaunchedEffect(engine, run.seed, stage) {
@@ -207,9 +221,9 @@ private fun BloomContent(
                 bonus = listed.map { it.uppercase() }, hidden = hidden.map { it.uppercase() }))
         }
         key(run.seed) {
-            PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = entry.value }, progress,
+            PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = entry.value * boardFade.value }, progress,
                 hud = { BloomHud(run, points.value, hpGain.value, p) },
-                bloomReset = stage.kind == BloomKind.RESET, showRule = showRule, bloomMenu = menu) { word, _, respond ->
+                bloomReset = stage.kind == BloomKind.RESET, bloomMenu = menu) { word, _, respond ->
                 submit(word) { evaluatedStage, trace ->
                     respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
                 }
@@ -219,15 +233,18 @@ private fun BloomContent(
         BackHandler(onBack = dismiss)
         val words = pluralStringResource(R.plurals.words, run.words, run.words)
         val stage = stringResource(R.string.bloom_stage, run.stage.stage)
-        Page("bloom-result", p, stringResource(R.string.bloom), dismiss, actions = {
+        val entrance = eventMotion(end, 0f, 1f, tween(620, easing = LinearEasing), initial = 0f)
+        Page("bloom-result", p, stringResource(R.string.bloom), dismiss, Modifier.graphicsLayer {
+            alpha = (entrance.value * 3f).coerceAtMost(1f)
+            translationY = 24.dp.toPx() * (1f - alpha)
+        }, actions = {
             ShareMenu(p, stringResource(R.string.bloom_share, run.score, stage, words))
             Menu("bloom-again", stringResource(R.string.bloom_again), p, accent = true, onClick = again)
         }) {
             val scores = remember(run) { store.bloomScores() }
-            Label(run.score.toString(), 30, p.ink, Modifier.testTag("score"), bold = true)
+            Label((run.score * entrance.value.phase(0, 0f)).roundToInt().toString(), 30, p.ink, Modifier.testTag("score"), bold = true)
             Label(stringResource(R.string.bloom_best, scores.firstOrNull()?.score ?: run.score), 18, p.muted, Modifier.testTag("best"))
             if (save.personalBest) {
-                val feedback = rememberFeedback()
                 LaunchedEffect(run.seed) { feedback(Beat.Win, 0) }
                 val pop = eventMotion(run.seed, .7f, 1f, spring(.48f, 430f))
                 Label(stringResource(R.string.bloom_personal_best), 20, p.strong, Modifier.graphicsLayer { uniformScale(pop.value) }, bold = true)
@@ -240,7 +257,6 @@ private fun BloomContent(
             Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
             if (scores.isNotEmpty()) {
                 val date = remember(end) { Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault()).toLocalDate() }
-                val entrance = eventMotion(end, 0f, 1f, tween(620, easing = LinearEasing), initial = 0f)
                 BloomHistoryChart(scores, p, entrance, current = BloomScore(run.score, date.toString()))
             }
         }

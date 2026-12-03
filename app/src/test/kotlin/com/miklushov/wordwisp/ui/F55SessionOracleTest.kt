@@ -274,7 +274,7 @@ class F55SessionOracleTest {
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
             tap("daily")
             await("wheel")
-            tap("hint")
+            motionTrace("seat")
             back(activity)
             awaitDailyStatus("Continue")
             assertFalse("The old activity was on Home before closing", prefs.contains("active-board"))
@@ -490,8 +490,8 @@ class F55SessionOracleTest {
     private fun ComposeUiTest.playAndSave(): Pair<Map<String, String>, String?> {
         tap("daily")
         await("wheel")
-        tap("hint")
-        assertTrue("Fixture must include a hinted cell", store().progress(dayKey, board).hinted.isNotEmpty())
+        motionTrace("seat")
+        assertTrue("Fixture must include a found word", store().progress(dayKey, board).revealed.isNotEmpty())
         return boardOnScreen() to prefs.getString("progress:$dayKey", null)
     }
 

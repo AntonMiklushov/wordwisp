@@ -29,6 +29,7 @@ import com.miklushov.wordwisp.readEngine
 import java.time.LocalDate
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,7 +95,7 @@ class F25PlayerTest {
         assertEquals("Current share code $code must reproduce its saved Russian grid", saved.words, opened.level.words)
     }
 
-    @Test fun aFirstRussianPuzzleExplainsItsNounRuleInAnEnglishApp() = runAndroidComposeUiTest<ComponentActivity> {
+    @Test fun aFirstRussianPuzzleHasNoRuleHintAndAcceptsBonusesInAnEnglishApp() = runAndroidComposeUiTest<ComponentActivity> {
         val host = requireNotNull(activity)
         val prefs = host.getSharedPreferences("F25", Context.MODE_PRIVATE)
         check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("sound", false)
@@ -124,7 +125,7 @@ class F25PlayerTest {
         motionTrace(bonus)
         onNodeWithTag("bonus words", useUnmergedTree = true).performClick()
         onNodeWithText(bonus, ignoreCase = true, useUnmergedTree = true).assertIsDisplayed()
-        assertTrue("First Russian board opened without its noun rule before tracing", hintWasDisplayed)
+        assertFalse("An imported Russian board must open without a rule hint", hintWasDisplayed)
     }
 
     private fun wheelPaths(

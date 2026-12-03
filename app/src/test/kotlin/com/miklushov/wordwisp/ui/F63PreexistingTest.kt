@@ -112,19 +112,18 @@ class F63PreexistingTest {
                                     node.config.getOrNull(SemanticsProperties.Text).orEmpty()
                                         .any { it.text.matches(Regex("[0-9]+/[0-9]+")) }
                                 }
-                                val text = if (route == "bloom") hasTestTag("stage") or hasTestTag("score") else
-                                    hasText("Wordwisp") or count or
-                                    hasText("Daily", substring = true) or hasText("Кроссворд дня", substring = true) or
-                                    hasText("Medium", substring = true) or hasText("Средний", substring = true) or
-                                    hasText("Custom grid") or hasText("Своя сетка")
-                                val hud = text or hasTestTag("hp")
+                                val hud = if (route == "bloom") hasTestTag("hp") or hasTestTag("stage") or hasTestTag("score")
+                                    else count
                                 val nodes = onAllNodes(hud and hasAnyAncestor(hasTestTag("game")), useUnmergedTree = true)
                                 val found = nodes.fetchSemanticsNodes()
                                 val prefix = "$language $route 640×320 @${scale}x, separating hinge=$folded"
                                 if (route == "bloom") {
                                     if (found.size != 3) problems += "$prefix missing HP, stage or score"
-                                } else if (!found.any(hasText("Wordwisp")::matches) || !found.any(count::matches)) {
-                                    problems += "$prefix missing title or word counter"
+                                } else if (!found.any(count::matches)) {
+                                    problems += "$prefix missing word counter"
+                                }
+                                if (onAllNodes(gameCaption, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+                                    problems += "$prefix unexpected in-game caption"
                                 }
                                 for ((index, node) in found.withIndex()) {
                                     val bounds = node.boundsInRoot
