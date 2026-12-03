@@ -370,9 +370,11 @@ asset.
   snaps with a small elastic wobble when the finger reaches the next
   letter or backs off. Where the trace folds, crosses itself or passes
   close to a selected letter, the corner is rounded and the narrow gap
-  is closed, as if a ball had rolled along the outline: no sharp inner
-  corners, slits or small holes. It is drawn as an analytic metaball
-  path, so it stays sharp at any size and needs no blur shader.
+  is closed, as if a ball had rolled along the outline. The ball shrinks
+  steadily as the room closes, so a small move of the finger changes the
+  shape only a little. Open middles stay open, and a trail at rest has
+  no small holes. It is drawn as an analytic metaball path, so it stays
+  sharp at any size and needs no blur shader.
 - **Grid.** Hairline rounded cells. A found word fills cell by cell.
 - **Motion.** Short (150–250 ms) and ease-out. Respects the system
   "remove animations" setting.
