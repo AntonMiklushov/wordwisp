@@ -7,11 +7,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -31,6 +33,7 @@ import com.miklushov.wordwisp.archiveSize
 import com.miklushov.wordwisp.dailyDate
 import com.miklushov.wordwisp.engine.Tier
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 private val tileGap = 12.dp
 private val tileTopPadding = 10.dp
@@ -182,13 +185,35 @@ internal fun ArchiveScreen(
     }
 }
 
+internal class ResultTile(val caption: Int, val value: Int, val pop: State<Float>? = null, val format: (Int) -> String)
+
+@Composable
+internal fun ResultTiles(tiles: List<ResultTile>, p: Palette, tint: Palette, entrance: State<Float>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val columns = if (maxWidth < 76.dp * scale * tiles.size) 2 else tiles.size
+        val fill = tint.tileSurface(LocalGameSettings.current.dark())
+        PageTileRows(tiles.size, columns) { i, modifier ->
+            val tile = tiles[i]
+            Column(modifier.graphicsLayer { tile.pop?.let { uniformScale(it.value) } }
+                .background(fill, RoundedCornerShape(14.dp)).padding(horizontal = 6.dp, vertical = 10.dp)
+                .semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                Label(tile.format((tile.value * entrance.value.phase(i, .08f)).roundToInt()), 22, p.ink, bold = true,
+                    autoSize = TextAutoSize.StepBased(12.sp, 22.sp, .5.sp))
+                Label(stringResource(tile.caption), 11, p.tileDetail, autoSize = TextAutoSize.StepBased(8.sp, 11.sp, .5.sp))
+            }
+        }
+    }
+}
+
 @Composable
 private fun PageTileRows(count: Int, columns: Int, tile: @Composable (Int, Modifier) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(tileGap)) {
         for (start in 0 until count step columns) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tileGap)) {
-                for (i in start until minOf(start + columns, count)) {
-                    tile(i, Modifier.weight(1f))
+                for (i in start until start + columns) {
+                    // An empty slot keeps the tiles of a short last row the same size.
+                    if (i < count) tile(i, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
                 }
             }
         }

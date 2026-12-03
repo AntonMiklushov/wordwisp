@@ -121,7 +121,8 @@ class F62PagesFinalTest {
             archiveState(1, "Unplayed")
             click("archive:1")
             await("wheel")
-            click("hint")
+            motionTag("hint").assertDoesNotExist()
+            motionTrace(engine.daily(0).words.first().word)
             back()
             click("archive")
             archiveState(1, "Started")
@@ -140,7 +141,7 @@ class F62PagesFinalTest {
             click("home")
             click("daily")
             await("wheel")
-            click("hint")
+            motionTrace(engine.daily(2).words.first().word)
             runOnIdle { date = date.plusDays(1) }
             back()
             click("archive")

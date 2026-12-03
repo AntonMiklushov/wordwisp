@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
@@ -58,7 +59,7 @@ class MotionWinTest {
 
         assertEquals("O2a persisted Daily streak before advancing a celebration frame", 1, result?.streak)
         assertEquals("O2a persisted Daily stats before advancing a celebration frame",
-            DailyStats(1, 1, 1, 1, 1, 1), store.history(launchDate).first)
+            DailyStats(1, 1, 1, 1), store.history(launchDate).first)
         assertEquals("O2a persisted the complete grid",
             level.words.flatMap { it.cells() }.toSet(), store.progress("daily:0", level).revealed)
     }
@@ -239,4 +240,44 @@ internal fun ComposeUiTest.motionTrace(word: String, release: Boolean = true) {
         points.drop(1).forEach { moveTo(it) }
         if (release) up()
     }
+}
+
+/** Traces every word except the one whose input completes [level], and returns that word. Dailies have no hints. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.motionSolveAllButLast(level: Level): String {
+    while (true) {
+        val empty = level.words.flatMap(Placed::cells).filterTo(mutableSetOf()) { cell ->
+            motionTag("cell:${cell.r}:${cell.c}").fetchSemanticsNode().config[SemanticsProperties.Text].all { it.text.isEmpty() }
+        }
+        val next = level.words.first { word -> word.cells().any(empty::contains) }
+        if ((empty - next.cells().toSet()).isEmpty()) return next.word
+        motionTrace(next.word)
+    }
+}
+
+/** Solves [level] by tracing its words. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.motionSolve(level: Level) {
+    for (word in level.words) {
+        if (motionTagExists("result")) return
+        motionTrace(word.word)
+    }
+    waitUntil(timeoutMillis = 5_000) { motionTagExists("result") }
+}
+
+/** Selects [word] letter by letter and returns the action that submits it within one UI-thread call. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.motionSelect(word: String): () -> Boolean {
+    val remaining = onAllNodes(SemanticsMatcher("wheel letter") {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("letter:") == true
+    }, useUnmergedTree = true).fetchSemanticsNodes().toMutableList()
+    for (letter in word.uppercase()) {
+        val index = remaining.indexOfFirst { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == letter.toString() } == true
+        }
+        check(index >= 0) { "The visible wheel cannot spell $word, missing $letter" }
+        val select = checkNotNull(remaining.removeAt(index).config[SemanticsActions.OnClick].action)
+        runOnIdle { check(select()) }
+    }
+    return checkNotNull(motionTag("wheel").fetchSemanticsNode().config[SemanticsActions.CustomActions].first().action)
 }

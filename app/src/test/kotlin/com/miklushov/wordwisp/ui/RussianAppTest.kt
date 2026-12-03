@@ -32,7 +32,8 @@ class RussianAppTest {
             val wheel = letters("letter:").joinToString("")
             val saved = runOnIdle { store.activeRoute()?.let(store::level) }
             checkNotNull(saved) { "$mode never stored the board opened by MainActivity" }
-            motionTag("hint").performClick()
+            // A Daily has no hints; a traced word fills its cells instead.
+            if (mode == "Daily") motionTrace(saved.words.first().word) else motionTag("hint").performClick()
             waitForIdle()
             val revealed = letters("cell:").filter(String::isNotBlank)
             val words = saved.words.map { it.word }

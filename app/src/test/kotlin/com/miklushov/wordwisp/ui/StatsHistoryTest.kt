@@ -35,6 +35,6 @@ class StatsHistoryTest {
         val (played, hintFreeByDay) = store.dailyActivity(0..4)
         assertEquals(setOf(0, 1, 2, 3), played)
         assertEquals(mapOf(0 to true, 1 to false, 2 to null), hintFreeByDay)
-        assertEquals(DailyStats(4, 3, 0, 0, 0, 0), store.history(today).first)
+        assertEquals(DailyStats(4, 3, 0, 0), store.history(today).first)
     }
 }

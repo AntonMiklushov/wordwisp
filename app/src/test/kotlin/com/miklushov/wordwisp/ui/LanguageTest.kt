@@ -139,7 +139,6 @@ class LanguageTest {
     @Test fun o3RussianCountsInflectOnResultsAndShares() = withApp { app ->
         selectIfOffered("ru")
         val failures = mutableListOf<String>()
-        val hints = mapOf(1 to "подсказка", 2 to "подсказки", 5 to "подсказок")
         val words = mapOf(1 to "слово", 2 to "слова", 5 to "слов")
         val days = mapOf(1 to "день", 2 to "дня", 5 to "дней")
         val dayCount = Regex("(?<![\\d#])\\d+\\s+(?:день|дн\\p{L}+)(?!\\p{L})", RegexOption.IGNORE_CASE)
@@ -151,12 +150,12 @@ class LanguageTest {
         for (day in 1..5) {
             runOnIdle { app.today.value = monday.plusDays(day - 1L) }
             click("daily")
-            await("hint")
-            if (day in hints) repeat(day) { click("hint") }
+            await("wheel")
+            // Owner decision 2026-12-02: a Daily has no hints.
+            assertFalse("A Daily must not offer a hint", exists("hint"))
             solve(app.engine.daily(day - 1))
-            if (day in hints) {
+            if (day in days) {
                 for ((where, text) in listOf("Daily result" to texts("result").joinToString(" "), "Daily share" to share())) {
-                    expect(where, text, day, hints.getValue(day))
                     if (dayCount.containsMatchIn(text)) {
                         expect(where, text, day, days.getValue(day))
                     }

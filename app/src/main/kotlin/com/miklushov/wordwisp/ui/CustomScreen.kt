@@ -1,6 +1,8 @@
 package com.miklushov.wordwisp.ui
 
 import android.content.res.Resources
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -17,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
@@ -169,11 +172,11 @@ internal fun CustomScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(code, Modifier.weight(1f).testTag("code-input")
                     .semantics { contentDescription = shareCode }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = TextStyle(color = palette.ink, fontSize = 16.sp), cursorBrush = SolidColor(palette.ink),
+                    textStyle = TextStyle(color = palette.ink, fontSize = 16.sp, fontFamily = lexend), cursorBrush = SolidColor(palette.ink),
                     decorator = { field ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.surface, RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                            if (input.isEmpty()) Label(shareCode, 16, palette.ink, Modifier.clearAndSetSemantics {})
+                            if (input.isEmpty()) Label(shareCode, 16, palette.muted, Modifier.clearAndSetSemantics {})
                             field()
                         }
                     })
@@ -223,14 +226,15 @@ internal fun CustomScreen(
                                 in constrained.orEmpty() -> stringResource(R.string.shape_constrained)
                                 else -> null
                             }
+                            val paint by animateFloatAsState(if (filled) 1f else 0f, tween(120))
                             Box(Modifier.size(side).testTag("ecell:$r:$c").semantics {
                                 role = Role.Button
                                 contentDescription = position
                                 selected = filled
                                 if (status != null) stateDescription = status
                                 if (busy) disabled() else onClick { edit(cell, cell !in shape); true }
-                            }.padding(1.dp).background(if (filled) palette.accent else palette.bg, editorCellOutline)
-                                .border(1.4.dp, if (filled) palette.accent else palette.hairline, editorCellOutline),
+                            }.padding(1.dp).background(lerp(palette.bg, palette.accent, paint), editorCellOutline)
+                                .border(1.4.dp, lerp(palette.hairline, palette.accent, paint), editorCellOutline),
                                 contentAlignment = Alignment.Center) {
                                 if (status != null) Label(if (cell in errorCells) "!" else "×", 20,
                                     palette.onAccent, Modifier.clearAndSetSemantics {}, bold = true, fixed = true)
