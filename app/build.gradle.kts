@@ -16,8 +16,8 @@ android {
         applicationId = "com.miklushov.wordwisp"
         minSdk = 26
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.6.4"
+        versionCode = 13
+        versionName = "0.6.5"
     }
 
     val releaseStore = providers.gradleProperty("wordwisp.storeFile").orNull?.takeIf { it.isNotBlank() }
