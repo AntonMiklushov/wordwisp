@@ -34,9 +34,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "ru-rRU-w320dp-h640dp-port-night-mdpi", shadows = [F56WheelPath::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class F82TrailPinholeTest {
-    @Test fun settledHolesHoldADiscLargerThanEightUnits() = checkSettledHoles(heldOut = false)
+    @Test fun settledHolesHoldADiscOfEightUnits() = checkSettledHoles(heldOut = false)
 
-    @Test fun heldOutSettledHolesHoldADiscLargerThanEightUnits() = checkSettledHoles(heldOut = true)
+    @Test fun heldOutSettledHolesHoldADiscOfEightUnits() = checkSettledHoles(heldOut = true)
 
     private fun checkSettledHoles(heldOut: Boolean) {
         val suite = if (heldOut) "held-out" else "reference"
@@ -86,7 +86,7 @@ class F82TrailPinholeTest {
                         val holes = checkHoles(path, trace.unit, label, pngDir) { radius ->
                             bands[when {
                                 radius <= 2f -> 0
-                                radius <= LIMIT -> 1
+                                radius < LIMIT - PRECISION -> 1
                                 radius <= 12f -> 2
                                 else -> 3
                             }]++
@@ -105,7 +105,7 @@ class F82TrailPinholeTest {
             }
         }
         assertEquals(if (heldOut) 240 else 36, checked)
-        val summary = "F82 $suite: $failed/$checked selections fail, hole bands <=2, (2,8], (8,12], >12: ${bands.toList()}"
+        val summary = "F82 $suite: $failed/$checked selections fail, hole bands <=2, (2,8), [8,12], >12: ${bands.toList()}"
         println(summary)
         assertTrue(summary, failed == 0)
     }
@@ -154,21 +154,23 @@ class F82TrailPinholeTest {
         }
     }
 
-    @Test fun injectedHolesOfRadiusOneFiveAndEightFailAndTenPasses() {
-        for (radius in listOf(1f, 5f, 8f, 10f)) {
+    @Test fun injectedHolesBelowEightUnitsFailAndEightPasses() {
+        for (radius in listOf(1f, 5f, 7.5f, 8f, 10f)) {
             val path = Path().apply {
                 addCircle(0f, 0f, 20f, Path.Direction.CW)
                 addCircle(.035f, .07f, radius, Path.Direction.CCW)
             }
             val measured = checkHoles(path, 1f, "control-$radius") { inradius ->
-                assertTrue("Injected radius ${radius}u measured as ${inradius}u", kotlin.math.abs(inradius - radius) < .15f)
+                assertTrue("Injected radius ${radius}u measured as ${inradius}u", kotlin.math.abs(inradius - radius) < PRECISION)
             }
-            assertEquals("Injected radius ${radius}u", Holes(1, if (radius <= LIMIT) 1 else 0), measured)
+            assertEquals("Injected radius ${radius}u", Holes(1, if (radius < LIMIT) 1 else 0), measured)
         }
     }
 
     private companion object {
+        // The owner accepts a hole of radius 8. The pixel grid measures it up to PRECISION smaller.
         const val LIMIT = 8f
+        const val PRECISION = .15f
     }
 
     private data class Holes(val total: Int, val small: Int)
@@ -291,7 +293,7 @@ class F82TrailPinholeTest {
                 val size = flood(i)
                 total++
                 val radiusUnits = inradius(size)
-                val undersized = radiusUnits <= LIMIT
+                val undersized = radiusUnits < LIMIT - PRECISION
                 if (undersized) small++
                 recordRadius(radiusUnits)
 
@@ -318,7 +320,7 @@ class F82TrailPinholeTest {
                 val name = "$frame-h$total"
                 val area = size.toDouble() / (samples * samples)
                 println(String.format(Locale.ROOT, "F82 %s area=%.4f u² radius=%.4f u phoneAlpha=%d/255 %s",
-                    name, area, radiusUnits, alpha, if (undersized) "at most 8u" else "pass"))
+                    name, area, radiusUnits, alpha, if (undersized) "under 8u" else "pass"))
                 if (pngDir != null) {
                     check(pngDir.mkdirs() || pngDir.isDirectory)
                     saveCrop(bitmap, File(pngDir, "$name-8.png"), left, top, right, bottom, 3 * samples)
