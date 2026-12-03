@@ -1,6 +1,8 @@
 package com.miklushov.wordwisp.ui
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.PathMeasure
@@ -149,6 +151,7 @@ class F76GooEdgeTest {
         private val raster = pixelOracle.javaClass.declaredMethods.single { it.name == "raster" }
             .apply { isAccessible = true }
         private var pocketFrames = 0
+        private var artifacts = 0
 
         fun selected() = glyphs.indices.filter { glyphs[it].fetchSemanticsNode().config[SemanticsProperties.Selected] }
         fun down(slot: Int) {
@@ -195,7 +198,7 @@ class F76GooEdgeTest {
                 })?.approximate(.05f)
                 val fullOutline = union(raw)
                 if (fullOutline == null) println("$label: native whole-outline UNION failed")
-                if (fullOutline != null) measureTurn(fullOutline) { turn, point ->
+                if (fullOutline != null) measureTurn(fullOutline, raw) { turn, point ->
                     if (turn > limit) {
                         val distance = noFold?.let { distanceTo(it, point) } ?: 0f
                         val kind = if (distance > .35f) "fold S2'" else "outline S2'"
@@ -215,13 +218,14 @@ class F76GooEdgeTest {
                 if (a == null || b == null) continue
                 val isTail = target == -1
                 val entering = cap != null && cap.r < .8f * settledCap
-                val shape = union(Path(bridge).apply {
+                val parts = Path(bridge).apply {
                     for (c in listOf(a, b)) addCircle(c.x, c.y, c.r, Path.Direction.CCW)
-                }) ?: continue
+                }
+                val shape = union(parts) ?: continue
                 val segment = if (isTail) "cap" else "link ${target - 1}→$target"
                 if (!entering && minOf(a.r, b.r) >= 2f) {
                     val limit = limit(minOf(a.r, b.r))
-                    measureTurn(shape) { turn, point ->
+                    measureTurn(shape, parts) { turn, point ->
                         if (turn > limit) defect("$stage strand S2'", turn - limit,
                             "$label $segment S2': ${fmt(turn)}° vs ${fmt(limit)}° at $point, radii ${a.r}, ${b.r}")
                     }
@@ -326,11 +330,29 @@ class F76GooEdgeTest {
 
         private fun limit(radius: Float) = maxOf(4.0, Math.toDegrees(1.5 / radius))
 
-        private fun measureTurn(path: Path, visit: (Double, Offset) -> Unit) {
+        // The native UNION can return edges that the drawn shape does not have, such as the chord that closes
+        // a strand inside its disc. A turn counts only where the outline follows the edge of the drawn fill
+        // from a pixel before it to a pixel after it.
+        private fun measureTurn(path: Path, drawn: Path, visit: (Double, Offset) -> Unit) {
             val measure = PathMeasure(path, true)
             val a = FloatArray(2)
             val b = FloatArray(2)
             val p = FloatArray(2)
+            val q = FloatArray(2)
+            val probe = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(probe)
+            val smooth = Paint(Paint.ANTI_ALIAS_FLAG)
+            // The fill covers a part of a quarter-pixel box around a point on its edge.
+            fun onEdge(at: FloatArray): Boolean {
+                probe.eraseColor(0)
+                canvas.save()
+                canvas.translate(.5f, .5f)
+                canvas.scale(4f, 4f)
+                canvas.translate(-at[0], -at[1])
+                canvas.drawPath(drawn, smooth)
+                canvas.restore()
+                return probe.getPixel(0, 0) ushr 24 in 8..247
+            }
             do {
                 if (measure.length < 2f) continue
                 contours++
@@ -338,10 +360,14 @@ class F76GooEdgeTest {
                     var x = phase
                     while (x < measure.length) {
                         check(measure.getPosTan(x, p, a))
-                        check(measure.getPosTan((x + 1f) % measure.length, null, b))
+                        check(measure.getPosTan((x + 1f) % measure.length, q, b))
                         val turn = Math.toDegrees(abs(atan2(a[0] * b[1] - a[1] * b[0],
                             a[0] * b[0] + a[1] * b[1]).toDouble()))
-                        visit(turn, Offset(p[0], p[1]))
+                        val point = Offset(p[0], p[1])
+                        if (turn <= 4.0 || onEdge(p) && onEdge(q) && listOf(x - 1f, x + 2f).all {
+                                check(measure.getPosTan((it + measure.length) % measure.length, q, null))
+                                onEdge(q)
+                            }) visit(turn, point) else artifacts++
                         x += 1f
                     }
                 }
@@ -391,7 +417,8 @@ class F76GooEdgeTest {
         fun finish() {
             assertTrue("No contours measured", contours > 0)
             val report = defects.values.joinToString("\n") { it.second }
-            println("$frame frames, $contours contours, $pocketFrames frames with pockets\n$report")
+            println("$frame frames, $contours contours, $pocketFrames frames with pockets, " +
+                "$artifacts turns off the drawn edge\n$report")
             assertTrue(report, defects.isEmpty())
         }
     }

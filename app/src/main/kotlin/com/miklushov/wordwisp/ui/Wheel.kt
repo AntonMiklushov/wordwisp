@@ -254,10 +254,12 @@ internal fun PlayArea(
                 tween(2800, delayMillis = 360, easing = LinearEasing), initial = 0f) else null
             val path = remember { Path() }
             val discs = remember { mutableMapOf<Trail, Pair<Offset, Float>>() }
+            val goo = remember { Goo() }
             Canvas(Modifier.matchParentSize()) {
                 val offset = wheelOrigin - controlsOrigin
                 drawCircle(p.surface, 146 * unit, center + offset)
                 path.rewind()
+                goo.shapes = 0
                 discs.clear()
                 val touch = finger?.takeIf { activeTrail.slots.isNotEmpty() }
                 val retracting = releasedTail
@@ -281,7 +283,7 @@ internal fun PlayArea(
                     } else target
                     link.radiusAtSlot = if (at == target) radius else 0f
                     discs[trail] = at to radius
-                    path.circlePath(at, radius)
+                    path.circlePath(goo, at, radius, minOf(radius, capRadius))
                     if (parent != null && previous != null) {
                         val strandScale = when {
                             touch != null -> capRadius
@@ -289,8 +291,7 @@ internal fun PlayArea(
                             else -> maxOf(capRadius * amount, minOf(capRadius, previous.second, radius))
                         }
                         val stretch = ((at - previous.first).getDistance() - spacing) / stretchRange
-                        path.strand(previous.first, previous.second, at, radius, strandScale, stretch, amount)
-                        discs[parent.parent]?.let { path.joinPath(previous.first, it.first, at, strandScale, it.second, radius) }
+                        path.strand(goo, previous.first, previous.second, at, radius, strandScale, stretch, amount)
                     }
                 }
                 var tailTrail = if (touch != null) activeTrail else retracting?.trail
@@ -356,14 +357,14 @@ internal fun PlayArea(
                     }
                     if ((end - tip.first).getDistance() + radius > tip.second) {
                         val stretch = ((end - tip.first).getDistance() - spacing) / stretchRange
-                        path.tailShape(tip.first, tip.second, end, radius, stretch)
-                        discs[tailTrail.parent]?.let { path.joinPath(tip.first, it.first, end, radius, it.second, radius) }
+                        path.tailShape(goo, tip.first, tip.second, end, radius, stretch)
                         if (touch != null) {
                             cap.point = end
                             cap.growth = growth
                         }
                     }
                 }
+                path.joinPath(goo)
                 translate(offset.x, offset.y) {
                     drawPath(path, p.accent)
                     val time = demo?.value ?: 0f
@@ -715,8 +716,11 @@ internal fun cornerControlsWidth(wheel: Dp): Dp {
 
 private fun radial(r: Float, a: Double) = Offset(r * cos(a).toFloat(), r * sin(a).toFloat())
 
-private fun Path.circlePath(c: Offset, r: Float) {
-    if (r > 0f) asAndroidPath().addCircle(c.x, c.y, r, android.graphics.Path.Direction.CCW)
+private fun Path.circlePath(goo: Goo, c: Offset, r: Float, scale: Float = r) {
+    if (r <= 0f) return
+    asAndroidPath().addCircle(c.x, c.y, r, android.graphics.Path.Direction.CCW)
+    goo.shape(scale)
+    goo.arc(c, r, 0f, -2f * PI.toFloat(), 4)
 }
 
 internal fun tailEnd(
@@ -740,12 +744,14 @@ internal fun tailEnd(
     return end to radius
 }
 
-private fun Path.tailShape(last: Offset, radius: Float, blob: Offset, r: Float, stretch: Float) {
-    strand(last, radius, blob, r, r, stretch)
-    circlePath(blob, r)
+private fun Path.tailShape(goo: Goo, last: Offset, radius: Float, blob: Offset, r: Float, stretch: Float) {
+    strand(goo, last, radius, blob, r, r, stretch)
+    circlePath(goo, blob, r)
 }
 
-private fun Path.strand(from: Offset, a: Float, to: Offset, b: Float, scale: Float, stretch: Float, lengthFraction: Float = 1f) {
+private fun Path.strand(
+    goo: Goo, from: Offset, a: Float, to: Offset, b: Float, scale: Float, stretch: Float, lengthFraction: Float = 1f,
+) {
     val delta = to - from
     val distance = delta.getDistance()
     // The strand keeps its shoulder while the new disc grows inside it.
@@ -781,74 +787,463 @@ private fun Path.strand(from: Offset, a: Float, to: Offset, b: Float, scale: Flo
     fun curve(x: Float, y: Float, slopeAtRim: Float, side: Float, reverse: Boolean) {
         val rim = at(x, side * y)
         val waist = at(middle, side * neck)
-        if (flare == 0f) {
-            if (reverse) lineTo(rim.x, rim.y)
-            return
-        }
-        val handle = (middle - x) * .34f
-        val drop = -handle * slopeAtRim
-        val tangentHandle = if (flare == 1f && drop > 0f) handle * minOf(1f, .75f * (y - neck) / drop) else handle
-        val tangent = at(x + tangentHandle, side * (y + tangentHandle * slopeAtRim))
-        val flat = at(middle - handle * 1.4f, side * (neck - handle * 1.4f * neckSlope))
-        if (reverse) cubicTo(flat.x, flat.y, tangent.x, tangent.y, rim.x, rim.y)
-        else cubicTo(tangent.x, tangent.y, flat.x, flat.y, waist.x, waist.y)
+        var tangent = rim + (waist - rim) / 3f
+        var flat = waist + (rim - waist) / 3f
+        if (flare != 0f) {
+            val handle = (middle - x) * .34f
+            val drop = -handle * slopeAtRim
+            val tangentHandle = if (flare == 1f && drop > 0f) handle * minOf(1f, .75f * (y - neck) / drop) else handle
+            val rimSide = y + tangentHandle * slopeAtRim
+            tangent = at(x + tangentHandle, side * rimSide)
+            // The width must not dip under a small end before it reaches it.
+            flat = at(middle - handle * 1.4f,
+                side * (neck - handle * 1.4f * neckSlope).coerceIn(minOf(neck, rimSide), maxOf(neck, rimSide)))
+            if (reverse) cubicTo(flat.x, flat.y, tangent.x, tangent.y, rim.x, rim.y)
+            else cubicTo(tangent.x, tangent.y, flat.x, flat.y, waist.x, waist.y)
+        } else if (reverse) lineTo(rim.x, rim.y)
+        if (reverse) goo.cubic(waist, flat, tangent, rim) else goo.cubic(rim, tangent, flat, waist)
     }
     val start = at(left, ya)
+    val angle = atan2(axis.y, axis.x)
+    val degrees = 180f / PI.toFloat()
+    goo.shape(scale)
     moveTo(start.x, start.y)
     curve(left, ya, -ca / sa, 1f, false)
     curve(right, yb, cb / sb, 1f, true)
-    val angle = atan2(axis.y, axis.x) * (180f / PI.toFloat())
-    val attachment = acos(cb) * (180f / PI.toFloat())
-    if (rb > b) arcTo(Rect(to, rb), 180f + angle - attachment, -360f + 2f * attachment, false)
+    val turnB = 2f * acos(cb) - 2f * PI.toFloat()
+    if (rb > b) arcTo(Rect(to, rb), (angle - acos(cb)) * degrees + 180f, turnB * degrees, false)
     else at(right, -yb).let { lineTo(it.x, it.y) }
+    goo.arc(to, rb, angle - acos(cb) + PI.toFloat(), turnB, 2)
     curve(right, yb, cb / sb, -1f, false)
     curve(left, ya, -ca / sa, -1f, true)
-    if (ra > a) {
-        val angleA = acos(ca) * (180f / PI.toFloat())
-        arcTo(Rect(from, ra), angle - angleA, -360f + 2f * angleA, false)
-    } else if (flare == 0f) lineTo(from.x, from.y)
+    val turnA = 2f * acos(ca) - 2f * PI.toFloat()
+    if (ra > a) arcTo(Rect(from, ra), (angle - acos(ca)) * degrees, turnA * degrees, false)
+    else if (flare == 0f) lineTo(from.x, from.y)
+    goo.arc(from, ra, angle - acos(ca), turnA, 2)
     close()
 }
 
-private fun Path.joinPath(joint: Offset, from: Offset, to: Offset, scale: Float, ra: Float, rb: Float) {
-    val a = from - joint
-    val b = to - joint
-    val turn = a.x * b.y - a.y * b.x
-    if (turn == 0f || a.x * b.x + a.y * b.y <= 0f || scale <= 0f) return
-    val aLength = a.getDistance()
-    val bLength = b.getDistance()
-    val u = a / aLength
-    val v = b / bLength
-    val chord = (u - v).getDistance().takeIf { it > 0f } ?: return
-    val reach = 4.15f * scale / chord
-    // A tight return can meet both end discs on their exterior common tangent.
-    if (chord <= .51f && reach >= maxOf(aLength, bLength) && minOf(ra, rb) >= .8f * scale) {
-        val forward = turn < 0f
-        val first = if (forward) from else to
-        val last = if (forward) to else from
-        val r1 = if (forward) ra else rb
-        val r2 = if (forward) rb else ra
-        val gap = last - first
-        val length = gap.getDistance()
-        if (length <= abs(r1 - r2)) return
-        val axis = gap / length
-        val along = (r1 - r2) / length
-        val normal = axis * along + Offset(-axis.y, axis.x) * sqrt(1f - along * along)
-        val start = first + normal * r1
-        val end = last + normal * r2
-        moveTo(joint.x, joint.y)
-        lineTo(first.x, first.y)
-        lineTo(start.x, start.y)
-        lineTo(end.x, end.y)
-        lineTo(last.x, last.y)
-        close()
-        return
+// Samples kept per outline piece.
+private const val gooSteps = 8
+// Outlines closer than this count as touching, so the shared circle of two strands does not block the ball.
+private const val gooSlack = .05f
+// The radius of the rolling ball in strand scales.
+private const val gooBall = 1.3f
+// Arcs start this far inside the outlines they join: an exact touch leaves a hairline in the antialiased fill.
+private const val gooOverlap = .002f
+
+// The outlines of the trail's circles and strands, kept as exact pieces with samples, and the fills that round
+// the corners between them. All state is preallocated: a frame draws without allocating.
+private class Goo {
+    // A piece is a cubic (0, four points) or an arc (1, center, radius, start, sweep, middle direction, half-sweep
+    // cosine). A sample is a point of a piece with its unit tangent (dx, dy); the outside is toward (-dy, dx).
+    private val piece = FloatArray(9 * 192)
+    private val sample = FloatArray(4 * gooSteps * 192)
+    private val first = IntArray(33)
+    private val scale = FloatArray(32)
+    private val box = FloatArray(4 * 32)
+    val covered = BooleanArray(32)
+    // The room for the ball at each sample, and the samples already inside a fill.
+    private val clear = FloatArray(gooSteps * 192)
+    private val seen = BooleanArray(gooSteps * 192)
+    // Two contacts: the point and tangent on a shape, the point and tangent on the shape the ball touches there,
+    // and the places of both points in samples.
+    private val hit = FloatArray(20)
+    // The buffered fill: a first point, then lines (0, point) and cubics (1, two controls, point).
+    val out = FloatArray(7 * 512)
+    var size = 0
+    var shapes = 0
+    private var blocker = 0
+    private var ball = 0f
+    private var x = 0f
+    private var y = 0f
+    private var dx = 0f
+    private var dy = 0f
+    private var distance = 0f
+    private var foot = 0f
+    private var open = false
+    private var vx = 0f
+    private var vy = 0f
+    private var wx = 0f
+    private var wy = 0f
+
+    fun shape(scale: Float) {
+        open = shapes < 32 && first[shapes] + 8 <= 192
+        if (!open) return
+        this.scale[shapes] = scale
+        box[4 * shapes] = Float.MAX_VALUE
+        box[4 * shapes + 1] = Float.MAX_VALUE
+        box[4 * shapes + 2] = -Float.MAX_VALUE
+        box[4 * shapes + 3] = -Float.MAX_VALUE
+        shapes++
+        first[shapes] = first[shapes - 1]
     }
-    val first = joint + (if (turn < 0f) u * minOf(reach, aLength + .6f * ra) else v * minOf(reach, bLength + .6f * rb))
-    val last = joint + (if (turn < 0f) v * minOf(reach, bLength + .6f * rb) else u * minOf(reach, aLength + .6f * ra))
-    val control = joint + ((first + last) / 2f - joint) * .94f
-    moveTo(joint.x, joint.y)
-    lineTo(first.x, first.y)
-    quadraticTo(control.x, control.y, last.x, last.y)
-    close()
+
+    private fun add(kind: Float, a: Float, b: Float, c: Float, d: Float, e: Float, f: Float, g: Float, h: Float) {
+        if (!open) return
+        val p = first[shapes]
+        val i = 9 * p
+        piece[i] = kind
+        piece[i + 1] = a
+        piece[i + 2] = b
+        piece[i + 3] = c
+        piece[i + 4] = d
+        piece[i + 5] = e
+        piece[i + 6] = f
+        piece[i + 7] = g
+        piece[i + 8] = h
+        val bounds = 4 * shapes - 4
+        for (k in 0 until gooSteps) {
+            at(p, k.toFloat() / gooSteps)
+            val j = 4 * (gooSteps * p + k)
+            sample[j] = x
+            sample[j + 1] = y
+            sample[j + 2] = dx
+            sample[j + 3] = dy
+            box[bounds] = minOf(box[bounds], x)
+            box[bounds + 1] = minOf(box[bounds + 1], y)
+            box[bounds + 2] = maxOf(box[bounds + 2], x)
+            box[bounds + 3] = maxOf(box[bounds + 3], y)
+        }
+        first[shapes] = p + 1
+    }
+
+    fun cubic(a: Offset, b: Offset, c: Offset, d: Offset) = add(0f, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y)
+
+    fun arc(center: Offset, radius: Float, start: Float, sweep: Float, parts: Int) {
+        val step = sweep / parts
+        for (k in 0 until parts) {
+            val middle = start + step * (k + .5f)
+            add(1f, center.x, center.y, radius, start + step * k, step, cos(middle), sin(middle), cos(step / 2f))
+        }
+    }
+
+    // A circle at the end of a strand is already a part of that strand's outline.
+    private fun inStrand(shape: Int): Boolean {
+        val i = 9 * first[shape]
+        if (first[shape + 1] - first[shape] != 4) return false
+        for (other in 0 until shapes) if (first[other + 1] - first[other] == 8) {
+            var end = 9 * (first[other] + 2)
+            repeat(2) {
+                if (abs(piece[end + 1] - piece[i + 1]) < .01f && abs(piece[end + 2] - piece[i + 2]) < .01f &&
+                    piece[end + 3] > piece[i + 3] - .01f) return true
+                end += 36
+            }
+        }
+        return false
+    }
+
+    // The point and the unit tangent of a piece.
+    private fun at(p: Int, t: Float) {
+        val i = 9 * p
+        if (piece[i] == 1f) {
+            val angle = piece[i + 4] + piece[i + 5] * t
+            val c = cos(angle)
+            val s = sin(angle)
+            x = piece[i + 1] + piece[i + 3] * c
+            y = piece[i + 2] + piece[i + 3] * s
+            dx = if (piece[i + 5] < 0f) s else -s
+            dy = if (piece[i + 5] < 0f) -c else c
+            return
+        }
+        bezier(i, t)
+        var length = sqrt(vx * vx + vy * vy)
+        if (length < 1e-5f) {
+            vx = piece[i + 7] - piece[i + 1]
+            vy = piece[i + 8] - piece[i + 2]
+            length = sqrt(vx * vx + vy * vy)
+        }
+        dx = if (length > 0f) vx / length else 1f
+        dy = if (length > 0f) vy / length else 0f
+    }
+
+    // A cubic's point with its first and second derivatives.
+    private fun bezier(i: Int, t: Float) {
+        val u = 1f - t
+        val x0 = piece[i + 1]
+        val y0 = piece[i + 2]
+        val x1 = piece[i + 3]
+        val y1 = piece[i + 4]
+        val x2 = piece[i + 5]
+        val y2 = piece[i + 6]
+        val x3 = piece[i + 7]
+        val y3 = piece[i + 8]
+        x = u * u * u * x0 + 3f * u * u * t * x1 + 3f * u * t * t * x2 + t * t * t * x3
+        y = u * u * u * y0 + 3f * u * u * t * y1 + 3f * u * t * t * y2 + t * t * t * y3
+        vx = 3f * (u * u * (x1 - x0) + 2f * u * t * (x2 - x1) + t * t * (x3 - x2))
+        vy = 3f * (u * u * (y1 - y0) + 2f * u * t * (y2 - y1) + t * t * (y3 - y2))
+        wx = 6f * (u * (x2 - 2f * x1 + x0) + t * (x3 - 2f * x2 + x1))
+        wy = 6f * (u * (y2 - 2f * y1 + y0) + t * (y3 - 2f * y2 + y1))
+    }
+
+    // The outline point of a shape nearest to (px, py): its place in samples, the point and tangent there,
+    // and the signed distance, negative inside.
+    private fun near(shape: Int, px: Float, py: Float) {
+        var best = Float.MAX_VALUE
+        var p = first[shape]
+        var t = 0f
+        for (q in first[shape] until first[shape + 1]) {
+            val i = 9 * q
+            if (piece[i] == 0f) {
+                var j = 4 * gooSteps * q
+                for (k in 0 until gooSteps) {
+                    val ex = sample[j] - px
+                    val ey = sample[j + 1] - py
+                    val d = ex * ex + ey * ey
+                    if (d < best) {
+                        best = d
+                        p = q
+                        t = k.toFloat() / gooSteps
+                    }
+                    j += 4
+                }
+            } else {
+                val ex = px - piece[i + 1]
+                val ey = py - piece[i + 2]
+                val length = sqrt(ex * ex + ey * ey)
+                val d = (length - piece[i + 3]) * (length - piece[i + 3])
+                if (d < best && ex * piece[i + 6] + ey * piece[i + 7] >= piece[i + 8] * length) {
+                    best = d
+                    p = q
+                    t = -1f
+                }
+            }
+        }
+        val i = 9 * p
+        if (t < 0f) {
+            val period = 2f * PI.toFloat() / abs(piece[i + 5])
+            t = (atan2(py - piece[i + 2], px - piece[i + 1]) - piece[i + 4]) / piece[i + 5]
+            t = (t - period * floor(t / period)).coerceAtMost(1f)
+            at(p, t)
+            distance = sqrt((px - piece[i + 1]).pow(2) + (py - piece[i + 2]).pow(2)) - piece[i + 3]
+        } else {
+            repeat(3) {
+                bezier(i, t)
+                val slope = vx * vx + vy * vy + (x - px) * wx + (y - py) * wy
+                if (slope > 0f) t = (t - ((x - px) * vx + (y - py) * vy) / slope).coerceIn(0f, 1f)
+            }
+            at(p, t)
+            distance = sqrt((px - x).pow(2) + (py - y).pow(2)).withSign((py - y) * dx - (px - x) * dy)
+        }
+        foot = (p - first[shape] + t) * gooSteps
+    }
+
+    // How far the other shapes stay from a ball that rests on a piece of a shape from outside, or from the
+    // piece itself for a zero factor. Negative when the ball cannot be there.
+    private fun room(shape: Int, p: Int, t: Float, factor: Float): Float {
+        at(p, t)
+        val px = x
+        val py = y
+        val nx = -dy
+        val ny = dx
+        var least = Float.MAX_VALUE
+        for (other in 0 until shapes) if (other != shape && !covered[other]) {
+            val radius = factor * minOf(scale[shape], scale[other])
+            val cx = px + nx * radius
+            val cy = py + ny * radius
+            val i = 4 * other
+            if (cx > box[i] - radius - 1f && cy > box[i + 1] - radius - 1f && cx < box[i + 2] + radius + 1f &&
+                cy < box[i + 3] + radius + 1f) {
+                near(other, cx, cy)
+                if (distance - radius < least) {
+                    least = distance - radius
+                    blocker = other
+                    ball = radius
+                }
+            }
+        }
+        return least
+    }
+
+    fun count(shape: Int) = (first[shape + 1] - first[shape]) * gooSteps
+
+    // Marks the circles to skip and measures the room for the ball at every sample.
+    fun prepare() {
+        for (shape in 0 until shapes) covered[shape] = inStrand(shape)
+        for (shape in 0 until shapes) if (!covered[shape]) for (k in gooSteps * first[shape] until gooSteps * first[shape + 1]) {
+            clear[k] = room(shape, k / gooSteps, (k % gooSteps).toFloat() / gooSteps, gooBall)
+            seen[k] = false
+        }
+    }
+
+    // Finds where the ball is stopped after sample k of a shape, within a part of the step to the next sample.
+    // Stores the point and tangent there, the touched point and tangent of the other shape, and both places.
+    private fun solve(slot: Int, shape: Int, k: Int, factor: Float, part: Float): Boolean {
+        val p = first[shape] + k / gooSteps
+        var low = (k % gooSteps).toFloat() / gooSteps
+        var high = low + part / gooSteps
+        val stopped = room(shape, p, low, factor) < -gooSlack
+        if (room(shape, p, high, factor) < -gooSlack == stopped) return false
+        repeat(7) {
+            val middle = (low + high) / 2f
+            if (room(shape, p, middle, factor) < -gooSlack == stopped) low = middle else high = middle
+        }
+        room(shape, p, if (stopped) low else high, factor)
+        val other = blocker
+        val radius = ball
+        val t = if (stopped) high else low
+        at(p, t)
+        val i = 10 * slot
+        hit[i] = x + dy * gooOverlap
+        hit[i + 1] = y - dx * gooOverlap
+        hit[i + 2] = dx
+        hit[i + 3] = dy
+        hit[i + 8] = (p - first[shape] + t) * gooSteps
+        near(other, x - dy * radius, y + dx * radius)
+        hit[i + 4] = x + dy * gooOverlap
+        hit[i + 5] = y - dx * gooOverlap
+        hit[i + 6] = dx
+        hit[i + 7] = dy
+        hit[i + 9] = foot
+        blocker = other
+        ball = radius
+        return true
+    }
+
+    private fun line(x: Float, y: Float) {
+        if (size == 512) return
+        out[7 * size] = 0f
+        out[7 * size + 1] = x
+        out[7 * size + 2] = y
+        size++
+    }
+
+    // A step inside a shape from a point of its outline, far enough to stay clear of the outline's joints.
+    private fun step(shape: Int, i: Int, from: FloatArray) {
+        line(from[i] + from[i + 3] * .2f * scale[shape], from[i + 1] - from[i + 2] * .2f * scale[shape])
+    }
+
+    private fun bend(x1: Float, y1: Float, x2: Float, y2: Float, x: Float, y: Float) {
+        if (size == 512) return
+        val i = 7 * size++
+        out[i] = 1f
+        out[i + 1] = x1
+        out[i + 2] = y1
+        out[i + 3] = x2
+        out[i + 4] = y2
+        out[i + 5] = x
+        out[i + 6] = y
+    }
+
+    // A smooth way from inside a shape onto a point of a contact along its outline, or back inside behind it.
+    // A corner on the outline itself would leave a seam in the antialiased fill.
+    private fun lead(shape: Int, i: Int, leaving: Boolean) {
+        val deep = .2f * scale[shape]
+        val along = if (leaving) 2f * deep else -2f * deep
+        val x = hit[i]
+        val y = hit[i + 1]
+        val dx = hit[i + 2]
+        val dy = hit[i + 3]
+        val ex = x + dx * along + dy * deep
+        val ey = y + dy * along - dx * deep
+        if (leaving) bend(x + dx * along / 2f, y + dy * along / 2f, ex - dy * deep / 2f, ey + dx * deep / 2f, ex, ey) else {
+            line(ex, ey)
+            bend(ex - dy * deep / 2f, ey + dx * deep / 2f, x + dx * along / 2f, y + dy * along / 2f, x, y)
+        }
+    }
+
+    // A cubic that stands in for a circular arc between two points with the given directions.
+    private fun curve(x0: Float, y0: Float, dx0: Float, dy0: Float, x1: Float, y1: Float, dx1: Float, dy1: Float) {
+        val handle = hypot(x1 - x0, y1 - y0) / (1.5f + 1.5f * sqrt((1f + (dx0 * dx1 + dy0 * dy1).coerceIn(-1f, 1f)) / 2f))
+        bend(x0 + dx0 * handle, y0 + dy0 * handle, x1 - dx1 * handle, y1 - dy1 * handle, x1, y1)
+    }
+
+    // The way of the ball around a contact: onto the outline of one shape, along the short arc between the two
+    // points of the contact, and off behind the outline of the other shape.
+    private fun arc(shape: Int, slot: Int) {
+        val i = 10 * slot
+        lead(shape, i, false)
+        val cx = hit[i] - hit[i + 3] * ball
+        val cy = hit[i + 1] + hit[i + 2] * ball
+        val mx = hit[i] + hit[i + 4] - 2f * cx
+        val my = hit[i + 1] + hit[i + 5] - 2f * cy
+        val length = sqrt(mx * mx + my * my)
+        if (length > 0f && (hit[i + 4] - hit[i]).pow(2) + (hit[i + 5] - hit[i + 1]).pow(2) > 1e-4f) {
+            val r = (hypot(hit[i] - cx, hit[i + 1] - cy) + hypot(hit[i + 4] - cx, hit[i + 5] - cy)) / (2f * length)
+            val forward = if (my * (hit[i] - hit[i + 4]) + mx * (hit[i + 5] - hit[i + 1]) < 0f) -1f else 1f
+            val ex = -my / length * forward
+            val ey = mx / length * forward
+            curve(hit[i], hit[i + 1], hit[i + 2], hit[i + 3], cx + mx * r, cy + my * r, ex, ey)
+            curve(cx + mx * r, cy + my * r, ex, ey, hit[i + 4], hit[i + 5], hit[i + 6], hit[i + 7])
+        } else line(hit[i + 4], hit[i + 5])
+        lead(blocker, i + 4, true)
+    }
+
+    // Buffers the outline of the gap that the ball cannot enter after sample k of a shape: its arc there, then
+    // the way back to the start inside the shapes around the gap. False when the ball can pass or the gap is wide.
+    fun gap(shape: Int, k: Int): Boolean {
+        val n = count(shape)
+        val start = gooSteps * first[shape]
+        size = 0
+        if (clear[start + k] < -gooSlack || clear[start + (k + 1) % n] >= -gooSlack) return false
+        if (seen[start + (k + 1) % n] || !solve(0, shape, k, gooBall, 1f)) return false
+        arc(shape, 0)
+        return back(shape, blocker, hit[9], ball)
+    }
+
+    // The same for a hole between the shapes that is too small for the ball, found from a sample on its outline.
+    fun hole(shape: Int, k: Int): Boolean {
+        val i = gooSteps * first[shape] + k
+        if (seen[i] || clear[i] >= -gooSlack ||
+            room(shape, i / gooSteps, (i % gooSteps).toFloat() / gooSteps, 0f) < -gooSlack) return false
+        hit[8] = k.toFloat()
+        size = 0
+        step(shape, 4 * i, sample)
+        return back(shape, shape, k - .001f, 0f)
+    }
+
+    // Follows the outlines backwards from a place on one shape to the start on another, a little inside them.
+    // A zero radius means a hole: it has no arcs and is always filled.
+    private fun back(shape: Int, from: Int, at: Float, radius: Float): Boolean {
+        var narrow = Float.MAX_VALUE
+        var on = from
+        var place = at
+        repeat(400) {
+            val m = count(on)
+            val j = ceil(place).toInt() - 1
+            if (on == shape && ((place - hit[8]) % m + m) % m <= place - j) return radius == 0f || narrow < .23f * radius
+            val s = (j % m + m) % m
+            val i = gooSteps * first[on] + s
+            val d = room(on, i / gooSteps, (s % gooSteps).toFloat() / gooSteps, 0f)
+            narrow = minOf(narrow, d)
+            if (d < -gooSlack) {
+                // The outline dives into another shape: go on along that one.
+                if (!solve(1, on, s, 0f, place - j)) return false
+                step(on, 10, hit)
+                step(blocker, 14, hit)
+                on = blocker
+                place = hit[19]
+            } else if (clear[i] >= -gooSlack) {
+                // The ball reaches this outline again: cross over along its arc.
+                if (radius == 0f || !solve(1, on, s, gooBall, place - j)) return false
+                // Two strands share the circle between them, so the start can come back on either outline.
+                if ((hit[10] - hit[0]).pow(2) + (hit[11] - hit[1]).pow(2) < .25f) return narrow < .23f * radius
+                arc(on, 1)
+                on = blocker
+                place = hit[19]
+            } else {
+                seen[i] = true
+                step(on, 4 * i, sample)
+                place = j.toFloat()
+            }
+        }
+        return false
+    }
+}
+
+// Rounds every concave corner and closes every narrow gap between the trail shapes with the arc of a ball that
+// rolls along them from outside.
+private fun Path.joinPath(goo: Goo) {
+    goo.prepare()
+    val out = goo.out
+    for (pass in 0..1) for (shape in 0 until goo.shapes) if (!goo.covered[shape]) for (k in 0 until goo.count(shape)) {
+        if (if (pass == 0) goo.gap(shape, k) else goo.hole(shape, k)) {
+            moveTo(out[1], out[2])
+            for (i in 7 until 7 * goo.size step 7) {
+                if (out[i] == 0f) lineTo(out[i + 1], out[i + 2])
+                else cubicTo(out[i + 1], out[i + 2], out[i + 3], out[i + 4], out[i + 5], out[i + 6])
+            }
+            close()
+        }
+    }
 }
