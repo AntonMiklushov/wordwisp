@@ -1,1 +1,0 @@
-A menu in every game lets you continue, start over or go home. Closing the app from recent apps clears unfinished games; results, streaks and records stay. Settings and Archive use tiles. The wheel picks a neighbouring letter only when your finger touches it, the trail stretches like melted cheese and never breaks, and letters fly to the grid without flicker.
