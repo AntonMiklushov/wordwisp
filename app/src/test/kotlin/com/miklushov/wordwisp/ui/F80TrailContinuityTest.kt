@@ -184,7 +184,7 @@ class F80TrailContinuityTest {
     private fun vertical(ys: IntRange, vararg xs: Int) =
         xs.map { x -> ys.map { y -> Offset(x.toFloat(), y.toFloat()) } }
 
-    private fun play(letters: String, action: (Trace) -> Unit) {
+    internal fun play(letters: String, action: (Trace) -> Unit) {
         val handler: (Any) -> Unit = { action(Trace(it)) }
         try {
             F74GooFalsifierTest().call("play", letters, false, handler)
@@ -194,14 +194,14 @@ class F80TrailContinuityTest {
     }
 
     // Reuse the private F74 gesture fixture and F72 rasterizer without changing their oracles.
-    private inner class Trace(private val probe: Any) {
+    internal inner class Trace(private val probe: Any) {
         private val ui = probe.field("ui") as ComposeUiTest
         @Suppress("UNCHECKED_CAST")
         private val glyphs = probe.field("glyphs") as List<SemanticsNodeInteraction>
         @Suppress("UNCHECKED_CAST")
         private val points = probe.call("getPoints") as List<Offset>
         val unit = (probe.field("bounds") as Rect).width / 300f
-        private val center = points.reduce(Offset::plus) / points.size.toFloat()
+        internal val center = points.reduce(Offset::plus) / points.size.toFloat()
         private val size = ceil(unit * 300f).toInt() + 16
         private var route = emptyList<Int>()
 
@@ -219,7 +219,7 @@ class F80TrailContinuityTest {
             }
         }
 
-        private fun move(point: Offset) {
+        internal fun move(point: Offset) {
             // Offset is an inline class and the JVM form of F74's move takes a packed long.
             probe.call("move", point.packedValue)
         }
@@ -271,7 +271,7 @@ class F80TrailContinuityTest {
     private fun F56WheelPath.Circle.covers(point: Offset) =
         (point.x - x) * (point.x - x) + (point.y - y) * (point.y - y) <= r * r
 
-    private class Frame(val finger: Offset, val path: Path, val cap: F56WheelPath.Circle?,
+    internal class Frame(val finger: Offset, val path: Path, val cap: F56WheelPath.Circle?,
                         val size: Int, val mask: IntArray) {
         fun ink(i: Int) = mask[i].ushr(24) >= 128
         fun inkAt(point: Offset): Boolean {
@@ -281,7 +281,7 @@ class F80TrailContinuityTest {
         }
     }
 
-    private data class Witness(val before: Frame, val after: Frame, val index: Int,
+    internal data class Witness(val before: Frame, val after: Frame, val index: Int,
                                val depth: Float, val capMove: Float) {
         private val point get() = Offset(index % before.size + .5f - PAD, index / before.size + .5f - PAD)
         fun describe(trace: F80TrailContinuityTest.Trace) =
@@ -312,7 +312,7 @@ class F80TrailContinuityTest {
         }
     }
 
-    private fun measure(a: Frame, b: Frame, unit: Float, capMove: Float): Witness {
+    internal fun measure(a: Frame, b: Frame, unit: Float, capMove: Float): Witness {
         val size = a.size
         var worst = 0
         var index = -1
@@ -352,7 +352,7 @@ class F80TrailContinuityTest {
 
     private data class Edge(val x: Int, val y: Int, val vertical: Boolean)
 
-    private companion object {
+    internal companion object {
         const val PAD = 8f
         fun fmt(value: Number) = String.format(Locale.ROOT, "%.2f", value.toDouble())
     }
