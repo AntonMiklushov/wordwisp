@@ -66,13 +66,78 @@ class F80TrailContinuityTest {
 
     @Test fun settledOwnerFoldHasNoSharpInnerCorner() = play("олбнал") { trace ->
         trace.select(owner)
-        var worst = 0.0
+        var worst = Corner()
         var location = ""
+        var checked = 0
+        var fallbackFrames = 0
+        val positions = horizontal(40..78, -20) + horizontal(20..70, 0, 20, 40)
+        for (position in positions.flatten()) {
+            val frame = trace.at(position)
+            val reading = ownerCorner(frame.path, trace.unit, "F80 finger $position",
+                { frame.cap?.covers(it) == true }, frame::inkAt)
+            checked += reading.checked
+            if (reading.raster) fallbackFrames++
+            if (reading.excess > worst.excess) {
+                worst = reading
+                val method = if (reading.raster) "raster" else "native"
+                location = "finger $position, corner ${trace.units(reading.point)}, ${fmt(abs(reading.turn))}° $method turn"
+            }
+        }
+        val report = "F80 owner inner corner: ${fmt(worst.excess)}° excess vs ${fmt(cornerLimit)}° " +
+            "($location, $checked turns, $fallbackFrames raster frames)"
+        println(report)
+        assertTrue(report, worst.excess <= cornerLimit)
+    }
+
+    @Test fun cornerControlsWithAndWithoutNativeUnion() {
+        for (forceFailure in listOf(false, true)) for (sharp in listOf(false, true)) {
+            val path = Path().apply {
+                addCircle(28f, 28f, 25f, Path.Direction.CW)
+                if (sharp) addRect(19f, 19f, 37f, 37f, Path.Direction.CCW)
+                else addCircle(28f, 28f, 9f, Path.Direction.CCW)
+            }
+            val label = "F80 control ${if (sharp) "square hole" else "round hole"}, forced UNION failure=$forceFailure"
+            val bitmap = Bitmap.createBitmap(56, 56, Bitmap.Config.ARGB_8888)
+            try {
+                Canvas(bitmap).drawPath(path, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG))
+                val reading = ownerCorner(path, 1f, label, { false },
+                    { bitmap.getPixel(it.x.toInt(), it.y.toInt()).ushr(24) >= 128 },
+                    { !forceFailure && it.op(Path(), Path.Op.UNION) })
+                println("$label: ${fmt(reading.excess)}° excess, ${reading.checked} turns, raster=${reading.raster}")
+                assertEquals(label, forceFailure, reading.raster)
+                assertEquals(label, sharp, reading.excess > cornerLimit)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        val empty = org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            ownerCorner(Path(), 1f, "F80 empty control", { false }, { false }, { false })
+        }
+        assertTrue(empty.message, empty.message?.contains("unmeasured") == true)
+        println(empty.message)
+    }
+
+    private val cornerLimit = 12.0
+    private data class Corner(val excess: Double = 0.0, val turn: Double = 0.0,
+                              val point: Offset = Offset.Zero, val checked: Int = 0, val raster: Boolean = false)
+
+    private fun ownerCorner(
+        path: Path, unit: Float, label: String, ignored: (Offset) -> Boolean, inkAt: (Offset) -> Boolean,
+        union: (Path) -> Boolean = { it.op(Path(), Path.Op.UNION) },
+    ): Corner {
+        var worst = Corner()
+        val outline = Path(path)
+        if (!union(outline)) {
+            val checked = measureRenderedTrailTurns(path, label, unit) { turn, excess, point ->
+                if (turn < 0 && excess > worst.excess && !ignored(point)) worst = Corner(excess, turn, point)
+            }
+            return worst.copy(checked = checked, raster = true)
+        }
         var checked = 0
         val edgePixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(edgePixel)
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        fun onEdge(path: Path, point: Offset): Boolean {
+        fun onEdge(point: Offset): Boolean {
             edgePixel.eraseColor(0)
             canvas.save()
             canvas.translate(.5f, .5f)
@@ -82,16 +147,12 @@ class F80TrailContinuityTest {
             canvas.restore()
             return edgePixel.getPixel(0, 0).ushr(24) in 8..247
         }
-        val span = .125f * trace.unit
-        val positions = horizontal(40..78, -20) + horizontal(20..70, 0, 20, 40)
-        for (position in positions.flatten()) {
-            val frame = trace.at(position)
-            val outline = Path(frame.path)
-            check(outline.op(Path(), Path.Op.UNION))
-            val measure = PathMeasure(outline, true)
-            val tangents = Array(4) { FloatArray(2) }
-            val p = FloatArray(2)
-            val q = FloatArray(2)
+        val span = .125f * unit
+        val measure = PathMeasure(outline, true)
+        val tangents = Array(4) { FloatArray(2) }
+        val p = FloatArray(2)
+        val q = FloatArray(2)
+        try {
             do {
                 val length = measure.length
                 if (length < 4 * span) continue
@@ -99,38 +160,34 @@ class F80TrailContinuityTest {
                 while (distance < length) {
                     for (i in tangents.indices) {
                         val at = (distance + i * span) % length
-                        check(measure.getPosTan(at, null, tangents[i]))
+                        check(measure.getPosTan(at, null, tangents[i])) { "$label unmeasured: no native tangent" }
                     }
                     val turn = angle(tangents[1], tangents[2])
                     // A round hole turns at a steady rate even when its radius is small.
                     val excess = abs(turn) - maxOf(abs(angle(tangents[0], tangents[1])),
                         abs(angle(tangents[2], tangents[3])))
-                    if (excess > worst) {
-                        check(measure.getPosTan((distance + span) % length, p, null))
-                        check(measure.getPosTan((distance + 2 * span) % length, q, null))
+                    if (excess > worst.excess) {
+                        check(measure.getPosTan((distance + span) % length, p, null)) { "$label unmeasured: no native position" }
+                        check(measure.getPosTan((distance + 2 * span) % length, q, null)) { "$label unmeasured: no native position" }
                         val point = Offset(p[0], p[1])
-                        val normal = Offset(-tangents[1][1], tangents[1][0]) * (1.5f * trace.unit)
-                        val plus = frame.inkAt(point + normal)
-                        val minus = frame.inkAt(point - normal)
+                        val normal = Offset(-tangents[1][1], tangents[1][0]) * (1.5f * unit)
+                        val plus = inkAt(point + normal)
+                        val minus = inkAt(point - normal)
                         // A turn toward the empty side is concave. Require an actual edge on both sides.
-                        if (frame.cap?.covers(point) != true && plus != minus &&
-                            (if (plus) turn < 0 else turn > 0) &&
-                            onEdge(frame.path, point) && onEdge(frame.path, Offset(q[0], q[1]))) {
-                            worst = excess
-                            location = "finger $position, corner ${trace.units(point)}, ${fmt(abs(turn))}° turn"
+                        if (!ignored(point) && plus != minus && (if (plus) turn < 0 else turn > 0) &&
+                            onEdge(point) && onEdge(Offset(q[0], q[1]))) {
+                            worst = Corner(excess, turn, point)
                         }
                     }
                     checked++
                     distance += span / 2
                 }
             } while (measure.nextContour())
+        } finally {
+            edgePixel.recycle()
         }
-        edgePixel.recycle()
-        check(checked > 0)
-        val limit = 12.0 // Maximum localized tangent jump across one eighth of a wheel unit.
-        val report = "F80 owner inner corner: ${fmt(worst)}° excess vs ${fmt(limit)}° ($location, $checked turns)"
-        println(report)
-        assertTrue(report, worst <= limit)
+        check(checked > 0) { "$label unmeasured: no native outline" }
+        return worst.copy(checked = checked)
     }
 
     private fun angle(a: FloatArray, b: FloatArray) = Math.toDegrees(

@@ -197,8 +197,9 @@ class F76GooEdgeTest {
                     bridges.values.forEach(::addPath)
                 })?.approximate(.05f)
                 val fullOutline = union(raw)
-                if (fullOutline == null) println("$label: native whole-outline UNION failed")
-                if (fullOutline != null) measureTurn(fullOutline, raw) { turn, point ->
+                var measured = false
+                val visit: (Double, Offset) -> Unit = { turn, point ->
+                    measured = true
                     if (turn > limit) {
                         val distance = noFold?.let { distanceTo(it, point) } ?: 0f
                         val kind = if (distance > .35f) "fold S2'" else "outline S2'"
@@ -206,6 +207,17 @@ class F76GooEdgeTest {
                             "${fmt(distance.toDouble())} px from outline without fold fills")
                     }
                 }
+                if (fullOutline != null) measureTurn(fullOutline, raw, visit)
+                else {
+                    var peak = 0.0
+                    val turns = measureRenderedTrailTurns(raw, label, 1f) { turn, _, point ->
+                        peak = maxOf(peak, abs(turn))
+                        visit(abs(turn), point)
+                    }
+                    println("$label: native whole-outline UNION failed, measured $turns raster turns, " +
+                        "peak ${fmt(peak)}° vs ${fmt(limit)}°")
+                }
+                check(measured) { "$label unmeasured: no whole-outline turns" }
             }
             for ((target, bridge) in bridges) {
                 val a = if (target != -1) discs.getOrNull(target - 1)
@@ -221,7 +233,7 @@ class F76GooEdgeTest {
                 val parts = Path(bridge).apply {
                     for (c in listOf(a, b)) addCircle(c.x, c.y, c.r, Path.Direction.CCW)
                 }
-                val shape = union(parts) ?: continue
+                val shape = checkNotNull(union(parts)) { "$label unmeasured: native link UNION failed for $target" }
                 val segment = if (isTail) "cap" else "link ${target - 1}→$target"
                 if (!entering && minOf(a.r, b.r) >= 2f) {
                     val limit = limit(minOf(a.r, b.r))
