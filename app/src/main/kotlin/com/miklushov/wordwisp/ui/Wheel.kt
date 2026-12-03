@@ -833,6 +833,7 @@ private const val gooBall = 14.1f / fingerCapRadius    // the full ball, in fing
 private const val gooClosed = 10.55f / fingerCapRadius // the room at which a place closes
 private const val gooWide = 11.55f / fingerCapRadius   // the room at which the ball is past the small sizes
 private const val gooSmall = 8.2f / fingerCapRadius    // the ball there
+private const val gooLeast = .15f                      // the least ball that stays open, in balls
 private const val gooOver = .25f                       // how far the fill of a closed place passes its middle, in balls
 // What an end of the fill rests on besides a ball: nothing, or the outline itself.
 private const val none = -1
@@ -991,7 +992,9 @@ private class Goo {
         val closed = gooClosed / gooBall * ball
         val wide = gooWide / gooBall * ball
         soft = if (free) r
-            else minOf(small * (r - closed) / (wide - closed), ball - (ball - small) * (ball - r) / (ball - wide))
+            else if (r < wide) small * (r - closed) / (wide - closed)
+            else r - (wide - small) * ((ball - r) / (ball - wide)).pow(2)
+        if (soft < gooLeast * ball) soft = -1f
     }
 
     private fun keep(r: Float) {
@@ -1011,8 +1014,31 @@ private class Goo {
                 roll(i, k.toFloat())
                 put(s, k, k.toFloat())
             }
+            // A corner between two shapes can lie between two samples: the sample under the other shape moves to it.
             for (k in 0 until gooSteps) {
                 val next = (k + 1) % gooSteps
+                if (s.room[k] >= 0f == s.room[next] >= 0f) continue
+                val under = if (s.room[k] < 0f) k else next
+                if (!s.free[if (under == k) next else k]) continue
+                var low = s.place[k]
+                var high = if (next > 0) s.place[next] else s.place[0] + gooSteps
+                repeat(9) {
+                    val middle = (low + high) / 2f
+                    roll(i, middle)
+                    if (fit < 0f == (under == k)) low = middle else high = middle
+                }
+                val place = if (under == k) high else low
+                roll(i, place)
+                if (fit >= 0f && !free) put(s, under, if (under == 0 && place > 1f) place - gooSteps else place)
+            }
+            for (k in 0 until gooSteps) {
+                val next = (k + 1) % gooSteps
+                // Where the ball shrinks fast, the samples alone would leave a wavy edge.
+                if (s.room[k] >= 0f && s.room[next] >= 0f && !s.free[k] && !s.free[next] && maxOf(s.soft[k], s.soft[next]) > 0f &&
+                    abs(s.soft[k] - s.soft[next]) > .04f * ball) {
+                    val to = if (next > 0) s.place[next] else s.place[0] + gooSteps
+                    for (t in 1..6) { roll(i, s.place[k] + (to - s.place[k]) * t / 7f); keep(soft) }
+                }
                 if (s.room[k] >= 0f && s.room[next] >= 0f && s.free[k] != s.free[next]) { edge(i, k); keep(fit) }
                 val before = s.room[(k + gooSteps - 1) % gooSteps]
                 if (s.room[k] >= maxOf(before, s.room[next], -.2f * ball) && !s.free[k]) top(i, k)
@@ -1061,7 +1087,8 @@ private class Goo {
             if (a < fit) low += third else high -= third
         }
         roll(i, (low + high) / 2f)
-        if (fit >= pool[i].room[k]) put(pool[i], k, (low + high) / 2f)
+        // Where the full ball fits, the sample stays: the fill beside the ball needs it.
+        if (free) keep(fit) else if (fit >= pool[i].room[k]) put(pool[i], k, (low + high) / 2f)
     }
 
     // Fills between the outline and the balls over n blocked samples after sample k.
