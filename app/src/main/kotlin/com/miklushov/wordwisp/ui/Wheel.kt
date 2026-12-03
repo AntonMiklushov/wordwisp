@@ -773,7 +773,8 @@ private fun Path.strand(
     val left = ra * ca
     val right = distance - rb * cb
     val span = right - left
-    if (span <= 0f) return goo.circle(if (ra > rb) from else to, maxOf(ra, rb))
+    // A strand this short would have no direction in Float.
+    if (span <= .001f * maxOf(ra, rb)) return goo.circle(if (ra > rb) from else to, maxOf(ra, rb))
     val middle = ((distance + ra - rb) / 2f).coerceIn(left + .3f * span, right - .3f * span)
     val ya = ra * sa
     val yb = rb * sb
@@ -1108,7 +1109,7 @@ private class Goo {
                     val px = if (on >= 0) x else hx
                     val py = if (on >= 0) y else hy
                     val b = nearest(px, py)
-                    val d = sqrt((px - balls[b]) * (px - balls[b]) + (py - balls[b + 1]) * (py - balls[b + 1]))
+                    val d = maxOf(1e-6f, sqrt((px - balls[b]) * (px - balls[b]) + (py - balls[b + 1]) * (py - balls[b + 1])))
                     val vx = (px - balls[b]) / d
                     val vy = (py - balls[b + 1]) / d
                     val fx = balls[b] + balls[b + 2] * vx
