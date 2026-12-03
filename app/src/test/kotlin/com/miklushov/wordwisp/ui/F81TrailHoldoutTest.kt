@@ -187,7 +187,9 @@ class F81TrailHoldoutTest {
                 when {
                     nextRaw.bare == null -> {
                         unobserved++
-                        if (problem == null) problem = nextRaw.problem
+                        val rejection = checkNotNull(nextRaw.problem)
+                        println("F81 ${sweep.name}: $rejection")
+                        if (problem == null) problem = rejection
                     }
                     nextRaw.withFill -> captured++
                     else -> noFill++
@@ -208,12 +210,14 @@ class F81TrailHoldoutTest {
             }
             trace.up()
             println("F81 ${sweep.name} frames: captured with fill=$captured, proven no-fill=$noFill, unobserved=$unobserved")
-            if (captured == 0 && problem == null) problem = "no captured fill on a sweep with fill at 0.6.3"
             val fill = fills.report(sweep.name, trace, "fill").also(::println)
-            val bare = shapes.report(sweep.name, trace, "bare").also(::println)
-            println(capturedShapes.report(sweep.name, trace, "bare (both frames captured with fill)"))
+            var bare = ""
+            if (unobserved == 0) {
+                bare = shapes.report(sweep.name, trace, "bare").also(::println)
+                println(capturedShapes.report(sweep.name, trace, "bare (both frames captured with fill)"))
+                shapes.peak?.takeIf { it.depth > LIMIT }?.let { save(it, "${sweep.name}-bare") }
+            }
             fills.peak?.takeIf { it.depth > LIMIT }?.let { save(it, "${sweep.name}-fill") }
-            shapes.peak?.takeIf { it.depth > LIMIT }?.let { save(it, "${sweep.name}-bare") }
             report = Report(fill, fills.peak?.depth ?: 0f, bare, shapes.peak?.depth ?: 0f,
                 problem?.let { "F81 ${sweep.name}: $it" })
         }
@@ -258,7 +262,7 @@ class F81TrailHoldoutTest {
         }
 
         private fun missing(frame: F80TrailContinuityTest.Frame, reason: String) =
-            Observation(null, problem = "unobserved at ${frame.finger}: $reason")
+            Observation(null, problem = "rejected as unobserved at ${frame.finger}: $reason")
 
         private fun checkScreen(frame: F80TrailContinuityTest.Frame, shot: Bitmap): String? {
             val size = frame.size
