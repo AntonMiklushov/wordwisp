@@ -316,12 +316,14 @@ class F80TrailContinuityTest {
         val size = a.size
         var worst = 0
         var index = -1
-        // Each edge separates filled and empty pixels. Coordinates are doubled for exact half-pixel distances.
+        // Use both outlines so a new hole can start small even far from the old outline.
         val edges = buildList {
-            for (y in 0 until size - 1) for (x in 0 until size - 1) {
-                val i = y * size + x
-                if (a.ink(i) != a.ink(i + 1)) add(Edge(2 * x + 2, 2 * y + 1, true))
-                if (a.ink(i) != a.ink(i + size)) add(Edge(2 * x + 1, 2 * y + 2, false))
+            for (frame in listOf(a, b)) {
+                for (y in 0 until size - 1) for (x in 0 until size - 1) {
+                    val i = y * size + x
+                    if (frame.ink(i) != frame.ink(i + 1)) add(Edge(2 * x + 2, 2 * y + 1, true))
+                    if (frame.ink(i) != frame.ink(i + size)) add(Edge(2 * x + 1, 2 * y + 2, false))
+                }
             }
         }
         check(edges.isNotEmpty())
