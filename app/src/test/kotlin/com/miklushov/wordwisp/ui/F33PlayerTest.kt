@@ -67,7 +67,7 @@ class F33PlayerTest {
                     val current = russian.endless(tier, 1, endlessSalt)
                     val next = russian.endless(tier, 2, endlessSalt)
                     repeat(2) {
-                        open("tier:${tier.name}")
+                        open(f101Route("tier:${tier.name}"))
                         assertWheel(current.wheel)
                         waitUntil(timeoutMillis = 10_000) { store.level("endless:${tier.name}:2") == next }
                         assertEquals(current, store.level("endless:${tier.name}:1"))
@@ -144,11 +144,11 @@ class F33PlayerTest {
         val level = (engine("en").custom(decoded.cells, decoded.seed) as CustomResult.Filled).level
         runEmptyComposeUiTest {
             ActivityScenario.launch(MainActivity::class.java).use {
-                open("mode:custom")
+                open(f101Route("mode:custom"))
                 motionTag("code-input").assertIsDisplayed().performTextReplacement(code)
                 motionTag("import").assertIsDisplayed().performClick()
                 assertWheel(level.wheel)
-                motionTag("hint").performClick()
+                f101RevealHint()
                 waitUntil(timeoutMillis = 10_000) {
                     store.activeRoute()?.let { prefs.contains("ru:progress:$it") } == true
                 }

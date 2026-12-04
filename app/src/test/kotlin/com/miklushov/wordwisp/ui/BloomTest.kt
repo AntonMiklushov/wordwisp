@@ -137,7 +137,7 @@ class BloomTest {
         val shape = (0..4).flatMap { listOf(Cell(2, it), Cell(it, 2)) }.toSet()
         val code = ShareCode.encode(shape, 1)
         val filled = session.engine.custom(shape, 1) as CustomResult.Filled
-        click("mode:custom")
+        click(f101Route("mode:custom"))
         tag("ecell:6:8").assertIsDisplayed()
         tag("code-input").performTextReplacement(code)
         click("import")

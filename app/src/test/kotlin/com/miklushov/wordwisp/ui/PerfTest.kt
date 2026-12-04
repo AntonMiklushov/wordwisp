@@ -155,7 +155,7 @@ class PerfTest {
     }
 
     @Test fun thirtyDragSamplesWithinOneSelectionDoNotRecomposeTheWheel() = withApp { _, _, _ ->
-        open("tier:EASY", "wheel")
+        open(f101Route("tier:EASY"), "wheel")
         val wheel = motionTag("wheel")
         val bounds = wheel.fetchSemanticsNode().boundsInRoot
         val letter = motionTag("letter:0").fetchSemanticsNode().boundsInRoot.center - bounds.topLeft
@@ -205,7 +205,7 @@ class PerfTest {
     @Config(shadows = [PerfGenerationShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
     fun endlessGeneratesTheNextLevelBeforeNextIsPressed() = withApp { _, prefs, _ ->
         PerfGenerationShadow.completed.clear()
-        open("tier:EASY", "wheel")
+        open(f101Route("tier:EASY"), "wheel")
         val prefetched = waitFor { "EASY:1" in PerfGenerationShadow.completed }
         val level = checkNotNull(ProgressStore(prefs).level("endless:EASY:0"))
         solve(level)

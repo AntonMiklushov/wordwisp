@@ -112,7 +112,7 @@ class F25PlayerTest {
         }
         val bonus = spellings(expected.wheel).first { russian.classify(expected, it, emptySet()) == Trace.Bonus }
         setContent { App(english, prefs, { LocalDate.of(2026, 11, 30) }) }
-        onNodeWithTag("mode:custom", useUnmergedTree = true).performClick()
+        onNodeWithTag(f101Route("mode:custom"), useUnmergedTree = true).performClick()
         onNodeWithTag("code-input", useUnmergedTree = true).performTextReplacement(code)
         onNodeWithTag("import", useUnmergedTree = true).performClick()
         waitUntil(timeoutMillis = 10_000) {

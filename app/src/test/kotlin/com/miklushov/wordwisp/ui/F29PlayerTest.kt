@@ -129,7 +129,7 @@ class F29PlayerTest {
             try {
                 scenario.onActivity { it.setContent { App(engine, prefs, { launchDate }) } }
                 waitUntil("Home is visible", 5_000) { motionTagExists("home-screen") }
-                motionTag("tier:EASY").performClick()
+                motionTag(f101Route("tier:EASY")).performClick()
                 waitUntil("Easy #1 is playable and Easy #2 generation reached the gate", 5_000) {
                     motionTagExists("wheel") && gate.entered.count == 0L
                 }

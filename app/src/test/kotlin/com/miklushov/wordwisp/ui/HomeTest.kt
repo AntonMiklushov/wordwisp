@@ -65,7 +65,8 @@ import org.robolectric.annotation.Implements
 private val monday = LocalDate.of(2026, 11, 30)
 private val today = monday.plusDays(2)
 private val tiers = Tier.entries.map { "tier:${it.name}" }
-private val homeControls = listOf("daily") + tiers + listOf("mode:bloom", "mode:custom", "archive", "stats", "settings")
+private fun ComposeUiTest.homeControls() = listOf("daily", "mode:bloom", f101Route("mode:custom"), "archive", "stats", "settings") +
+    if (motionTagExists("difficulty")) listOf("mode:endless") else tiers
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -77,7 +78,7 @@ class HomeTest {
     )
     fun menuPressesRespectFeedbackSettings() = withApp { app ->
         val failures = mutableListOf<String>()
-        val routes = homeControls.map { listOf(it) } + listOf(
+        val routes = homeControls().map { listOf(it) } + listOf(
             listOf("archive", "archive:1"),
             listOf("archive", "home"), listOf("stats", "home"), listOf("settings", "home"),
             listOf("settings", "setting:tapMode"), listOf("settings", "setting:sound"),
@@ -90,7 +91,7 @@ class HomeTest {
             fun probe(route: List<String>): Pair<Boolean, Boolean> {
                 app.reset(GameSettings(sound = enabled, haptics = enabled))
                 for (name in route.dropLast(1)) tap(name)
-                val name = route.last()
+                val name = f101Route(route.last())
                 if (name == "system back") {
                     await(if (route.first() == "settings") "settings-screen" else "game")
                 } else {
@@ -102,7 +103,7 @@ class HomeTest {
                     assertEquals(-1, shadowOf(app.view()).lastHapticFeedbackPerformed())
                     HomeClickRequestShadow.requests
                 }
-                if (name == "system back") back() else tag(name).performTouchInput { click() }
+                if (name == "system back") back() else if (name == "hint") f101RevealHint() else tag(name).performTouchInput { click() }
                 return runOnUiThread {
                     (shadowOf(app.view()).lastHapticFeedbackPerformed() != -1) to
                         (HomeClickRequestShadow.requests > before)
@@ -121,11 +122,13 @@ class HomeTest {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
-    @Test fun dailyCardAndWeekShowStoredHistory() = withApp {
+    @Test fun dailyCardAndWeekShowStoredHistoryAndHomeShowsModeProgress() = withApp {
         val failures = mutableListOf<String>()
-        val card = find("daily-card")
-        if (card == null) failures += "Daily hero tag daily-card is missing"
-        val descendants = card?.children.orEmpty().flatMap { it.subtree() }
+        val card = find("daily")
+        if (card == null) failures += "Daily action is missing"
+        val labels = card?.subtree().orEmpty().flatMap { it.text() }
+        if (labels.none { Regex("\\bWed(?:nesday)?\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) }) failures += "Daily should show Wednesday: $labels"
+        val descendants = find("daily-card")?.children.orEmpty().flatMap { it.subtree() }
         if (descendants.none { it.name == "daily-preview" }) failures += "Daily hero has no daily-preview silhouette"
         val week = descendants.singleOrNull { it.name == "week" }
         val states = week?.children?.map { it.config.getOrNull(SemanticsProperties.StateDescription)?.lowercase(Locale.ROOT) }
@@ -133,13 +136,19 @@ class HomeTest {
         if (states?.size != expected.size || states.zip(expected).any { (state, status) ->
                 state == null || !Regex("\\b$status\\b").containsMatchIn(state)
             }) failures += "Daily week states expected $expected, got $states"
-        for (name in homeControls + "streak") {
+        for (name in homeControls() + "streak") {
             if (find(name) == null) failures += "Home tag $name is missing"
         }
-        for ((offset, name) in tiers.withIndex()) {
-            val level = offset + 3
-            val labels = find(name)?.subtree().orEmpty().flatMap { it.text() }
-            if (labels.none { Regex("\\b$level\\b").containsMatchIn(it) }) failures += "$name should show next level $level: $labels"
+
+        if (motionTagExists("difficulty")) {
+            for ((offset, tier) in Tier.entries.withIndex()) {
+                f101SelectTier(tier)
+                val level = offset + 3
+                val labels = find("mode:endless")?.subtree().orEmpty().flatMap { it.text() }
+                if (labels.none { Regex("\\b$level\\b").containsMatchIn(it) }) {
+                    failures += "Endless should show next $tier level $level: $labels"
+                }
+            }
         }
         val bloom = find("mode:bloom")?.subtree().orEmpty().flatMap { it.text() }
         if (bloom.none { Regex("\\b925\\b").containsMatchIn(it) }) failures += "Bloom should show personal best 925: $bloom"
@@ -150,7 +159,8 @@ class HomeTest {
         for ((width, height) in listOf(360 to 640, 390 to 844, 412 to 460, 844 to 390, 712 to 820, 1180 to 820)) {
             withApp(width, height) {
                 onRoot().assertWidthIsEqualTo(width.dp).assertHeightIsEqualTo(height.dp)
-                for (name in homeControls) {
+                val controls = homeControls()
+                for (name in controls) {
                     reach(name)
                     val minimum = with(density) { 48.dp.toPx() }
                     val node = tag(name).fetchSemanticsNode()
@@ -160,7 +170,7 @@ class HomeTest {
                     assertTrue("${width}x$height $name: reachable touch bounds $target are smaller than 48 dp",
                         target.width >= minimum && target.height >= minimum)
                     val neighbors = onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes()
-                    for (other in neighbors.filter { it.id != node.id && it.name in homeControls }) {
+                    for (other in neighbors.filter { it.id != node.id && it.name in controls }) {
                         val bounds = other.touchBoundsInRoot
                         assertTrue("${width}x$height $name $target overlaps ${other.name} $bounds",
                             bounds.width <= 0 || bounds.height <= 0 || !target.overlaps(bounds))
@@ -200,7 +210,8 @@ class HomeTest {
 
     @Test fun navigationAnimatesForThreeFramesAndFinishesWithin400ms() = withApp {
         val failures = mutableListOf<String>()
-        fun transition(from: String, via: String, to: String) {
+        fun transition(from: String, action: String, to: String) {
+            val via = f101Route(action)
             reach(via)
             mainClock.autoAdvance = false
             try {
@@ -322,7 +333,8 @@ class HomeTest {
         }
     }
 
-    private fun ComposeUiTest.tap(name: String) {
+    private fun ComposeUiTest.tap(action: String) {
+        val name = f101Route(action)
         reach(name)
         tag(name).performTouchInput { click() }
     }

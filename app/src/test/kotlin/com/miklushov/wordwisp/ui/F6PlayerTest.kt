@@ -52,8 +52,8 @@ import org.w3c.dom.Element
 @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
 class F6PlayerTest {
     @Test fun coldLaunchReturnsToTheActiveEndlessBoard() = withApp { session ->
-        open("tier:EASY", "game")
-        tag("hint").performClick()
+        open(f101Route("tier:EASY"), "game")
+        f101RevealHint()
         assertTrue("Fixture should save at least one visible letter", shownCells() > 0)
         session.remount()
         assertTrue("Cold launch sent the player to Home instead of resuming the active board", exists("game"))
@@ -99,13 +99,13 @@ class F6PlayerTest {
     @Test fun customCodeSpellingVariantsResumeTheSamePuzzle() = withApp { session ->
         val code = ShareCode.encode((0..3).mapTo(mutableSetOf()) { Cell(0, it) }, 17)
         fun import(text: String) {
-            tag("mode:custom").performClick()
+            tag(f101Route("mode:custom")).performClick()
             tag("code-input").performTextInput(text)
             open("import", "game")
         }
         import(code)
         assertEquals(0, shownCells())
-        tag("hint").performClick()
+        f101RevealHint()
         assertEquals(1, shownCells())
         runOnIdle { requireNotNull(activity).onBackPressedDispatcher.onBackPressed() }
         await("home-screen")
@@ -116,7 +116,7 @@ class F6PlayerTest {
     @Test fun customCodeFromAnotherGeneratorVersionWarnsBeforePlaying() = withApp {
         val foreignCode = "44RY0002730"
         assertEquals(2, ShareCode.decode(foreignCode).genVersion)
-        tag("mode:custom").performClick()
+        tag(f101Route("mode:custom")).performClick()
         tag("code-input").performTextInput(foreignCode)
         tag("import").performClick()
         val warning = onAllNodes(hasText("version", substring = true, ignoreCase = true) or

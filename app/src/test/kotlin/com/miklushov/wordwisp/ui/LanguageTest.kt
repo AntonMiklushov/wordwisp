@@ -77,7 +77,7 @@ class LanguageTest {
             tag("lang:en").assertDoesNotExist()
             tag("lang:ru").assertDoesNotExist()
             assertTrue("Legacy progress should open English home", "Settings" in texts("settings"))
-            assertTrue("Legacy Endless progress should survive", texts("tier:EASY").any { number(4).containsMatchIn(it) })
+            assertTrue("Legacy Endless progress should survive", texts(f101Route("tier:EASY")).any { number(4).containsMatchIn(it) })
         }
         assertTrue(failures.distinct().joinToString("; "), failures.isEmpty())
     }
@@ -118,7 +118,7 @@ class LanguageTest {
         click("archive")
         inspect("archive", "archive-screen")
         home()
-        click("mode:custom")
+        click(f101Route("mode:custom"))
         inspect("Custom grid", "custom-screen")
         click("import")
         inspect("Custom grid error", "code-error")
@@ -236,7 +236,7 @@ class LanguageTest {
         val counts = emptyHistory.mapNotNull(String::toIntOrNull)
         assertTrue("Russian stats must start at zero: $emptyHistory", counts.isNotEmpty() && counts.all { it == 0 })
 
-        click("tier:EASY")
+        click(f101Route("tier:EASY"))
         solve(app.engine.endless(Tier.EASY, 0, endlessSalt))
         click("next")
         await("wheel")
@@ -386,7 +386,7 @@ class LanguageTest {
     }
 
     private fun ComposeUiTest.assertHomeProgress(label: String, next: Int, streak: Int, best: Int? = null) {
-        val levelText = texts("tier:EASY")
+        val levelText = texts(f101Route("tier:EASY"))
         val streakText = texts("streak")
         val bloom = texts("mode:bloom")
         val scores = bloom.flatMap { Regex("\\d+").findAll(it).map { match -> match.value.toInt() }.toList() }

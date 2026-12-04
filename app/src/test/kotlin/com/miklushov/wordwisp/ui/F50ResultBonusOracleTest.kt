@@ -62,7 +62,7 @@ class F50ResultBonusOracleTest {
         motionTag(row).assertDoesNotExist()
 
         open("home")
-        open("tier:MEDIUM")
+        open(f101Route("tier:MEDIUM"))
         solve(stone, listOf("TONE"))
         expectBonus("One found after verifying the empty result", listOf("TONE"))
     }
@@ -90,7 +90,7 @@ class F50ResultBonusOracleTest {
 
     @Test fun endlessListsTheFoundBonuses() = withApp { store ->
         store.rememberLevel(endless, stone)
-        open("tier:MEDIUM")
+        open(f101Route("tier:MEDIUM"))
         solve(stone, foundOrder)
         expectBonus("Endless", foundOrder)
     }
@@ -109,7 +109,7 @@ class F50ResultBonusOracleTest {
         store.rememberLevel(endless, stone)
         runEmptyComposeUiTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                open("tier:MEDIUM")
+                open(f101Route("tier:MEDIUM"))
                 solve(stone, foundOrder)
                 assertEquals("Both found bonuses were saved before recreation", foundOrder,
                     runOnIdle { store.progress(endless, stone).bonus })
@@ -182,7 +182,7 @@ class F50ResultBonusOracleTest {
         store.rememberLevel(route, level)
         runAndroidComposeUiTest<MainActivity> {
             selectFirstLaunchLanguage("ru")
-            open("tier:HARD")
+            open(f101Route("tier:HARD"))
             solve(level, listOf("КОТА"))
             assertEquals("The Russian board accepted the inflection", listOf("КОТА"),
                 runOnIdle { store.progress(route, level).bonus })

@@ -160,10 +160,15 @@ class F42UiOracleTest {
             screen.primary?.let { primary ->
                 val home = actions.firstOrNull { it.tag == "home" }
                 val main = actions.firstOrNull { it.tag == primary }
-                if (home != null && main != null && actions.any {
-                        it != main && it.positionInWindow.y >= main.positionInWindow.y
-                    }) {
-                    failures += "$primary must be lowest (Home above it)"
+                if (home != null && main != null) {
+                    val mainBounds = main.boundsInWindow
+                    if (actions.any { action ->
+                            action != main && !action.boundsInWindow.let { other ->
+                                other.bottom <= mainBounds.top ||
+                                    (other.right <= mainBounds.left &&
+                                        other.top < mainBounds.bottom && mainBounds.top < other.bottom)
+                            }
+                        }) failures += "$primary must be last in reading order"
                 }
             }
             if (failures.isNotEmpty()) errors += "${screen.name} [allowed y=$zoneTop..$navTop]: ${failures.joinToString()}"

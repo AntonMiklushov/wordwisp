@@ -108,7 +108,8 @@ class F52ResultLayoutOracleTest {
             }
             bounds
         }
-        assertTrue("Home and $primary overlap: $actions", actions[0].bottom <= actions[1].top)
+        assertTrue("Home and $primary overlap: $actions", !actions[0].overlaps(actions[1]))
+        assertTrue("Home leaves the bottom half: "+actions[0], actions[0].center.y >= page.center.y)
         assertTrue("$primary is away from the bottom edge: ${actions[1]} in $page", page.bottom - actions[1].bottom <= 24)
         return actions
     }

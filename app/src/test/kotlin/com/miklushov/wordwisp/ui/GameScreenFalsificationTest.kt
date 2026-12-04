@@ -86,7 +86,7 @@ class GameScreenFalsificationTest {
     @Test fun finalHintCompletesAPuzzleWhoseCellsAreAllRevealed() = withWindow {
         var solved = 0
         setContent { GameScreen(level, { _, _ -> Trace.None }, { solved++ }) }
-        repeat(level.root.length) { onNodeWithTag("hint").performClick() }
+        repeat(level.root.length) { f101RevealHint() }
 
         level.root.indices.forEach { column ->
             assertEquals(level.root[column].toString(),

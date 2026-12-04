@@ -28,12 +28,12 @@ class RussianAppTest {
     @Test fun a1FirstLaunchRussianOpensCyrillicDailyAndEndless() = withRussianApp { store ->
         val contents = mutableListOf<String>()
         for ((mode, tag) in listOf("Daily" to "daily", "Endless" to "tier:EASY")) {
-            openPuzzle(tag)
+            openPuzzle(f101Route(tag))
             val wheel = letters("letter:").joinToString("")
             val saved = runOnIdle { store.activeRoute()?.let(store::level) }
             checkNotNull(saved) { "$mode never stored the board opened by MainActivity" }
             // A Daily has no hints; a traced word fills its cells instead.
-            if (mode == "Daily") motionTrace(saved.words.first().word) else motionTag("hint").performClick()
+            if (mode == "Daily") motionTrace(saved.words.first().word) else f101RevealHint()
             waitForIdle()
             val revealed = letters("cell:").filter(String::isNotBlank)
             val words = saved.words.map { it.word }
@@ -63,7 +63,7 @@ class RussianAppTest {
         val route = "endless:HARD:0"
         store.rememberLevel(route, level)
     }) {
-        openPuzzle("tier:HARD")
+        openPuzzle(f101Route("tier:HARD"))
         val inGame = hasAnyAncestor(hasTestTag("game"))
         onNode(hasText("0") and inGame, useUnmergedTree = true).assertIsDisplayed()
         motionTrace("КОТА")

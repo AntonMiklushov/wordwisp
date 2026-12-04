@@ -302,7 +302,7 @@ class GameScreenTest {
 
     private fun ComposeUiTest.hintOneCell(): Cell {
         val before = cells()
-        tagged("hint").performClick()
+        f101RevealHint()
         val changed = cells().filter { (cell, text) -> before.getValue(cell) != text }
         assertEquals("hint must change exactly one cell", 1, changed.size)
         val (cell, letter) = changed.entries.single()

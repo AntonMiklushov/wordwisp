@@ -43,8 +43,8 @@ class F7PlayerTest {
 
     @Test fun revealedLettersKeepTheirPositionsForTalkBack() = withApp { session ->
         // Dailies have no hints, so the revealed cell comes from an Endless board.
-        open("tier:EASY", "game")
-        tag("hint").performClick()
+        open(f101Route("tier:EASY"), "game")
+        f101RevealHint()
         val nodes = onAllNodes(SemanticsMatcher("crossword cell") {
             it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("cell:") == true
         }, useUnmergedTree = true).fetchSemanticsNodes()

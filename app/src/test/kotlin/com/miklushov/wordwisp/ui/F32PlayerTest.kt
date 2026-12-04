@@ -54,7 +54,7 @@ class F32PlayerTest {
         runBlocking { store.endless(assets.readEngine("en"), Tier.EASY, 1) }
         store.advance(Tier.EASY, 0, "endless:EASY:0")
     }) {
-        open("tier:EASY")
+        open(f101Route("tier:EASY"))
         assertCyrillicWheel("Endless Easy")
     }
 

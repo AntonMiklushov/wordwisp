@@ -1,0 +1,475 @@
+package com.miklushov.wordwisp.ui
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import com.miklushov.wordwisp.ENDLESS_SALT_KEY
+import com.miklushov.wordwisp.GameProgress
+import com.miklushov.wordwisp.ProgressStore
+import com.miklushov.wordwisp.engine.ShareCode
+import com.miklushov.wordwisp.engine.Tier
+import com.miklushov.wordwisp.launchDate
+import com.miklushov.wordwisp.readEngine
+import kotlin.math.*
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class F101SliderHomeOracleTest {
+    @Test fun accessibleSliderDefaultsToMediumAndPersistsAcrossLanguages() = f101Window { prefs ->
+        val mount = mutableIntStateOf(0)
+        val engines = listOf("en", "ru").associateWith(requireNotNull(activity).assets::readEngine)
+        setContent {
+            key(mount.intValue) {
+                App(prefs, today = { launchDate.plusDays(5) }) { Result.success(engines.getValue(it)) }
+            }
+        }
+        val control = slider()
+        val node = control.fetchSemanticsNode()
+        assertTrue("Difficulty caption is accessible", "Difficulty" in f101Labels(node))
+        assertEquals("Medium", node.config[SemanticsProperties.StateDescription])
+        assertEquals("Four selectable stops", 2, node.config[SemanticsProperties.ProgressBarRangeInfo].steps)
+        assertEquals(1f / 3, progress(control), .01f)
+        assertEquals("One adjustable node", 1, onAllNodes(
+            SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress) and
+                (hasTestTag("difficulty") or hasAnyAncestor(hasTestTag("difficulty"))),
+            useUnmergedTree = true
+        ).fetchSemanticsNodes().size)
+        val beforeTap = runOnIdle { prefs.all.toMap() }
+        control.performTouchInput { click(Offset(width * .95f, center.y)) }
+        assertEquals("Track tap chooses last stop", 1f, progress(control), .01f)
+        assertNotEquals("Releasing at Expert persists a device preference", beforeTap, runOnIdle { prefs.all.toMap() })
+        runOnIdle { mount.intValue++ }
+        assertEquals("Expert", slider().fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+        f101Tap("settings")
+        f101Tap("setting:language")
+        f101Tap("home")
+        assertEquals("Эксперт", slider().fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+        f101Tap("mode:endless")
+        waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000)
+        val route = runOnIdle { ProgressStore(prefs, "ru").activeRoute() }
+        assertTrue("Endless opens the selected tier: $route", route?.startsWith("endless:EXPERT:") == true)
+    }
+
+    @Test fun lightScreensUseOnlyTheSelectedHue() = checkScreenHues("light")
+    @Test fun darkScreensUseOnlyTheSelectedHue() = checkScreenHues("dark")
+
+    private fun checkScreenHues(theme: String) = f101Window { prefs ->
+        check(prefs.edit().putString("theme", theme).commit())
+        val host = requireNotNull(activity)
+        val engine = host.assets.readEngine("en")
+        val loaded = mutableIntStateOf(1)
+        val millis = mutableLongStateOf(1000L)
+        val store = ProgressStore(prefs)
+        val custom = engine.daily(3)
+        val shape = custom.words.flatMap { it.cells() }.toSet()
+        val code = ShareCode.encode(shape, seed = 1, language = "en")
+        store.saveEditorShape(shape)
+        store.saveEditorFill(custom to code)
+        val archived = engine.daily(1)
+        val solved = GameProgress(archived.words.flatMap { it.cells() }.toSet())
+        store.saveProgress("daily:1", solved, "daily:1", 65_000)
+        store.finish("daily:1", 1, launchDate.plusDays(5), solved, 65_000)
+        store.closeBoard()
+        setContent {
+            App(prefs, today = { launchDate.plusDays(5) }, now = { millis.longValue }, monotonic = { millis.longValue }) {
+                if (loaded.intValue == 1) Result.success(engine) else null
+            }
+        }
+        val failures = mutableListOf<String>()
+        fun checkHue(screen: String, expected: Int) {
+            val image = onRoot().captureToImage()
+            val saturated = image.accentHues()
+            // Loading and prose-only pages can express the accent entirely through tinted ink.
+            val tolerance = if (saturated.sum() >= 20) 18 else 29
+            val buckets = if (tolerance == 18) saturated else image.accentHues(.009f)
+            val total = buckets.sum()
+            val wrong = buckets.indices.filter { hueDistance(it, expected) > tolerance }.sumOf { buckets[it] }
+            if (total < 5 || wrong > total * .025) {
+                val peaks = buckets.indices.sortedByDescending { buckets[it] }.take(4).associateWith { buckets[it] }
+                failures += "$screen expected $expected degrees only, $wrong/$total off-hue pixels, peaks $peaks"
+            }
+        }
+        fun back() {
+            runOnUiThread { host.onBackPressedDispatcher.onBackPressed() }
+            waitForIdle()
+        }
+        for ((index, hue) in listOf(165, 250, 315, 45).withIndex()) {
+            if (motionTagExists("difficulty")) f101SelectTier(Tier.entries[index])
+            checkHue("Home", hue)
+            for ((tag, screen) in listOf(
+                "daily" to "Daily board", "archive" to "Archive", "stats" to "Stats",
+                "mode:bloom" to "Bloom board", "custom" to "Custom editor", "settings" to "Settings"
+            )) {
+                f101Tap(if (tag == "custom" && !motionTagExists(tag)) "mode:custom" else tag)
+                if (tag in listOf("daily", "mode:bloom")) waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000)
+                checkHue(screen, hue)
+                if (tag == "mode:bloom") {
+                    runOnIdle { millis.longValue += 180_000L }
+                    waitUntilAtLeastOneExists(hasTestTag("bloom-result"), 5_000)
+                    checkHue("Bloom result", hue)
+                }
+                if (tag == "archive") {
+                    f101Tap("archive:3")
+                    waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000)
+                    checkHue("Archived Daily board", hue)
+                    back()
+                    f101Tap("archive")
+                    f101Tap("archive:2")
+                    waitUntilAtLeastOneExists(hasTestTag("result"), 5_000)
+                    checkHue("Result", hue)
+                }
+                if (tag == "custom") {
+                    f101Tap("play-custom")
+                    waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000)
+                    checkHue("Custom board", hue)
+                }
+                if (tag == "settings") {
+                    for ((action, name) in listOf("about" to "About", "licences" to "Licences", "setting:howto" to "Tutorial")) {
+                        f101Tap(action)
+                        checkHue(name, hue)
+                        back()
+                        f101Tap("settings")
+                    }
+                }
+                back()
+            }
+            f101OpenEndless(Tier.entries[index])
+            waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000)
+            checkHue("Endless board", hue)
+            back()
+            runOnIdle { loaded.intValue = 0 }
+            checkHue("Loading", hue)
+            runOnIdle { loaded.intValue = 1 }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test fun dragChangesHueAndThumbBeforeSnapping() = checkDrag(1f)
+    @Test fun reducedMotionSnapsOnFirstFrame() = checkDrag(0f)
+
+    private fun checkDrag(scale: Float) = f101Window(motionScale = scale) { prefs ->
+        val mount = mutableIntStateOf(0)
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        setContent { key(mount.intValue) { App(engine, prefs, today = { launchDate.plusDays(5) }) } }
+        val slider = slider()
+        val home = motionTag("home-screen")
+        f101SelectTier(Tier.HARD)
+        val hard = slider.captureToImage().darkThumbX()
+        f101SelectTier(Tier.EXPERT)
+        val expert = slider.captureToImage().darkThumbX()
+        f101SelectTier(Tier.MEDIUM)
+        val medium = slider.captureToImage().darkThumbX()
+        val firstSample = hard + (expert - hard) * .10f
+        val secondSample = hard + (expert - hard) * .38f
+        val initialY = slider.fetchSemanticsNode().boundsInRoot.top
+        val initial = home.captureToImage().accentHues().peak()
+        val beforeDrag = runOnIdle { prefs.all.toMap() }
+        slider.performTouchInput {
+            down(Offset(width * medium, center.y))
+            moveTo(Offset(width * firstSample, center.y))
+        }
+        val first = home.captureToImage().accentHues().peak()
+        val firstThumb = slider.captureToImage().darkThumbX()
+        slider.performTouchInput { moveTo(Offset(width * secondSample, center.y)) }
+        val second = home.captureToImage().accentHues().peak()
+        val secondThumb = slider.captureToImage().darkThumbX()
+        assertEquals("In-flight hue is transient until release", beforeDrag, runOnIdle { prefs.all.toMap() })
+        val tolerance = with(density) { 8.dp.toPx() } / slider.fetchSemanticsNode().size.width
+        assertEquals("Thumb follows the first finger position", firstSample, firstThumb, tolerance)
+        assertEquals("Thumb follows the second finger position before release", secondSample, secondThumb, tolerance)
+        assertTrue("Horizontal drag keeps page scroll fixed", abs(initialY - slider.fetchSemanticsNode().boundsInRoot.top) <= 1)
+        assertTrue("Hue changes during both drag samples: $initial to $first to $second",
+            hueDistance(initial, first) > 10 && hueDistance(first, second) > 5)
+        assertTrue("Expert is approached through pink: $first to $second", first in 300..350 && second in 325..360)
+        mainClock.autoAdvance = false
+        try {
+            slider.performTouchInput { up() }
+            mainClock.advanceTimeByFrame()
+            if (scale != 0f) {
+                val firstFrame = slider.captureToImage().darkThumbX()
+                mainClock.advanceTimeBy(500)
+                val settled = slider.captureToImage().darkThumbX()
+                assertTrue("Normal motion animates the thumb back to Hard", firstFrame > settled + .02f)
+            } else {
+                assertEquals("Reduced motion draws the thumb at Hard on the first frame",
+                    hard, slider.captureToImage().darkThumbX(), tolerance)
+            }
+            assertEquals("Release below halfway to Expert snaps to Hard", 2f / 3, progress(slider), .01f)
+            assertTrue("Hard hue after snap", hueDistance(home.captureToImage().accentHues().peak(), 315) <= 18)
+        } finally {
+            mainClock.autoAdvance = true
+        }
+        runOnIdle { mount.intValue++ }
+        assertEquals("Released drag persists after remount", "Hard",
+            slider().fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+    }
+
+    @Test
+    @Config(shadows = [HomeClickRequestShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.ui"])
+    fun crossingAStopRequestsSoundAndHapticBeforeRelease() = f101Window { prefs ->
+        check(prefs.edit().putBoolean("sound", true).putBoolean("haptics", true).commit())
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        lateinit var view: View
+        setContent {
+            val local = LocalView.current
+            SideEffect { view = local }
+            App(engine, prefs, today = { launchDate.plusDays(5) })
+        }
+        val control = slider()
+        control.performTouchInput { down(Offset(width / 3f, center.y)); moveTo(Offset(width * .47f, center.y)) }
+        val before = runOnUiThread {
+            view.performHapticFeedback(-1)
+            HomeClickRequestShadow.requests
+        }
+        control.performTouchInput { moveTo(Offset(width * .83f, center.y)) }
+        runOnUiThread {
+            assertTrue("Crossing Hard requests a click before release", HomeClickRequestShadow.requests > before)
+            assertNotEquals("Crossing Hard requests a haptic before release", -1, shadowOf(view).lastHapticFeedbackPerformed())
+        }
+        control.performTouchInput { up() }
+    }
+
+    @Test fun verticalSwipeStartingOnSliderStillScrolls() = f101Window(F101Window(320, 520, 2f, "ru")) { prefs ->
+        f101App(prefs)
+        val slider = slider()
+        val initial = slider.fetchSemanticsNode().boundsInRoot.top
+        val selected = progress(slider)
+        slider.performTouchInput { swipe(center, center - Offset(0f, 110f)) }
+        assertTrue("Vertical slider swipe moves the overflowing page", slider.fetchSemanticsNode().boundsInRoot.top < initial - 8)
+        assertEquals("Vertical swipe leaves the selected stop alone", selected, progress(slider), .01f)
+    }
+
+    @Test fun homeTargetsAndLabelsAcrossWindows() {
+        val failures = mutableListOf<String>()
+        for (window in f101Windows) f101Window(window) { prefs ->
+            f101App(prefs)
+            val tags = listOf("daily", "mode:endless", "mode:bloom", "difficulty", "custom", "archive", "stats", "settings")
+            if (tags.all { motionTagExists(it) }) {
+                val positions = tags.associateWith { motionTag(it).fetchSemanticsNode().positionInRoot }
+                val endless = positions.getValue("mode:endless")
+                val bloom = positions.getValue("mode:bloom")
+                if (abs(endless.y - bloom.y) > 1 || endless.x >= bloom.x) failures += "$window mode tiles do not share a row"
+                val daily = positions.getValue("daily")
+                if (window.width > window.height && daily.x >= endless.x) failures += "$window Daily should be left of the mode tiles"
+                if (window.width < window.height && daily.y >= endless.y) failures += "$window Daily should precede the mode tiles"
+                val sliderY = positions.getValue("difficulty").y
+                if (sliderY <= endless.y || tags.drop(4).any { positions.getValue(it).y <= sliderY }) {
+                    failures += "$window slider should sit between the modes and utilities"
+                }
+                val dailyText = onAllNodes(hasTestTag("daily") or hasAnyAncestor(hasTestTag("daily")), useUnmergedTree = true)
+                    .fetchSemanticsNodes().flatMap(::f101Labels).joinToString(" ")
+                val tierNames = Regex("(?iu)\\b(easy|medium|hard|expert|лёгкий|средний|сложный|эксперт)\\b")
+                if (tierNames.containsMatchIn(dailyText)) failures += "$window Daily still has a tier name: $dailyText"
+            }
+            for (tag in tags) {
+                try {
+                    f101Target(tag, slider = tag == "difficulty")
+                } catch (failure: AssertionError) {
+                    failures += "$window $tag: " + failure.message?.lineSequence()?.firstOrNull()
+                }
+            }
+            if (Tier.entries.any { motionTagExists("tier:" + it.name) }) failures += "$window still exposes tier chips"
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    private fun ComposeUiTest.slider(): SemanticsNodeInteraction {
+        assertTrue("Home must expose the four-stop slider with test tag difficulty", motionTagExists("difficulty"))
+        val control = motionTag("difficulty")
+        if (!control.isDisplayed() || control.fetchSemanticsNode().boundsInRoot.height < control.fetchSemanticsNode().size.height) {
+            control.performScrollTo()
+        }
+        return control.assertIsDisplayed()
+    }
+
+    private fun progress(control: SemanticsNodeInteraction): Float {
+        val range = control.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        return (range.current - range.range.start) / (range.range.endInclusive - range.range.start)
+    }
+}
+
+private fun hueDistance(a: Int, b: Int) = minOf(abs(a - b), 360 - abs(a - b))
+private fun IntArray.peak() = indices.maxBy { this[it] }
+
+private fun ImageBitmap.accentHues(minChroma: Float = .025f): IntArray {
+    val pixels = toPixelMap()
+    val result = IntArray(360)
+    val cache = mutableMapOf<ULong, Int>()
+    for (y in 0 until height step 3) for (x in 0 until width step 3) {
+        val color = pixels[x, y]
+        val hue = cache.getOrPut(color.value) {
+            val lab = color.convert(ColorSpaces.Oklab)
+            if (hypot(lab.green, lab.blue) < minChroma) -1
+            else (Math.toDegrees(atan2(lab.blue, lab.green).toDouble()).toInt() + 360) % 360
+        }
+        if (hue >= 0) result[hue]++
+    }
+    return result
+}
+
+private fun ImageBitmap.darkThumbX(): Float {
+    val pixels = toPixelMap()
+    val dark = IntArray(width) { x ->
+        (height / 3 until height).count { y -> pixels[x, y].convert(ColorSpaces.Oklab).red < .38f }
+    }
+    val peak = dark.max()
+    assertTrue("Slider has a visible dark thumb mark", peak > 0)
+    return dark.indices.filter { dark[it] == peak }.average().toFloat() / width
+}
+
+internal data class F101Window(val width: Int, val height: Int, val font: Float, val language: String)
+
+internal val f101Windows = listOf(
+    F101Window(320, 640, 1f, "en"), F101Window(320, 640, 2f, "ru"),
+    F101Window(360, 720, 1.3f, "ru"), F101Window(360, 720, 2f, "en"),
+    F101Window(411, 844, 1f, "ru"), F101Window(411, 844, 1.3f, "en"),
+    F101Window(844, 390, 1f, "en"), F101Window(844, 390, 2f, "ru")
+)
+
+@OptIn(ExperimentalTestApi::class)
+internal fun f101Window(
+    window: F101Window = F101Window(390, 844, 1f, "en"),
+    motionScale: Float = 1f,
+    test: AndroidComposeUiTest<ComponentActivity>.(SharedPreferences) -> Unit
+) {
+    val qualifiers = RuntimeEnvironment.getQualifiers()
+    val font = RuntimeEnvironment.getFontScale()
+    val orientation = if (window.width > window.height) "land" else "port"
+    val size = "w"+window.width+"dp-h"+window.height+"dp"
+    RuntimeEnvironment.setQualifiers("en-rUS-$size-$orientation-notnight-mdpi")
+    RuntimeEnvironment.setFontScale(window.font)
+    try {
+        runAndroidComposeUiTest<ComponentActivity>(ComposeUiTestConfig(effectContext = object : MotionDurationScale {
+            override val scaleFactor = motionScale
+        })) {
+            val host = requireNotNull(activity)
+            val prefs = host.getSharedPreferences("f101", Context.MODE_PRIVATE)
+            check(prefs.edit().clear().putString("game-language", window.language)
+                .putLong(ENDLESS_SALT_KEY, 1L).putBoolean("sound", false).putBoolean("haptics", false).commit())
+            test(prefs)
+            assertEquals(window.width, host.window.decorView.width)
+            assertEquals(window.height, host.window.decorView.height)
+            assertEquals(window.font, host.resources.configuration.fontScale, .001f)
+        }
+    } finally {
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        RuntimeEnvironment.setFontScale(font)
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun AndroidComposeUiTest<ComponentActivity>.f101App(prefs: SharedPreferences) {
+    val engine = requireNotNull(activity).assets.readEngine(prefs.getString("game-language", "en")!!)
+    setContent { App(engine, prefs, today = { launchDate.plusDays(5) }) }
+    waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5_000)
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.f101Tap(tag: String) {
+    val node = motionTag(tag)
+    val bounds = node.fetchSemanticsNode()
+    if (!node.isDisplayed() || bounds.boundsInRoot.height < bounds.size.height - 1) node.performScrollTo()
+    node.performClick()
+    waitForIdle()
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.f101SelectTier(tier: Tier) {
+    val control = motionTag("difficulty")
+    if (!control.isDisplayed()) control.performScrollTo()
+    val range = control.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].range
+    val stop = range.start + (range.endInclusive - range.start) * tier.ordinal / (Tier.entries.size - 1)
+    control.performSemanticsAction(SemanticsActions.SetProgress) { it(stop) }
+    waitForIdle()
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.f101EndlessTag(tier: Tier): String {
+    if (!motionTagExists("difficulty")) return "tier:"+tier.name
+    f101SelectTier(tier)
+    return "mode:endless"
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.f101OpenEndless(tier: Tier) = f101Tap(f101EndlessTag(tier))
+
+internal fun f101Labels(node: SemanticsNode): List<String> =
+    node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.f101Target(tag: String, slider: Boolean = false, scroll: Boolean = true): Rect {
+    val control = motionTag(tag).assertExists()
+    val initial = control.fetchSemanticsNode()
+    if (scroll && (!control.isDisplayed() || initial.boundsInRoot.height < initial.size.height - 1)) control.performScrollTo()
+    val node = control.assertIsDisplayed().fetchSemanticsNode()
+    if (!slider) control.assertHasClickAction()
+    val min = with(density) { 48.dp.toPx() }
+    val touch = node.touchBoundsInRoot
+    assertTrue("$tag touch target $touch is smaller than 48 dp", touch.width >= min - 1 && touch.height >= min - 1)
+    fun checkVisible(n: SemanticsNode) {
+        assertTrue("$tag clips its content at "+n.boundsInRoot,
+            n.boundsInRoot.width >= n.size.width - 1 && n.boundsInRoot.height >= n.size.height - 1)
+    }
+    checkVisible(node)
+    val labels = onAllNodes(
+        (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
+        useUnmergedTree = true
+    )
+    val textNodes = labels.fetchSemanticsNodes()
+    assertTrue("$tag has no rendered label", textNodes.isNotEmpty())
+    for ((index, label) in textNodes.withIndex()) {
+        checkVisible(label)
+        val layouts = mutableListOf<TextLayoutResult>()
+        labels[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        for (layout in layouts) {
+            val value = layout.layoutInput.text.text
+            val drawn = (0 until layout.lineCount).all { line ->
+                !layout.isLineEllipsized(line) && layout.getLineLeft(line) >= -1f &&
+                    layout.getLineRight(line) <= layout.size.width + 1f &&
+                    layout.getLineTop(line) >= -1f && layout.getLineBottom(line) <= layout.size.height + 1f
+            }
+            assertTrue("$tag clips or ellipsizes '$value'", drawn &&
+                layout.lineCount > 0 && layout.getLineEnd(layout.lineCount - 1) == value.length)
+            for (line in 1 until layout.lineCount) {
+                val offset = layout.getLineStart(line)
+                assertFalse("$tag breaks '$value' at $offset", offset in 1 until value.length &&
+                    value[offset - 1].isLetterOrDigit() && value[offset].isLetterOrDigit())
+            }
+        }
+    }
+    return node.boundsInRoot
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.f101Route(tag: String): String = when {
+    tag.startsWith("tier:") -> f101EndlessTag(Tier.valueOf(tag.substringAfter(':')))
+    tag == "mode:custom" && motionTagExists("difficulty") -> "custom"
+    else -> tag
+}

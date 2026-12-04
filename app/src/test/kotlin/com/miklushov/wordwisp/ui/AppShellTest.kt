@@ -17,6 +17,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -82,7 +84,7 @@ class AppShellTest {
                 for ((name, bytes) in engineAssets.zip(boot.assets)) {
                     assertTrue("Engine boot did not use bundled $name", assets.open(name).use { it.readBytes() }.contentEquals(bytes))
                 }
-                openPuzzle("tier:EASY")
+                openPuzzle(f101Route("tier:EASY"))
                 tag("wheel").assertIsDisplayed()
             }
         } finally {
@@ -122,7 +124,7 @@ class AppShellTest {
         val easy0 = shell.engine.endless(Tier.EASY, 0, TEST_ENDLESS_SALT)
         val easy1 = shell.engine.endless(Tier.EASY, 1, TEST_ENDLESS_SALT)
         val medium0 = shell.engine.endless(Tier.MEDIUM, 0, TEST_ENDLESS_SALT)
-        openPuzzle("tier:EASY")
+        openPuzzle(f101Route("tier:EASY"))
         assertBoard(easy0)
         val first = easy0.words.first { !easy0.reveal.containsAll(it.cells()) }
         drag(first.word, easy0)
@@ -130,14 +132,14 @@ class AppShellTest {
         val hinted = hint(easy0)
         val progress = easy0.reveal.toSet() + first.cells() + hinted
         backToHome()
-        openPuzzle("tier:EASY")
+        openPuzzle(f101Route("tier:EASY"))
         assertBoard(easy0, progress)
 
         shell.restart()
         awaitBoard()
         assertBoard(easy0, progress)
         backToHome()
-        openPuzzle("tier:EASY")
+        openPuzzle(f101Route("tier:EASY"))
         assertBoard(easy0, progress)
         solve(easy0)
         tag("result").assertIsDisplayed()
@@ -145,14 +147,14 @@ class AppShellTest {
         openPuzzle("next")
         assertBoard(easy1)
         backToHome()
-        openPuzzle("tier:MEDIUM")
+        openPuzzle(f101Route("tier:MEDIUM"))
         assertBoard(medium0)
         backToHome()
         assertEquals(Stats(0, 0, 0, 0), stats())
         backToHome()
         shell.restart()
         assertHome()
-        openPuzzle("tier:EASY")
+        openPuzzle(f101Route("tier:EASY"))
         assertBoard(easy1)
     }
 
@@ -317,8 +319,11 @@ class AppShellTest {
     }
 
     private fun ComposeUiTest.assertHome() {
-        val tags = listOf("daily", "streak", "archive", "stats", "settings") + Tier.entries.map { "tier:${it.name}" }
-        for (name in tags) tag(name).assertIsDisplayed()
+        val tags = listOf("daily", "streak", "archive", "stats", "settings") + if (motionTagExists("difficulty")) listOf("difficulty", "mode:endless") else Tier.entries.map { "tier:${it.name}" }
+        for (name in tags) {
+            if (!tag(name).isDisplayed()) tag(name).performScrollTo()
+            tag(name).assertIsDisplayed()
+        }
     }
 
     private fun AndroidComposeUiTest<ComponentActivity>.backToHome() {
@@ -406,7 +411,7 @@ class AppShellTest {
 
     private fun ComposeUiTest.hint(level: Level): Cell {
         val before = board()
-        click("hint")
+        f101RevealHint()
         val changed = board().filter { (tag, text) -> before.getValue(tag) != text }
         assertEquals("A hint should reveal exactly one cell", 1, changed.size)
         val cell = level.letters().keys.single { it.tagName() in changed }

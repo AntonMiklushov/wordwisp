@@ -72,7 +72,7 @@ class F45UiOracleTest {
     }
 
     @Test fun endlessIncludesTheSolvedLevelBeforeNext() = withApp { fixture ->
-        tap("tier:EASY")
+        tap(f101Route("tier:EASY"))
         await("wheel")
         val store = ProgressStore(fixture.prefs, "en")
         solve(requireNotNull(store.level("endless:EASY:0")))
@@ -168,7 +168,7 @@ class F45UiOracleTest {
     fun customImeInLandscape() = checkCustomIme(24, 220, 360)
 
     @Test fun customImeKeepsImportUsableWithLargeTextAndEditorErrors() = withApp(fontScale = 2f) { fixture ->
-        tap("mode:custom")
+        tap(f101Route("mode:custom"))
         await("code-input")
         applyInsets(fixture, nav = 48, ime = 0)
         for (cell in listOf("ecell:0:0", "ecell:0:1", "ecell:2:4")) tap(cell)
@@ -184,7 +184,7 @@ class F45UiOracleTest {
     }
 
     private fun checkCustomIme(nav: Int, keyboard: Int, height: Int) = withApp { fixture ->
-        tap("mode:custom")
+        tap(f101Route("mode:custom"))
         await("code-input")
         val host = requireNotNull(activity)
         assertEquals(height, runOnIdle { host.window.decorView.height })

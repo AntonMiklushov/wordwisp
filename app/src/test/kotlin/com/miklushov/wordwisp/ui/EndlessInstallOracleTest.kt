@@ -232,7 +232,7 @@ class EndlessInstallOracleTest {
         waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 10_000, useUnmergedTree = true)
 
     private fun ComposeUiTest.openTier(tier: String) {
-        val name = "tier:$tier"
+        val name = f101Route("tier:$tier")
         await(name)
         tag(name).performScrollTo().performClick()
         await("wheel")
