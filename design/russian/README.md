@@ -96,15 +96,19 @@ The answer snapshot has SHA-256
 
 The Python and Kotlin ports use v5 effort ordering, full obvious-word
 coverage for onboarding, and Daily wheels spaced by at least 60 days
-across tiers. Regenerate the golden fixtures with
-`python3 -I -B design/russian/proto/certify.py` followed by
-`python3 -I -B design/russian/proto/golden.py`.
+across tiers. From 0.7.0 no second implementation reproduces levels,
+certification, Custom fills or Bloom stages: those golden files are Kotlin
+regression pins ([command](../generator/FINAL.md#from-070-engine-regression-pins)).
 
 The three files under `app/src/main/assets/ru/` carry the noun table,
 certificates, and 3,650 self-contained Dailies. The lexicon also carries
 the sorted 3–8-letter bonus forms, front-coded in blocks of 32 with a
 restart offset per block and a hidden/listed bit per word. Russian
-Custom share codes use dictionary version 4.
+Custom share codes use dictionary version 5.
+
+`:tools` applies the owner's lists in `tools/data/grid/` on top of
+`lexicon-hybrid.tsv`, and keeps the sensitive words of the answer review
+bonus-only even if the local TSV predates it.
 
 ## Historical measurement
 
