@@ -1152,11 +1152,13 @@ private fun Crossword(
     val gridDescription = stringResource(R.string.crossword_grid)
     val tapped by rememberUpdatedState(cellTapped)
     val view by rememberUpdatedState(camera)
-    // The tap area reaches past the grid, so that an edge cell also takes a tap beside it.
-    val reach = 24.dp
+    // A small cell also takes a tap within half a cell. The area reaches no farther, so it covers no control in vain.
+    val reach = if (camera.side < 48f) (camera.side / 2).dp else 0.dp
     if (picking) Box(Modifier.offset(topLeft.x.dp - reach, topLeft.y.dp - reach)
+        // The parent must not clamp the size, or the far sides lose their reach.
+        .wrapContentSize(Alignment.TopStart, unbounded = true)
         .size(grid.width + reach * 2, grid.height + reach * 2)
-        .pointerInput(cells, topLeft, revealed) {
+        .pointerInput(cells, topLeft, revealed, reach) {
             detectTapGestures { position ->
                 val tap = position - Offset(reach.toPx(), reach.toPx())
                 val side = view.side.dp.toPx()
@@ -1166,9 +1168,9 @@ private fun Crossword(
                     return Offset((abs(tap.x - center.x.dp.toPx()) - side / 2).coerceAtLeast(0f),
                         (abs(tap.y - center.y.dp.toPx()) - side / 2).coerceAtLeast(0f)).getDistance()
                 }
-                // A small cell also takes a tap beside it, but never one that lands on a letter.
+                // A tap that lands on a letter opens nothing.
                 val cell = cells.keys.firstOrNull { outside(it) == 0f } ?: cells.keys.filterNot(revealed::contains)
-                    .minByOrNull(::outside)?.takeIf { side < 48.dp.toPx() && outside(it) <= side / 2 }
+                    .minByOrNull(::outside)?.takeIf { outside(it) <= reach.toPx() }
                 if (cell != null) tapped(cell)
             }
         })
