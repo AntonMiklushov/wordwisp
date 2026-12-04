@@ -1358,9 +1358,9 @@ Princeton WordNet and the Open English WordNet team.
 https://github.com/globalwordnet/english-wordnet
 CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 
-The English file en.tsv.gz mixes CC BY 4.0 and CC BY-SA 4.0 lines and as a
+The English file definitions.bin mixes CC BY 4.0 and CC BY-SA 4.0 lines and as a
 whole is distributed under CC BY-SA 4.0.
-The Russian file ru.tsv.gz is distributed under CC BY-SA 4.0.
+The Russian file ru/definitions.bin is distributed under CC BY-SA 4.0.
 
 Open English WordNet licence (WNDB_License.txt, release 2025-edition)
 

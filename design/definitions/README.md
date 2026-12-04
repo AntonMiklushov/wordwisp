@@ -1,6 +1,8 @@
 # Word definitions
 
-`en.tsv.gz` and `ru.tsv.gz` hold the short definitions of solved words. Lines are `word<TAB>source<TAB>text`, sorted by
+`app/src/main/assets/definitions.bin` (English) and `app/src/main/assets/ru/definitions.bin` (Russian) hold the
+short definitions of solved words: gzip text, not named `.gz` because the Android packer treats that name specially.
+Lines are `word<TAB>source<TAB>text`, sorted by
 word: `S` Simple English Wiktionary, `O` Open English WordNet, `E` English Wiktionary, `R` Russian Wiktionary. A line
 `form<TAB>=<TAB>base` is a link: show the base with its text. `W` marks a text written
 for Wordwisp: it comes from `overrides.tsv` (also when a form line quotes it) and not from any source. `W` texts are
@@ -54,8 +56,8 @@ form (participle, gerund, case form) is never used.
 - Changes: selected one sense per word and shortened long texts.
   Cross-references were resolved and field and register labels were removed.
   Override texts were added.
-- `en.tsv.gz` mixes CC BY 4.0 and CC BY-SA 4.0 lines; apart from its `W` lines (GPL-3.0) it is distributed as a whole under CC BY-SA 4.0.
-- `ru.tsv.gz` is distributed under CC BY-SA 4.0, apart from its `W` lines (GPL-3.0).
+- The English file `definitions.bin` mixes CC BY 4.0 and CC BY-SA 4.0 lines; apart from its `W` lines (GPL-3.0) it is distributed as a whole under CC BY-SA 4.0.
+- The Russian file `ru/definitions.bin` is distributed under CC BY-SA 4.0, apart from its `W` lines (GPL-3.0).
 
 ## Princeton WordNet licence
 

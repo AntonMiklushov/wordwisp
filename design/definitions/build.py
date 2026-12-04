@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project public dictionary dumps into en.tsv.gz and ru.tsv.gz (see README.md)."""
+"""Project public dictionary dumps into the app's definition assets (see README.md)."""
 import argparse
 import gzip
 import io
@@ -508,7 +508,7 @@ def write(path, rows, required, order, limit=900_000):
     count, data = pack(low)
     assert len(data) <= limit, f"{path.name}: the required lines alone take {len(data):,} bytes"
     path.write_bytes(data)
-    print(f"{path.name}: {count:,} lines, {len(data):,} bytes; {low:,} of {len(rest):,} bonus words")
+    print(f"{path}: {count:,} lines, {len(data):,} bytes; {low:,} of {len(rest):,} bonus words")
 
 
 def main():
@@ -518,7 +518,7 @@ def main():
                             ("lexicon", "design/russian/data/lexicon-hybrid.tsv"), ("ldnoobw-ru", "Russian LDNOOBW list")):
         parser.add_argument("--" + name, required=True, type=Path, help=help_text)
     parser.add_argument("--inflections", type=Path, default=REPO / "tools/data/inflections.tsv")
-    parser.add_argument("--out", type=Path, default=HERE)
+    parser.add_argument("--out", type=Path, default=REPO / "app/src/main/assets")
     args = parser.parse_args()
     args.data, args.answers = REPO / "tools/data", REPO / "design/russian/answers.tsv"
 
@@ -546,8 +546,8 @@ def main():
     for word, text in listed(HERE / "overrides.tsv"):
         assert tidy(text) == text and not blocked(text), word
         overrides["en" if word.isascii() else "ru"][word] = text
-    write(args.out / "en.tsv.gz", *english(args, blocked, crude, slurs, overrides["en"]))
-    write(args.out / "ru.tsv.gz", *russian(args, blocked, crude, slurs, overrides["ru"]))
+    write(args.out / "definitions.bin", *english(args, blocked, crude, slurs, overrides["en"]))
+    write(args.out / "ru/definitions.bin", *russian(args, blocked, crude, slurs, overrides["ru"]))
 
 
 assert tidy("a small thing.") == "A small thing" and tidy("x " * 100) is None
