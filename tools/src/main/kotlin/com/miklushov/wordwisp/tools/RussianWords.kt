@@ -12,9 +12,8 @@ internal fun buildRussianLexicon(data: File, lists: File): ByteArray {
     val alphabet = 'а'..'я'
     val rows = ArrayList<Row>()
     val rare = gridList(lists, "rare-ru")
-    // The local TSV can predate the answer review: its sensitive words are bonus-only, as build.py makes them.
-    val sensitive = data.parentFile.resolve("answer-review.tsv").readLines()
-        .map { it.split('\t') }.filter { it.getOrNull(1) == "sensitive" }.mapTo(HashSet()) { it[0] }
+    // The local TSV can predate the answer review; its sensitive words stay bonus-only, as 0.6.5 shipped them.
+    val sensitive = gridList(lists, "sensitive-ru")
     val body = ByteArrayOutputStream()
     val offsets = ArrayList<Int>()
     var count = 0

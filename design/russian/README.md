@@ -107,8 +107,8 @@ restart offset per block and a hidden/listed bit per word. Russian
 Custom share codes use dictionary version 5.
 
 `:tools` applies the owner's lists in `tools/data/grid/` on top of
-`lexicon-hybrid.tsv`, and keeps the sensitive words of the answer review
-bonus-only even if the local TSV predates it.
+`lexicon-hybrid.tsv`, and keeps the words in `sensitive-ru.txt` (the
+`sensitive` class of the answer review) bonus-only even if the local TSV predates it.
 
 ## Historical measurement
 
