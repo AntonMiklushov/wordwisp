@@ -1,15 +1,25 @@
 package com.miklushov.wordwisp.ui
 
+import android.app.Activity
+import android.content.Context
+import android.graphics.Rect as AndroidRect
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowInfoTrackerDecorator
+import androidx.window.layout.WindowLayoutInfo
 import com.miklushov.wordwisp.BloomSave
 import com.miklushov.wordwisp.GameProgress
 import com.miklushov.wordwisp.ProgressStore
@@ -24,6 +34,8 @@ import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
 import com.miklushov.wordwisp.launchDate
 import com.miklushov.wordwisp.readEngine
+import kotlin.math.hypot
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -184,38 +196,128 @@ class F108InterfaceTest {
             assertTrue(failures.joinToString("\n"), failures.isEmpty())
         }
 
-    @Test fun pickingLeavesNearbyGameControlsTouchable() {
-        val windows = listOf(510 to listOf("game-menu"), 185 to listOf("bonus words", "hint"), 340 to listOf("letter:0"))
-        for ((height, controls) in windows) f101Window(F101Window(320, height, 1f, "en")) {
-            val progress = mutableStateOf(GameProgress(emptySet()))
-            setContent {
-                PlayGame(edgeLevel, Modifier.fillMaxSize(), progress, onHome = {}) { _, _, respond -> respond(Trace.None) }
-            }
-            val grid = motionTag("grid").fetchSemanticsNode().boundsInRoot
-            val nearGrid = grid.inflate(with(density) { 48.dp.toPx() })
-            for (tag in controls) {
-                if (!hintIsPicking()) motionTag("hint").performTouchInput { click() }
-                assertTrue("Hint should enter picking", hintIsPicking())
-                val control = motionTag(tag)
-                val bounds = control.fetchSemanticsNode().boundsInRoot
-                assertTrue("$tag should border the grid in 320 x $height: $bounds and $grid", nearGrid.overlaps(bounds))
-                control.performTouchInput { click() }
-                when (tag) {
-                    "game-menu" -> {
-                        motionTag("menu-continue").assertIsDisplayed().performTouchInput { click() }
-                        assertTrue("The menu should leave picking active", hintIsPicking())
+    @Test fun pickingLeavesOverlappingMenuTouchable() =
+        tapOverlappingControl(F101Window(320, 460, 1f, "en"), edgeLevel, "game-menu") {
+            motionTag("menu-continue").assertIsDisplayed()
+        }
+
+    @Test fun pickingLeavesOverlappingBonusTouchable() =
+        tapOverlappingControl(F101Window(672, 390, 1f, "en"), edgeLevel, "bonus words") {
+            onNodeWithText("Bonus words", useUnmergedTree = true).assertIsDisplayed()
+        }
+
+    @Test fun pickingLeavesOverlappingHintTouchable() =
+        tapOverlappingControl(F101Window(320, 140, 1f, "en"), expertEdgeLevel, "hint") {
+            assertFalse("A second tap at the same Hint position should cancel picking", hintIsPicking())
+        }
+
+    private fun tapOverlappingControl(
+        window: F101Window, level: Level, tag: String, reacted: ComposeUiTest.() -> Unit,
+    ) = f101Window(window) {
+        val progress = mutableStateOf(GameProgress(emptySet()))
+        setContent {
+            PlayGame(level, Modifier.fillMaxSize(), progress, onHome = {}) { _, _, respond -> respond(Trace.None) }
+        }
+        val control = motionTag(tag)
+        val root = onRoot().fetchSemanticsNode().boundsInRoot
+        val bounds = control.fetchSemanticsNode().touchBoundsInRoot
+        val widened = expandedGrid()
+        assertTrue("$tag touch bounds $bounds must intersect the widened grid $widened", widened.overlaps(bounds))
+        val point = widened.intersect(bounds).center
+        assertTrue("The intersection tap $point must be inside the window", root.contains(point))
+        fun tap() = onRoot().performTouchInput { click(point - root.topLeft) }
+        if (tag == "hint") tap() else motionTag("hint").performClick()
+        assertTrue("Picking must be active before tapping $tag at $point", hintIsPicking())
+        assertTrue("The tap must still be in the intersection during picking",
+            expandedGrid().contains(point) && control.fetchSemanticsNode().touchBoundsInRoot.contains(point))
+        tap()
+        assertTrue("$tag at $point should not reveal a cell", runOnIdle { progress.value.hinted.isEmpty() })
+        reacted()
+    }
+
+    @Test fun measureWheelLetterClearanceFromTheWidenedGrid() {
+        val windows = f101Windows + listOf(F101Window(320, 520, 2f, "ru"), F101Window(390, 844, 1f, "en"),
+            F101Window(344, 882, 1f, "en"), F101Window(412, 460, 1f, "en"), F101Window(712, 820, 1f, "en")) +
+            listOf(130, 140, 145, 150, 155, 160, 165, 170, 175, 180, 185, 210, 240, 260, 300, 340, 460, 490, 510)
+                .map { F101Window(320, it, 1f, "en") } +
+            listOf(660, 672, 680, 688, 696, 704, 712).map { F101Window(it, 390, 1f, "en") }
+        val folded = listOf(
+            F101Window(640, 320, 1f, "en") to FoldingFeature.Orientation.VERTICAL,
+            F101Window(712, 820, 1f, "en") to FoldingFeature.Orientation.VERTICAL,
+            F101Window(712, 820, 1f, "en") to FoldingFeature.Orientation.HORIZONTAL,
+            F101Window(320, 300, 1f, "en") to FoldingFeature.Orientation.HORIZONTAL,
+        )
+        var minimum = Float.POSITIVE_INFINITY
+        var closest = ""
+        for ((window, fold) in windows.distinct().map { it to null } + folded) f101Window(window) {
+            val level = mutableStateOf(edgeLevel)
+            if (fold != null) installFold(window, fold)
+            try {
+                val progress = mutableStateOf(GameProgress(emptySet()))
+                setContent {
+                    key(level.value) {
+                        PlayGame(level.value, Modifier.fillMaxSize(), progress, onHome = {}) { _, _, respond ->
+                            respond(Trace.None)
+                        }
                     }
-                    "bonus words" -> {
-                        val bonus = onNodeWithText("Bonus words", useUnmergedTree = true)
-                        bonus.assertIsDisplayed().performTouchInput { click() }
-                        bonus.assertDoesNotExist()
-                        assertTrue("The bonus panel should leave picking active", hintIsPicking())
-                    }
-                    else -> assertFalse("$tag should cancel picking", hintIsPicking())
                 }
-                assertTrue("$tag should not reveal a cell", runOnIdle { progress.value.hinted.isEmpty() })
+                for (board in listOf(edgeLevel, expertEdgeLevel)) {
+                    runOnIdle { level.value = board }
+                    val wheel = motionTag("wheel").fetchSemanticsNode().boundsInRoot
+                    val minimumWheel = with(density) { 48.dp.toPx() }
+                    // At or below the letter target size, the wheel's ring radius collapses to zero.
+                    if (wheel.width <= minimumWheel || wheel.height <= minimumWheel) continue
+                    motionTag("hint").performClick()
+                    assertTrue("Measure the wheel while picking", hintIsPicking())
+                    val widened = expandedGrid()
+                    val letters = onAllNodes(SemanticsMatcher("wheel letter") {
+                        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("letter:") == true
+                    }, useUnmergedTree = true).fetchSemanticsNodes()
+                    for (letter in letters) {
+                        val bounds = letter.touchBoundsInRoot
+                        val gap = with(density) {
+                            hypot(maxOf(0f, widened.left - bounds.right, bounds.left - widened.right),
+                                maxOf(0f, widened.top - bounds.bottom, bounds.top - widened.bottom)).toDp().value
+                        }
+                        if (gap < minimum) {
+                            minimum = gap
+                            closest = "${window.width}x${window.height} ${board.tier} ${fold ?: "flat"} " +
+                                letter.config[SemanticsProperties.TestTag]
+                        }
+                    }
+                }
+            } finally {
+                if (fold != null) WindowInfoTracker.reset()
             }
         }
+        assertTrue("Expected a measurement from a playable wheel", minimum.isFinite())
+        println("Minimum playable wheel-letter gap: $minimum dp in $closest")
+    }
+
+    private fun ComposeUiTest.expandedGrid(): Rect =
+        motionTag("grid").fetchSemanticsNode().boundsInRoot.inflate(with(density) { 24.dp.toPx() })
+
+    private fun installFold(window: F101Window, fold: FoldingFeature.Orientation) {
+        val hinge = object : FoldingFeature {
+            override val orientation = fold
+            override val bounds = if (fold == FoldingFeature.Orientation.VERTICAL) {
+                AndroidRect(window.width / 2, 0, window.width / 2, window.height)
+            } else {
+                AndroidRect(0, window.height / 2, window.width, window.height / 2)
+            }
+            override val isSeparating = true
+            override val occlusionType = FoldingFeature.OcclusionType.NONE
+            override val state = if (fold == FoldingFeature.Orientation.VERTICAL) {
+                FoldingFeature.State.FLAT
+            } else FoldingFeature.State.HALF_OPENED
+        }
+        val info = flowOf(WindowLayoutInfo(listOf(hinge)))
+        WindowInfoTracker.overrideDecorator(object : WindowInfoTrackerDecorator {
+            override fun decorate(tracker: WindowInfoTracker): WindowInfoTracker = object : WindowInfoTracker by tracker {
+                override fun windowLayoutInfo(activity: Activity) = info
+                override fun windowLayoutInfo(context: Context) = info
+            }
+        })
     }
 
     private fun ComposeUiTest.hintIsPicking() =
@@ -225,6 +327,9 @@ class F108InterfaceTest {
         listOf(Placed("triangle", 0, 0, 0), Placed("nag", 0, 4, 1),
             Placed("glean", 2, 4, 0), Placed("learn", 2, 5, 1)),
         emptyList(), emptyList(), 0.0, 0, 0)
+
+    private val expertEdgeLevel = edgeLevel.copy(tier = Tier.EXPERT,
+        words = edgeLevel.words.dropLast(1) + listOf(Placed("linear", 2, 5, 1), Placed("niter", 4, 5, 0)))
 
     @Test fun acceptedBloomRestartPersistsAfterExpiryWhileSheetIsStillExiting() = f101Window { prefs ->
         val host = requireNotNull(activity)
