@@ -141,13 +141,11 @@ private class DailyRecords(private val bytes: ByteArray, private val alphabet: A
             packedWheel = packedWheel ushr 5
             letter
         }.concatToString()
-        val reveal = List(input.readUnsignedByte()) {
-            val p = input.readUnsignedByte()
-            Cell(p ushr 4, p and 15)
-        }
+        // Archives from before 0.7.0 stored open letters; no level has any now.
+        repeat(input.readUnsignedByte()) { input.readUnsignedByte() }
         val full = input.u24()
         input.expectEnd()
-        return Level(weekdays[day % 7], wheel, words.first().word, words, reveal,
+        return Level(weekdays[day % 7], wheel, words.first().word, words, emptyList(),
             words.indices.filter { full and (1 shl it) != 0 }, difficulty, header ushr 5, ops)
     }
 }
