@@ -518,9 +518,13 @@ class F106DefinitionOracleTest {
         mainClock.autoAdvance = false
         try {
             tapCell(anchor)
-            repeat(24) {
+            waitUntil("The completed definition is ready to animate", 5_000) {
                 mainClock.advanceTimeByFrame()
-                if (motionTagExists("definition") && card.isDisplayed()) entrance += pixels(card).contentHashCode()
+                motionTag("definition-text").isDisplayed()
+            }
+            repeat(24) {
+                if (card.isDisplayed()) entrance += pixels(card).contentHashCode()
+                mainClock.advanceTimeByFrame()
             }
         } finally {
             mainClock.autoAdvance = true

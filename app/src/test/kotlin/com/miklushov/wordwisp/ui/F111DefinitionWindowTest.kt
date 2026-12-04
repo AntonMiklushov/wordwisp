@@ -5,9 +5,14 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -27,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalTestApi::class)
@@ -45,13 +51,61 @@ class F111DefinitionWindowTest {
     @Test fun crossingCardStaysClearOfBothWordsAtRestInSmallLargeTextWindow() =
         bloomCrossing(F101Window(320, 568, 2f, "en"))
 
-    private fun bloomCrossing(window: F101Window) = f101Window(window) {
-        val retained = (stone.cells() + tone.cells()).toSet()
+    @Test
+    @Config(sdk = [35], shadows = [F111DefinitionReadShadow::class])
+    fun completedCardKeepsItsLayoutFromItsFirstFrameThroughBloomRefit() =
+        f101Window(F101Window(390, 1_400, 1f, "en")) {
+            val crossing = startBloomRefit(mutableStateOf(390))
+            val card = motionTag("definition")
+            val gate = F111DefinitionReadShadow.Gate()
+            F111DefinitionReadShadow.gate = gate
+            try {
+                cell(stone.cells().first()).performTouchInput { click() }
+                repeat(4) { mainClock.advanceTimeByFrame() }
+                waitUntil("The file read is held open", 5_000) { gate.entered.count == 0L }
+                val shownWhileHeld = card.isDisplayed()
+                val atRelease = bounds(crossing).center
+                gate.release.countDown()
+                waitUntil("The definition file has been read", 5_000) { gate.finished.count == 0L }
+
+                val layouts = mutableSetOf<IntRect>()
+                val movingWhileOpen = mutableSetOf<Offset>()
+                var unfinishedFrame = false
+                var shown = false
+                repeat(55) {
+                    if (card.isDisplayed()) {
+                        shown = true
+                        unfinishedFrame = unfinishedFrame || !motionTag("definition-text").isDisplayed()
+                        val node = card.fetchSemanticsNode()
+                        // Ignore the card's centre-scale animation when measuring its layout.
+                        val origin = node.boundsInRoot.center - Offset(node.size.width / 2f, node.size.height / 2f)
+                        layouts += IntRect(origin.round(), node.size)
+                        movingWhileOpen += bounds(crossing).center
+                    } else {
+                        assertFalse("The card disappeared again after opening", shown)
+                    }
+                    mainClock.advanceTimeByFrame()
+                }
+                motionTag("definition-text").assertTextEquals("A stone is a hard, solid piece of earth")
+                val atRest = bounds(crossing).center
+                mainClock.advanceTimeByFrame()
+                assertEquals("The camera has reached its resting layout", atRest, bounds(crossing).center)
+                assertTrue("Fixture opens during a real refit: tap $atRelease, shown $movingWhileOpen, rest $atRest",
+                    movingWhileOpen.count { it != atRest } >= 2 && atRest in movingWhileOpen)
+                assertTrue("W1: card visible during held read=$shownWhileHeld, unfinished visible frame=$unfinishedFrame, laid-out bounds=$layouts",
+                    !shownWhileHeld && !unfinishedFrame && layouts.size == 1)
+            } finally {
+                gate.release.countDown()
+                F111DefinitionReadShadow.gate = null
+                mainClock.autoAdvance = true
+            }
+        }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.startBloomRefit(width: State<Int>): SemanticsNodeInteraction {
         val next = level.copy(root = "stonea", wheel = "stonea",
             words = level.words + Placed("east", 3, 1, 1), step = 1)
         val current = mutableStateOf(level)
-        val progress = mutableStateOf(GameProgress(retained))
-        val width = mutableStateOf(window.width)
+        val progress = mutableStateOf(GameProgress((stone.cells() + tone.cells()).toSet()))
         setContent {
             Box(Modifier.width(width.value.dp)) {
                 PlayGame(current.value, Modifier.fillMaxSize(), progress, hud = {}) { word, _, respond ->
@@ -61,15 +115,22 @@ class F111DefinitionWindowTest {
             }
         }
         val crossing = cell(tone.cells().first()).assertHasClickAction()
-        val card = motionTag("definition")
         val initial = bounds(crossing).center
-        val rendered = mutableListOf<Triple<Rect, List<Rect>, Rect>>()
         mainClock.autoAdvance = false
+        motionTrace("net")
+        assertTrue(progress.value.revealed.containsAll(net.cells()))
+        runOnUiThread { current.value = next }
+        mainClock.advanceTimeUntil(1_500) { (bounds(crossing).center - initial).getDistance() > 3f }
+        return crossing
+    }
+
+    private fun bloomCrossing(window: F101Window) = f101Window(window) {
+        val retained = (stone.cells() + tone.cells()).toSet()
+        val width = mutableStateOf(window.width)
+        val card = motionTag("definition")
+        val rendered = mutableListOf<Triple<Rect, List<Rect>, Rect>>()
+        val crossing = startBloomRefit(width)
         try {
-            motionTrace("net")
-            assertTrue(progress.value.revealed.containsAll(net.cells()))
-            runOnUiThread { current.value = next }
-            mainClock.advanceTimeUntil(1_500) { (bounds(crossing).center - initial).getDistance() > 3f }
             crossing.performTouchInput { click() }
             repeat(49) {
                 mainClock.advanceTimeByFrame()

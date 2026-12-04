@@ -10,15 +10,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
+import java.io.FilterInputStream
 import java.io.InputStream
+import java.util.zip.GZIPInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -45,35 +45,31 @@ class F111DefinitionPlacementTest {
             !card.overlaps(swept) && !card.overlaps(wheel))
     }
 
-    @Test
-    @Config(sdk = [35], shadows = [F111DefinitionReadShadow::class])
-    fun cardTopStaysFixedWhenDefinitionArrivesDuringCameraMovement() = f101Window {
-        val from = listOf(Rect(122f, 340f, 172f, 390f), Rect(182f, 340f, 232f, 390f))
-        val rest = from.map { it.translate(0f, 40f) }
-        val wheel = Rect(0f, 520f, 390f, 844f)
-        val gate = F111DefinitionReadShadow.Gate()
-        F111DefinitionReadShadow.gate = gate
-        mainClock.autoAdvance = false
-        try {
-            openCard(rest, from, wheel)
-            mainClock.advanceTimeBy(200)
-            waitUntil("The definition file read is waiting", 5_000) { gate.entered.count == 0L }
-            val card = motionTag("definition").assertIsDisplayed()
-            motionTag("definition-text").assertDoesNotExist()
-            val before = card.fetchSemanticsNode().boundsInRoot
-            gate.release.countDown()
-            waitUntil("The card received text while the camera clock was held", 5_000) {
-                runOnUiThread { mainClock.scheduler.runCurrent() }
-                mainClock.advanceTimeByFrame()
-                motionTagExists("definition-text")
+    @Test fun shortDefinitionSitsWithinAboutHalfACellAboveAndBelowItsWord() {
+        for (above in listOf(false, true)) f101Window {
+            val text = requireNotNull(activity).assets.open("definitions.bin").use { asset ->
+                GZIPInputStream(asset).bufferedReader().useLines { lines ->
+                    lines.map { it.split('\t', limit = 3) }.first { it[0] == "stone" }.also {
+                        assertTrue("Fixture needs a short direct definition", it[1] != "=" && it[2].length in 1..60)
+                    }[2]
+                }
             }
-            val after = card.fetchSemanticsNode().boundsInRoot
-            assertTrue("Fixture should load enough text to grow the card: $before to $after", after.height > before.height)
-            assertEquals("W1: the card moves when its text arrives, $before to $after", before.top, after.top, 1f)
-        } finally {
-            gate.release.countDown()
-            F111DefinitionReadShadow.gate = null
-            mainClock.autoAdvance = true
+            val cells = List(5) { index -> Rect(55f + index * 57f, 320f, 105f + index * 57f, 370f) }
+            val wheel = Rect(0f, if (above) 395f else 600f, 390f, 844f)
+            openCard(cells, cells, wheel)
+            waitForDefinition("stone")
+            motionTag("definition-text").assertTextEquals(text)
+            val card = motionTag("definition").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val window = onRoot().fetchSemanticsNode().boundsInRoot
+            val side = if (above) "above" else "below"
+            val cell = cells.first()
+            val band = if (above) cell.top - window.top else wheel.top - cell.bottom
+            val largestGap = .6f * cell.height
+            assertTrue("Fixture has room $side: band $band px, card ${card.size}, gap up to $largestGap px",
+                band >= card.height + largestGap + 8f && window.width >= card.width + 16f)
+            val gap = (if (above) cell.top - card.bottom else card.top - cell.bottom) / cell.height
+            println("Short definition $side: gap $gap cells, band $band px, card ${card.size}")
+            assertTrue("W1: short definition $side leaves $gap cells (expected 0.25–0.6)", gap in 0.25f..0.6f)
         }
     }
 
@@ -96,18 +92,24 @@ class F111DefinitionReadShadow : ShadowArscAssetManager14() {
 
     @Implementation
     fun open(fileName: String, accessMode: Int): InputStream {
-        if (fileName == "definitions.bin") gate?.let {
-            it.entered.countDown()
-            check(it.release.await(15, TimeUnit.SECONDS))
-        }
-        return Shadow.directlyOn(assets, AssetManager::class.java, "open",
+        val stream: InputStream = Shadow.directlyOn(assets, AssetManager::class.java, "open",
             ClassParameter.from(String::class.java, fileName),
             ClassParameter.from(Int::class.javaPrimitiveType, accessMode))
+        val held = gate?.takeIf { fileName == "definitions.bin" } ?: return stream
+        held.entered.countDown()
+        check(held.release.await(15, TimeUnit.SECONDS))
+        return object : FilterInputStream(stream) {
+            override fun close() {
+                super.close()
+                held.finished.countDown()
+            }
+        }
     }
 
     class Gate {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
     }
 
     companion object {
