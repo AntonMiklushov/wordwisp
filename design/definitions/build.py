@@ -20,23 +20,29 @@ BAD = {"obsolete", "archaic", "dialectal", "dialect", "slang", "nautical", "hera
        "computing", "abbreviation", "initialism", "acronym", "misspelling", "uncommon", "nonstandard", "poetic",
        "internet", "mathematics", "military", "law", "grammar",
        "устар.", "диал.", "сниж.", "рег.", "мол.", "мор.", "жарг.", "спец.", "истор.", "ист.", "церк.", "прост.", "обл.", "арх.", "поэт.", "редк.", "сленг."}
-# Field and register labels that are removed from the start of a Russian sense.
-LABELS = ("авиа авиац морск орнитол библейск животн неперех перех тж старин инф интернет детск ч с авто агр анат неисч исч астрон ботан бот энтомол орнит ихт сниж рег вводн альп микол палеонт спелеол  антроп археол архит астрол астрон афр бакт банк библ биол биохим бирж блат бот бран бухг "
-          "в вет воен вульг высок газет геогр геод геол геом геральд гидрол гидротехн гл горн грам груб дет диал дипл "
-          "ед ж жарг журн зап зоол иногда информ ирон искусств ист истор ихтиол канц карт кино кит книжн комп косм "
-          "кратк крим кулин культурол лес лингв лит литер лог матем маш мед метал метеорол мех микробиол минер мифол "
-          "мн мол мор муз наркол нар народн науч нейтр неодобр неол обл обсц офиц охотн палеонт перен пед пчел полигр "
-          "полит поэт презр пренебр преимущ прогр произв прост проф психиатр психол публ радио редк разг религ рел ретор "
-          "рыбол с сад сир сиб сленг собир соц социол спец спорт стат стил страх стр строит субстантивир сущ счетн с.-х "
-          "театр текст тех техн торг трад уголовн усил устар фам фарм физ физиол "
-          "филат филол филос фин фолькл фото хим хир церк цирк част числ школьн шутл эвф экзот экол эконом экон эл "
-          "энтом этногр этнол юр яз телеком типогр топогр юж сев вост амер брит англ обычно часто также реже чаще "
-          "матем.-физ физ.-хим гастрон нумизм кибернет генет мото инф информат энерг электр электротехн эзот йог буд".split())
 # A sense that only names a grammatical form; what follows its ";" may still explain the word.
 FORM_ONLY = re.compile(r"(?:(?:действ|страд)\. ?)?(?:дееприч|прич\.|причастие|деепричастие)|форма [^;,]{0,60}?\b(?:падежа|числа|наклонения|глагола|причастия)\b|(?:сравн|превосх)\.|наречие (?:к|от)\b|"
                        r"нареч\. |(?:одно|много)кр(?:\.|атн)|кратк\. ф", re.I)
-LABEL = re.compile(r"^(?:\(?(?:%s)(?:\.-[а-я]+)?\.\)?[\s,;:]*(?:(?:и|или)\s+(?=[а-я.-]+\.))?)+"
-                   % "|".join(sorted(map(re.escape, LABELS), key=len, reverse=True)), re.I)
+# Field and register labels at the start of a Russian sense: any abbreviation that does not name a reference.
+ABBR = r"(?!(?:женск|жен|уменьш|умень|усилит|смягчит|ласк|увелич|унич|уничиж|см|сокр|т)\b)\(?[а-яё]+(?:\.?-[а-яё]+|\.[а-яё]+)*\.\)?"
+LABEL = re.compile(rf"^(?:(?:союз|частица|предлог|предик)\.?,?\s+(?=[а-яё]+\.))?(?:{ABBR}(?:\s*\([^)]*\))?[\s,;:—–-]*(?:(?:и|или)\s+(?={ABBR}))?)+"
+                   r"(?=[а-яё(«\w])", re.I)
+# Labels and grammar notes inside a sense.
+NOTE = (r"\b(?:одуш|неодуш|зоол|орнитол|ихтиол|энтомол|ботан|анат|геол|геометр|матем|филос|церк|субстантивир|разг|устар|собир|"
+        r"перен|кулин|физиол|лингв)\.")
+LEFTOVER = re.compile(rf"по знач(?:ению|\.)|\b(?:глаг|гл|прил|сущ)\.|{NOTE}", re.I)
+# "Related to the noun X": say the noun's meaning instead.
+RELATED = re.compile(r"^(?:связанный|относящийся)[^;]*?по знач(?:ению|\.)\s*с (?:существительн\w+|сущ\.)\s+(?P<noun>[а-яё-]+)(?P<tail>.*)$", re.I)
+
+
+def unlabel(gloss):
+    gloss = gloss.replace("·", "")
+    gloss = re.sub(rf"\s*\([^()]*(?:{NOTE}|\bпо знач(?:ению|\.))[^()]*\)", "", gloss, flags=re.I)
+    gloss = re.sub(r"(?<=\w)[;,]\s*(?:а также )?перен\..*", "", gloss)
+    gloss = re.sub(r"\bпо значению(?!\s+(?:гл|глаг|глагол\w*|прил\w*|сущ\w*|с)\b)(?![\w.])", "по смыслу", gloss)
+    return re.sub(rf"{NOTE}[,;]?\s*", "", gloss, flags=re.I).strip(" ,;:—–-")
+
+
 EN_FORM = re.compile(r"^(?:\(?[^)]*\)\s*)?(?:the )?(?:(?:plural|singular|simple|past|present|third|comparative|superlative|inflection|"
                      r"gerund|alternative|alternate|obsolete|archaic|dated|rare|nonstandard|informal|another|abbreviation|"
                      r"initialism|short|synonym|misspelling|eye dialect|pronunciation|clipping|contraction|female|feminine|diminutive)"
@@ -45,10 +51,18 @@ IRREGULAR = re.compile(r"^(?:the )?(?:(?:simple )?past(?: tense)?(?: form)?(?: a
                        r"plural(?: form)?|comparative(?: (?:form|degree))?|superlative(?: (?:form|degree))?)"
                        r"(?: and (?:the )?past participle)? of (?:the verb )?['\"“]?([a-z]+)\b", re.I)
 RU_REF = re.compile(
-    r"^(?P<kind>то же,? что(?: и)?|(?:действие|процесс) по знач(?:\.|ению) (?:несов\. |сов\. )?(?:гл\.|глаг\.|глагола)|"
-    r"(?:свойство|качество|состояние) по знач(?:\.|ению) (?:прил\.|прилагательного)|женск\.(?: к| от)?|жен\. к|"
-    r"(?:(?:уменьш|ласк|увелич|унич|уничиж)\.?[\s,-]*(?:(?:и|или)\s+)?)+(?:\bк\b|\bот\b)?|см\.|синоним(?: слова)?:?)"
+    r"^(?P<kind>то же,? что(?: и)?|(?:(?:процесс|результат) )?(?:действи[ея]|процесс|состояние|свойство|качество)"
+    r"(?:(?: или| и|,) (?:действие|состояние|свойство|качество|процесс|результат))*(?: по знач(?:\.|ению))?(?: по)?"
+    r" (?:(?:несов|сов)\. )?(?:гл\.|глаг\.|глагол\w*|прил\.|прилагательн\w*):?|"
+    r"женск\.(?: к| от)?|жен\. к|"
+    r"(?:(?:уменьш|умень|ласк|увелич|усилит|смягчит|унич|уничиж)\.?[\s,-]*(?:(?:и|или)\s+)?)+(?:\bк\b|\bот\b)?(?: сущ\.)?|к сущ\.|см\.|синоним(?: слова)?:?)"
     r"\s+[«„\"]?(?P<target>[а-яё][а-яё-]*[а-яё])[»“\"]?(?P<tail>.*)$", re.I)
+
+
+# Regional and foreign usage: such a sense loses against any ordinary one.
+REGIONAL = {t + "." for t in ("рег обл диал укр белор бел каз казах узб тадж кирг арм груз эст латв азерб молд сиб урал дон кубан волог "
+                              "новг пск арх смол ряз одесск южн юж сев вост зап амер брит австр нем польск прибалт кавк дальневост").split()}
+BAD |= REGIONAL
 
 
 def lines(path):
@@ -98,9 +112,11 @@ CUTS = (r"(?<=[.!?])\s+(?=[A-ZА-ЯЁ])", r";\s", r"\s[—–]\s(?=(?:a|an|the|�
 # Second choice, only when none of the above leaves a whole thought.
 WEAK_CUTS = (r",\s(?=[а-яё]+(?:щ|вш|нн|ем|им)(?:ий|ый|ая|ое|ее|ые|ие|ую|ой|ым|ом|его|ему|ей|их)(?:ся)?\b)",
              r",\s(?=(?:не|способн\w+|часто|иногда)\b)", r"\s[—–]\s", r"\s(?=и \w+(?:щ|вш)\w+\s)", r",\s(?=(?:с|со|в|во|на|под|как|так)\s)",
-             r",\s(?=(?:а|и(?! т\.)|или|что|где|когда|чтобы|при|для|and|or|with|as|from|that|when|where|made|called)\b)",
+             r",\s(?=(?:а|но|и(?! т\.)|или|что|где|когда|чтобы|при|для|and|or|with|as|from|that|when|where|made|called)\b)",
              r",?\s(?=(?:which|that|for the purpose|in order)\b)")
-# Last resort for Russian: stop before the phrase that says what the thing is for or looks like.
+# A Russian clause that ends in a gerund or a preposition is half a thought.
+HANGING = re.compile(r"\b(?:\w{3,}(?:ясь|аясь|уясь|вшись)|\w{4,}(?:ая|яя|уя)(?<!ная)(?<!кая)(?<!шая)(?<!щая)|в|во|на|с|со|по|для|к|от|из|за|о|об|у|не|как|но|а|что|при|без|до|над|под|между)$")
+# Last choice for Russian: stop before the phrase that says what the thing is for or looks like.
 LAST_CUTS = (r",?\s(?=(?:для|в виде|в форме|с целью|по|представляющ\w+|расположенн\w+|состоящ\w+|служащ\w+)\s)",)
 DANGLING = re.compile(r"(?:\b(?:and|or|of|the|with|to|an|e\.g|i\.e|и|или|для|который|которого|из|над)|[,;:/–—(-])$", re.I)
 
@@ -128,7 +144,8 @@ def tidy(text, limit=140, extra=()):
         for cut in CUTS + WEAK_CUTS + LAST_CUTS + extra:
             ends = [m.start() for m in re.finditer(cut, text) if 12 <= m.start() <= limit]
             heads = [text[:e].rstrip(" ;,:—–-") for e in reversed(ends)]
-            head = next((h for h in heads if balanced(h) and not DANGLING.search(h.rstrip(".)»\"'"))), None)
+            head = next((h for h in heads if balanced(h) and not DANGLING.search(h.rstrip(".)»\"'"))
+                         and not HANGING.search(h)), None)
             if head:
                 text = head
                 break
@@ -237,14 +254,14 @@ def english(args, blocked, crude, slurs, overrides):
         """prefix plus the base's meaning as that part of speech, or None."""
         for code, meaning in senses(base, part)[:1] or ():
             if base in overrides:
-                code, meaning = "E", overrides[base]
+                code, meaning = "W", overrides[base]
             short = tidy(meaning, 140 - len(prefix), (r"\s(?=(?:because|and|or)\b)", r",\s"))
             if short:
                 return code, prefix + short[0].lower() + short[1:]
         return (own[base][0], prefix + own[base][1][0].lower() + own[base][1][1:]) if base in overrides and len(prefix + own[base][1]) <= 140 else None
 
     own = {w: s[0] for w in sorted(wanted) if (s := senses(w))}
-    own.update({w: ("E", t) for w, t in overrides.items() if w in wanted})
+    own.update({w: ("W", t) for w, t in overrides.items() if w in wanted})
     rows, links = {}, {}
     for word in sorted(wanted):
         if not KEY["en"].fullmatch(word) or word in slurs:
@@ -360,6 +377,7 @@ def russian(args, blocked, crude, slurs, overrides):
             if label and not RU_REF.match(gloss):
                 tags |= {t + "." for t in re.findall(r"[а-я-]+", label[0].lower())}
                 gloss = gloss[label.end():].lstrip(" —–-,;:")
+            gloss = unlabel(gloss)
             entries.setdefault(spelling, []).append((entry.get("pos"), tags, gloss))
 
     # A bare element or a genus says less than the senses after it.
@@ -387,15 +405,29 @@ def russian(args, blocked, crude, slurs, overrides):
                 rest = LABEL.sub("", ref["tail"].lstrip(" ;,—:"))
                 if rest.startswith(("действие по", "свойство по", "качество по")):
                     gloss = rest
+            related = RELATED.match(gloss)
+            if related:
+                if part:
+                    continue
+                lead = f"Относящийся к слову «{related['noun']}»: "
+                inner = meaning(related["noun"], "noun", 400)
+                short = inner and tidy(inner, limit - len(lead))
+                text = (tidy(lead + short[0].lower() + short[1:], limit) if short else
+                        tidy(related["tail"].partition(";")[2].strip(), limit))
+                if text and not LEFTOVER.search(text) and not blocked(text):
+                    return text
+                continue
             match = RU_REF.match(gloss)
             tail = match["tail"].lstrip() if match else ""
+            if match and not match["kind"].lower().startswith("то же"):
+                tail = tail.partition(";")[2] and ";" + tail.partition(";")[2]  # past the list of verbs
             said = LABEL.sub("", re.sub(r"^(?:\([^)]*\))?[\s;,—:]*", "", tail))
             said = re.sub(r"^сокр\.(?: от)? ", "коротко вместо: ", said, flags=re.I)
             if (match and match["kind"].lower().startswith("то же") and tail[:1] in tuple(";,(—:") and len(said.split()) > 3
                     and not RU_REF.match(said)):
                 # "Same as X; explanation": the explanation is better than whatever X means first.
                 text = tidy(said, limit)
-            elif (match and match["kind"].lower().startswith(("действие", "свойство")) and tail.startswith(";") and len(said.split()) > 2
+            elif (match and not match["kind"].lower().startswith(("то же", "жен", "уменьш", "ласк", "увелич", "унич", "см", "синоним")) and len(said.split()) > 1
                     and not re.match(r"(?:а |также|сам|тако|эт|результат|итог|то же|тж)", said)):
                 text = tidy(said, limit)  # the entry's own explanation beats the bare cross-reference
             elif match and match["kind"].lower().startswith("то же") and re.fullmatch(r"(?: [а-яё-]+){1,4}", match["tail"]):
@@ -404,14 +436,14 @@ def russian(args, blocked, crude, slurs, overrides):
                 kind, target = match["kind"].lower(), match["target"]
                 if part or target == spelling:
                     continue
-                if kind.startswith(("действие", "процесс")):
-                    prefix, wanted = f"Действие: {target}", "verb"
-                elif kind.startswith(("свойство", "качество", "состояние")):
+                if "прил" in kind or kind.startswith(("свойство", "качество")) and "гл" not in kind:
                     prefix, wanted = f"Качество: {target}", "adj"
+                elif kind.startswith(("действи", "процесс", "результат", "состояние", "свойство", "качество")):
+                    prefix, wanted = f"Действие: {target}", "verb"
                 else:
                     prefix = (f"О женщине: {target}" if kind.startswith("жен") else
-                              f"Уменьшительное от слова «{target}»" if kind.startswith(("уменьш", "ласк")) else
-                              f"Усилительная форма слова «{target}»" if kind.startswith(("увелич", "унич")) else "")
+                              f"Уменьшительное от слова «{target}»" if kind.startswith(("уменьш", "умень", "ласк", "смягчит")) else
+                              f"Усилительная форма слова «{target}»" if kind.startswith(("увелич", "унич", "усилит")) else "")
                     wanted = pos
                 inner = meaning(target, wanted, 400)
                 bare = tidy(prefix, limit) if wanted != pos else None  # only an action or a quality can stand alone
@@ -431,7 +463,7 @@ def russian(args, blocked, crude, slurs, overrides):
                 text = tidy(gloss, limit)
             if text and LABEL.match(text):
                 text = tidy(LABEL.sub("", text), limit)
-            if text and tokens(text) != tokens(spelling) and not blocked(text) and not re.match(r"(?:Результат|Итог) так", text) and not re.match(r"То же,? что[^:]*$", text):
+            if text and tokens(text) != tokens(spelling) and not LEFTOVER.search(text) and not blocked(text) and not re.match(r"(?:Результат|Итог) так", text) and not re.match(r"То же,? что[^:]*$", text):
                 return text
         return None
 
@@ -440,7 +472,7 @@ def russian(args, blocked, crude, slurs, overrides):
         if not KEY["ru"].fullmatch(key) or key in slurs:
             continue
         if key in overrides:
-            rows[key] = "R", overrides[key]
+            rows[key] = "W", overrides[key]
             continue
         # Folded homographs: a noun first, then the spelling with more senses.
         spellings = sorted(by_key.get(key, ()), key=lambda s: (entries[s][0][0] != "noun", -len(entries[s]), s))
