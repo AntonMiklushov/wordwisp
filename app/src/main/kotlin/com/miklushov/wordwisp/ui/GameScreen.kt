@@ -463,9 +463,7 @@ private fun SolvedGrid(
                 Label(letter.toString(), (side.value * .6f).toInt(), p.bg,
                     Modifier.offset(x + unit * (cell.c - left), y + unit * (cell.r - top)).size(side)
                         .testTag("cell:${cell.r}:${cell.c}")
-                        .pointerInput(level) { detectTapGestures { open() } }
-                        // Not a click action: those are screen actions, which sit in the thumb zone.
-                        .semantics { customActions = listOf(CustomAccessibilityAction(label) { open(); true }) }
+                        .clickable(interactionSource = null, indication = null, onClickLabel = label, role = Role.Button) { open() }
                         .wrapContentSize(Alignment.Center).graphicsLayer {
                             alpha = entrance.value.phase(cell.r - top + cell.c - left, .03f)
                         }, bold = true, fixed = true)
@@ -805,6 +803,7 @@ internal fun PlayGame(
                 gridTopLeft + Offset(grid.width.value, grid.height.value) / 2f - midpoint * stride)
             val camera = if (growth == null || growth.fadeAt != null) fit else growth.old.camera.toward(fit, refit)
             val currentCamera by rememberUpdatedState(camera)
+            val currentFit by rememberUpdatedState(fit)
 
             val hasMenu = onHome != null || bloomMenu != null
             val reserveMenu = hasMenu && vertical == null
@@ -831,17 +830,17 @@ internal fun PlayGame(
                 feedback(Beat.Hint, 0)
             }
             // Reads states only: the cells keep the first `define` they were given.
-            fun bounds(cell: Cell) = with(density) {
-                val at = currentCamera.at(cell)
-                val half = currentCamera.side / 2
+            fun bounds(cell: Cell, view: BoardCamera) = with(density) {
+                val at = view.at(cell)
+                val half = view.side / 2
                 Rect((at.x - half).dp.toPx(), (at.y - half).dp.toPx(), (at.x + half).dp.toPx(), (at.y + half).dp.toPx())
             }
             val playRect = with(density) {
                 Rect(playX.toPx(), playY.toPx(), width.toPx(), (playY + play.height).toPx())
             }
             SideEffect { playBounds = playRect }
-            // A fold or a moving camera would leave the card over the word or the wheel.
-            LaunchedEffect(camera, playRect) { definitions.close() }
+            // A new resting layout would leave the card over the word or the wheel.
+            LaunchedEffect(fit, playRect) { definitions.close() }
             // A crossing shows every found word through it, and no other.
             fun define(cell: Cell) {
                 if (picking || finishing()) return
@@ -849,8 +848,10 @@ internal fun PlayGame(
                     level.words[it].word in found.names && cell in wordCells[it]
                 }
                 if (words.isEmpty()) return
-                feedback(definitions.show(words.map { level.words[it].word },
-                    words.flatMap { wordCells[it] }.map(::bounds), playBounds), 0)
+                val shown = words.flatMap { wordCells[it] }
+                // A moving camera carries the cells from here to their resting places.
+                feedback(definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
+                    playBounds, shown.map { bounds(it, currentCamera) }), 0)
             }
             Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
                 flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,

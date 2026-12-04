@@ -78,8 +78,8 @@ private suspend fun <T> offMain(read: () -> T): T = coroutineScope {
     result.await()
 }
 
-// Bounds are in the layer's pixels; `word` is what the card must leave visible.
-private data class Ask(val words: List<String>, val word: List<Rect>, val keep: Rect?)
+// Bounds are in the layer's pixels; `word` is what the card must leave visible, `from` where it still is at the tap.
+private data class Ask(val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>)
 
 internal class Definitions {
     private var ask by mutableStateOf<Any?>(null)
@@ -87,10 +87,10 @@ internal class Definitions {
     // The card the current touch has just closed.
     internal var dropped: Any? = null
     /** Opens the card of [words], or closes it when it is the one open; returns the sound of that press. */
-    fun show(words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null): Beat {
+    fun show(words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null, from: List<Rect> = word): Beat {
         val same = ((ask ?: dropped) as Ask?)?.words == words
         dropped = null
-        ask = if (same) null else Ask(words, word, keep)
+        ask = if (same) null else Ask(words, word, keep, from)
         return if (same) Beat.Back else Beat.Select
     }
     fun close() { ask = null }
@@ -177,16 +177,24 @@ private fun Placed(ask: Ask, placed: (Rect) -> Unit, content: @Composable () -> 
         fun areas(word: List<Rect>) = (word.map { it.inflate(it.width * .4f) } + listOfNotNull(ask.keep))
             .fold(listOf(window)) { free, taken -> free.flatMap { it.minus(taken) } }
         fun usable(area: Rect) = area.width >= 160.dp.toPx() && area.height >= enough
-        val word = ask.word.takeIf { it.isNotEmpty() }?.let { cells -> cells.reduce { a, b ->
+        fun box(cells: List<Rect>) = cells.reduce { a, b ->
             Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
-        } }
+        }
+        fun size(area: Rect) = minOf(area.width, wanted) * minOf(area.height, enough * 2)
+        fun below(free: List<Rect>, box: Rect) = free.filter { usable(it) && it.top >= box.bottom }.minByOrNull { it.top }
+            ?: free.filter { usable(it) && it.bottom <= box.top }.maxByOrNull { it.bottom }
+        val word = ask.word.takeIf { it.isNotEmpty() }?.let(::box)
         val area = if (word == null) areas(emptyList()).maxByOrNull { it.width * it.height } ?: window else {
-            val free = areas(listOf(word))
-            free.filter { usable(it) && it.top >= word.bottom }.minByOrNull { it.top }
-                ?: free.filter { usable(it) && it.bottom <= word.top }.maxByOrNull { it.bottom }
-                // A crossing's two words may leave no room around their common box.
-                ?: (free + areas(ask.word)).maxByOrNull { minOf(it.width, wanted) * minOf(it.height, enough * 2) }
-                ?: window
+            // The cells move in a straight line, so the box around both ends holds their whole path.
+            val path = box(ask.word + ask.from)
+            val clear = if (path == word) null else areas(listOf(path)).let { free ->
+                below(free, path) ?: free.filter(::usable).maxByOrNull(::size)
+            }
+            clear ?: areas(listOf(word)).let { free ->
+                below(free, word)
+                    // A crossing's two words may leave no room around their common box.
+                    ?: (free + areas(ask.word)).maxByOrNull(::size)
+            } ?: window
         }
         val width = minOf(wanted, area.width).roundToInt()
         val card = measurables.single().measure(Constraints(width, width, 0, area.height.roundToInt()))
