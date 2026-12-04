@@ -42,7 +42,10 @@ In particular it has no landmark, travel, or scenery themes.
 Controls besides tracing:
 
 - **Shuffle** rearranges the wheel letters.
-- **Hint** reveals one random unrevealed letter anywhere in the grid.
+- **Hint** opens one letter of the player's choice. The button starts
+  picking: empty cells are highlighted, and a tap on one opens its letter.
+  Tapping the button again or starting a trace cancels. A cell smaller than
+  48 dp also takes a tap within half a cell of it.
   Hints are free and unlimited in Endless and Custom grid. Daily (the
   archive included) and Bloom have none. There is no currency.
 - **Tap mode** lets the player tap letters one by one instead of dragging,
@@ -451,7 +454,7 @@ setting and has its own off switch.
 - **Already found:** the existing cells pulse once.
 - **Not a word:** the current word shakes slightly and fades.
 - **Shuffle:** letters slide along the circle to their new places.
-- **Hint:** a random cell is chosen and its letter drops in.
+- **Hint:** the empty cells light up; the chosen cell's letter drops in.
 - **Level complete:** generated geometric particles (dots and short
   strokes in the palette), one arpeggio, then the result card slides up.
 - The system "remove animations" setting replaces motion with simple

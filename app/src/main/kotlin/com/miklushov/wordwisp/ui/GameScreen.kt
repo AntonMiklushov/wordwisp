@@ -8,6 +8,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -158,6 +160,8 @@ internal fun App(
     var difficulty by remember(prefs) { mutableStateOf(store.difficulty()) }
     val slider = remember(prefs) { Animatable(difficulty.ordinal.toFloat()) }
     val hue = remember(slider) { derivedStateOf { hueAt(slider.value) } }
+    // Leaving Home in mid-drag or mid-spring must not leave the hue between two tiers.
+    LaunchedEffect(screen) { slider.snapTo(difficulty.ordinal.toFloat()) }
     CompositionLocalProvider(LocalResources provides resources,
         LocalGameSettings provides settings, LocalFeedback provides feedback, LocalHue provides hue) {
         val palette = rememberPalette()
@@ -609,6 +613,7 @@ internal fun PlayGame(
         var progress by progressState
         var showBonus by rememberSaveable { mutableStateOf(false) }
         var completed by rememberSaveable { mutableStateOf(false) }
+        var picking by rememberSaveable { mutableStateOf(false) }
         var pulse by remember(level.words) { mutableStateOf(0 to emptyList<Cell>()) }
         var flights by remember { mutableStateOf(emptyList<Flight>()) }
         var previous by remember { mutableStateOf<ClearedBoard?>(null) }
@@ -751,21 +756,27 @@ internal fun PlayGame(
                     Label(stringResource(R.string.count_out_of, count, total), 14, p.ink)
                 }
             }
-            Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
-                flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry)
-            if (celebrating) WinDots(fit.at(midpoint), grid, p, winTime.asState(), Modifier.matchParentSize())
             fun finishing() = completed && onCelebrated != null
-            fun hint() {
-                if (finishing()) return
-                val cell = cells.keys.filterNot(progress.revealed::contains).randomOrNull() ?: return
+            // While picking, a tap on an empty cell opens its letter.
+            fun cellTapped(cell: Cell) {
+                if (!picking || finishing() || cell in progress.revealed) return
+                picking = false
                 update(progress.copy(revealed = progress.revealed + cell, hinted = progress.hinted + cell))
                 feedback(Beat.Hint, 0)
+            }
+            Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
+                flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,
+                picking, ::cellTapped)
+            if (celebrating) WinDots(fit.at(midpoint), grid, p, winTime.asState(), Modifier.matchParentSize())
+            fun hint() {
+                if (!finishing()) picking = !picking && !progress.revealed.containsAll(cells.keys)
             }
             PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
                 progress.bonusCount, p, feedback, Modifier.offset(playX, playY),
                 onHint = if (timed || demoWord != null || !hints) null else ::hint,
                 onBonus = { showBonus = true }, acceptsInput = { !finishing() },
-                demoWord = demoWord.takeIf { count == 0 }) { word, starts, respond ->
+                demoWord = demoWord.takeIf { count == 0 }, picking = picking,
+                onTrace = { picking = false }) { word, starts, respond ->
                 submit(word, found.names) { verdict ->
                     val result = when {
                         !timed && verdict is Trace.Grid && level.words[verdict.index].word in found.names -> Trace.Found
@@ -1018,6 +1029,7 @@ private fun Crossword(
     cells: Map<Cell, String>, grid: GridFit, topLeft: Offset, camera: BoardCamera,
     filled: Set<Cell>, revealed: Set<Cell>, pulse: Pair<Int, List<Cell>>, flights: List<Flight>, step: Int, p: Palette,
     growth: Growth?, bloomTime: State<Float>, winTime: State<Float>?, boardEntry: State<Float>?,
+    picking: Boolean, cellTapped: (Cell) -> Unit,
 ) {
     val firstRow = remember(cells) { cells.keys.minOfOrNull(Cell::r) ?: 0 }
     val firstColumn = remember(cells) { cells.keys.minOfOrNull(Cell::c) ?: 0 }
@@ -1027,8 +1039,25 @@ private fun Crossword(
             cells.map { (cell, letter) -> Triple(cell, letter, true) }
     }
     val gridDescription = stringResource(R.string.crossword_grid)
+    val tapped by rememberUpdatedState(cellTapped)
+    val view by rememberUpdatedState(camera)
     Box(Modifier.offset(topLeft.x.dp, topLeft.y.dp).size(grid.width, grid.height).testTag("grid")
-        .semantics { contentDescription = gridDescription }) {
+        .semantics { contentDescription = gridDescription }
+        .pointerInput(cells, topLeft, revealed) {
+            detectTapGestures { tap ->
+                val side = view.side.dp.toPx()
+                // How far the tap is outside each cell's square.
+                fun outside(cell: Cell): Float {
+                    val center = view.at(cell) - topLeft
+                    return Offset((abs(tap.x - center.x.dp.toPx()) - side / 2).coerceAtLeast(0f),
+                        (abs(tap.y - center.y.dp.toPx()) - side / 2).coerceAtLeast(0f)).getDistance()
+                }
+                // A small cell also takes a tap beside it, but never one that lands on a letter.
+                val cell = cells.keys.firstOrNull { outside(it) == 0f } ?: cells.keys.filterNot(revealed::contains)
+                    .minByOrNull(::outside)?.takeIf { side < 48.dp.toPx() && outside(it) <= side / 2 }
+                if (cell != null) tapped(cell)
+            }
+        }) {
         for ((cell, letter, live) in visible) key(cell, !live && cell in cells) {
             val retained = cell in growth?.kept.orEmpty()
             val fadeAt = growth?.fadeAt
@@ -1070,14 +1099,16 @@ private fun Crossword(
                 val baseScale = if (fadeAt != null) 1f else .46f + .54f * alpha
                 uniformScale(baseScale + (if (growing) .22f else .13f) * pop())
             }) {
+                val pickable = picking && live && !shown
+                val highlight by animateFloatAsState(if (pickable) 1f else 0f, tween(180))
                 Canvas(Modifier.matchParentSize().graphicsLayer { uniformScale(bump.value) }) {
                     val radius = CornerRadius(side.toPx() * .24f)
                     val stroke = 1.4.dp.toPx()
                     val fill = fill()
-                    val color = lerp(p.bg, p.accent, fill)
+                    val color = lerp(lerp(p.bg, p.accent, .45f * highlight), p.accent, fill)
                     drawRoundRect(lerp(color, p.strong, .26f * pop() * fill), cornerRadius = radius)
                     if (fill < 1f) drawRoundRect(
-                        lerp(if (hinted) p.strong else p.hairline, p.accent, fill),
+                        lerp(if (hinted) p.strong else lerp(p.hairline, p.strong, highlight), p.accent, fill),
                         topLeft = Offset(stroke / 2, stroke / 2),
                         size = Size((size.width - stroke).coerceAtLeast(0f), (size.height - stroke).coerceAtLeast(0f)),
                         cornerRadius = radius, style = Stroke(stroke, pathEffect = if (hinted) dash(density) else null),
@@ -1085,12 +1116,17 @@ private fun Crossword(
                 }
                 val state = stringResource(if (solved) R.string.found else if (hinted) R.string.revealed else R.string.empty)
                 val position = stringResource(R.string.across_row_column, cell.r - firstRow + 1, cell.c - firstColumn + 1)
-                val description = if (shown) stringResource(R.string.cell_letter_position, letter, position) else position
+                val description = if (shown) stringResource(R.string.cell_letter_position, letter, position)
+                    else if (pickable) stringResource(R.string.open_cell, position) else position
                 Label(if (shown) letter else "", gridGlyphSize(side.value),
                     p.ink, Modifier.matchParentSize()
                         .then(if (live) Modifier.testTag("cell:${cell.r}:${cell.c}").semantics {
                             stateDescription = state
                             contentDescription = description
+                            if (pickable) {
+                                role = Role.Button
+                                onClick { cellTapped(cell); true }
+                            }
                         } else Modifier.clearAndSetSemantics {})
                         .wrapContentSize(Alignment.Center).graphicsLayer {
                             uniformScale(glyphScale * bump.value)
@@ -1169,10 +1205,16 @@ internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = M
 }
 
 @Composable
-internal fun Control(tag: String, label: String, p: Palette, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) =
+internal fun Control(tag: String, label: String, p: Palette, modifier: Modifier, enabled: Boolean,
+                     onClick: () -> Unit, active: Boolean = false) {
+    val fill by animateColorAsState(if (active) p.accent else if (tag == "shuffle") p.bg else p.surface, tween(160))
+    val ink by animateColorAsState(if (active) p.onAccent else p.ink, tween(160))
     Box(modifier.menuClick(tag, enabled, onClick)
-        .background(if (tag == "shuffle") p.bg else p.surface, CircleShape)
-        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        .background(fill, CircleShape)
+        .semantics {
+            contentDescription = label
+            if (tag == "hint") selected = active
+        }, contentAlignment = Alignment.Center) {
         Spacer(Modifier.size(26.dp).drawWithCache {
             val u = size.width / 26f
             val stroke = Stroke(2.1f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -1191,9 +1233,9 @@ internal fun Control(tag: String, label: String, p: Palette, modifier: Modifier,
             onDrawBehind {
                 when (tag) {
                     "hint" -> {
-                        drawRoundRect(p.ink, Offset(3*u, 3*u), Size(20*u, 20*u), CornerRadius(5*u), style = stroke)
-                        drawPath(question!!, p.ink, style = stroke)
-                        drawCircle(p.ink, stroke.width / 2, Offset(13*u, 18.2f*u))
+                        drawRoundRect(ink, Offset(3*u, 3*u), Size(20*u, 20*u), CornerRadius(5*u), style = stroke)
+                        drawPath(question!!, ink, style = stroke)
+                        drawCircle(ink, stroke.width / 2, Offset(13*u, 18.2f*u))
                     }
                     "shuffle" -> drawPath(shuffle!!, p.ink, style = stroke)
                     else -> {
@@ -1205,6 +1247,7 @@ internal fun Control(tag: String, label: String, p: Palette, modifier: Modifier,
             }
         })
     }
+}
 
 @Composable
 internal fun eventMotion(

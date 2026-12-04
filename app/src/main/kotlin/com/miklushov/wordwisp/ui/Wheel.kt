@@ -38,7 +38,7 @@ internal fun PlayArea(
     incomingLetters: String, side: Dp, width: Dp, wordHeight: Dp, controlsBelow: Boolean,
     bonus: Int, p: Palette, feedback: (Beat, Int) -> Unit,
     modifier: Modifier, onHint: (() -> Unit)?, onBonus: () -> Unit, acceptsInput: () -> Boolean = { true },
-    demoWord: String? = null, submit: (String, List<WheelDeparture>, (Trace) -> Unit) -> Unit,
+    demoWord: String? = null, picking: Boolean = false, onTrace: () -> Unit = {}, submit: (String, List<WheelDeparture>, (Trace) -> Unit) -> Unit,
 ) {
     var letters by rememberSaveable { mutableStateOf(incomingLetters) }
     var order by rememberSaveable { mutableStateOf(ArrayList(letters.indices.toList())) }
@@ -143,6 +143,7 @@ internal fun PlayArea(
     }
     fun select(slot: Int, tap: Boolean = false) {
         if (!currentAcceptsInput()) return
+        onTrace()
         val previous = if (tap) selection.lastOrNull() else selection.getOrNull(selection.lastIndex - 1)
         if (slot == previous) deselect()
         else if (slot !in selection) {
@@ -590,7 +591,7 @@ internal fun PlayArea(
                     .background(p.accent, CircleShape).padding(horizontal = 5.dp),
                     contentAlignment = Alignment.Center) { Label(bonus.toString(), 12, p.onAccent, bold = true, fixed = true) }
             }
-            if (onHint != null) Control("hint", stringResource(R.string.hint), p, Modifier.align(Alignment.BottomEnd).size(52.dp), inputEnabled, onHint)
+            if (onHint != null) Control("hint", stringResource(R.string.hint), p, Modifier.align(Alignment.BottomEnd).size(52.dp), inputEnabled, onHint, active = picking)
         }
     }
 }

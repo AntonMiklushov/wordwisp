@@ -56,10 +56,6 @@ internal fun DifficultySlider(
             else position.animateTo(stop.toFloat(), spring(.62f, 420f))
         }
     }
-    // Leaving Home in mid-drag must not leave the hue between two tiers.
-    DisposableEffect(position) {
-        onDispose { if (position.value != chosen.ordinal.toFloat()) scope.launch { position.snapTo(chosen.ordinal.toFloat()) } }
-    }
 
     val caption = stringResource(R.string.difficulty)
     val name = tier.title()

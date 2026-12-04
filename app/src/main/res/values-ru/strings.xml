@@ -161,4 +161,5 @@
     <string name="menu_home">Главное меню</string>
     <string name="home_level">уровень %1$d</string>
     <string name="difficulty">Сложность</string>
+    <string name="open_cell">%1$s, открыть букву</string>
 </resources>
