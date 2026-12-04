@@ -1,0 +1,492 @@
+#!/usr/bin/env python3
+"""Project public dictionary dumps into en.tsv.gz and ru.tsv.gz (see README.md)."""
+import argparse
+import gzip
+import json
+import re
+import zipfile
+from collections import Counter
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+KEY = {"en": re.compile("[a-z]{3,8}"), "ru": re.compile("[а-я]{3,8}")}
+WORDS = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
+
+# Sense tags and Russian labels. BAD senses are used only when nothing else exists; NEVER senses only for crude words.
+NEVER = {"vulgar", "offensive", "derogatory", "slur", "ethnic slur", "pejorative", "вульг.", "бран.", "груб.", "обсц.", "матерн."}
+BAD = {"obsolete", "archaic", "dialectal", "dialect", "slang", "nautical", "heraldry", "dated", "rare", "historical",
+       "computing", "abbreviation", "initialism", "acronym", "misspelling", "uncommon", "nonstandard", "poetic",
+       "internet", "mathematics", "military", "law", "grammar",
+       "устар.", "диал.", "сниж.", "рег.", "мол.", "мор.", "жарг.", "спец.", "истор.", "ист.", "церк.", "прост.", "обл.", "арх.", "поэт.", "редк.", "сленг."}
+# Field and register labels that are removed from the start of a Russian sense.
+LABELS = ("авиа авиац морск орнитол библейск животн неперех перех тж старин инф интернет детск ч с авто агр анат неисч исч астрон ботан бот энтомол орнит ихт сниж рег вводн альп микол палеонт спелеол  антроп археол архит астрол астрон афр бакт банк библ биол биохим бирж блат бот бран бухг "
+          "в вет воен вульг высок газет геогр геод геол геом геральд гидрол гидротехн гл горн грам груб дет диал дипл "
+          "ед ж жарг журн зап зоол иногда информ ирон искусств ист истор ихтиол канц карт кино кит книжн комп косм "
+          "кратк крим кулин культурол лес лингв лит литер лог матем маш мед метал метеорол мех микробиол минер мифол "
+          "мн мол мор муз наркол нар народн науч нейтр неодобр неол обл обсц офиц охотн палеонт перен пед пчел полигр "
+          "полит поэт презр пренебр преимущ прогр произв прост проф психиатр психол публ радио редк разг религ рел ретор "
+          "рыбол с сад сир сиб сленг собир соц социол спец спорт стат стил страх стр строит субстантивир сущ счетн с.-х "
+          "театр текст тех техн торг трад уголовн усил устар фам фарм физ физиол "
+          "филат филол филос фин фолькл фото хим хир церк цирк част числ школьн шутл эвф экзот экол эконом экон эл "
+          "энтом этногр этнол юр яз телеком типогр топогр юж сев вост амер брит англ обычно часто также реже чаще "
+          "матем.-физ физ.-хим гастрон нумизм кибернет генет мото инф информат энерг электр электротехн эзот йог буд".split())
+GRAMMAR = ((r"дееприч\. от", "деепричастие от"), (r"действ\. прич\.", "действительное причастие"),
+           (r"страд\. прич\.", "страдательное причастие"), (r"прич\. от", "причастие от"), (r"прош\. вр\.", "прошедшего времени"),
+           (r"наст\. вр\.", "настоящего времени"), (r"сравн\. ст\. к прил\.", "сравнительная степень от"),
+           (r"наречие к\b", "наречие от"), (r"однокр\. к", "однократное действие от"), (r"^с инф\.[;:\s]*", ""))
+LABEL = re.compile(r"^(?:\(?(?:%s)(?:\.-[а-я]+)?\.\)?[\s,;:]*(?:(?:и|или)\s+(?=[а-я.-]+\.))?)+"
+                   % "|".join(sorted(map(re.escape, LABELS), key=len, reverse=True)), re.I)
+EN_FORM = re.compile(r"^(?:\(?[^)]*\)\s*)?(?:the )?(?:(?:plural|singular|simple|past|present|third|comparative|superlative|inflection|"
+                     r"gerund|alternative|alternate|obsolete|archaic|dated|rare|nonstandard|informal|another|abbreviation|"
+                     r"initialism|short|synonym|misspelling|eye dialect|pronunciation|clipping|contraction|female|feminine|diminutive)"
+                     r"\b[^:.;]{0,60}?\b(?:of|to spell|way of spelling|for)\b|see\b)", re.I)
+IRREGULAR = re.compile(r"^(?:the )?(?:(?:simple )?past(?: tense)?(?: form)?(?: and (?:the )?past participle(?: form)?)?|past participle|"
+                       r"plural(?: form)?|comparative(?: (?:form|degree))?|superlative(?: (?:form|degree))?)"
+                       r"(?: and (?:the )?past participle)? of (?:the verb )?['\"“]?([a-z]+)\b", re.I)
+RU_REF = re.compile(
+    r"^(?P<kind>то же,? что(?: и)?|(?:действие|процесс) по знач(?:\.|ению) (?:несов\. |сов\. )?(?:гл\.|глаг\.|глагола)|"
+    r"(?:свойство|качество|состояние) по знач(?:\.|ению) (?:прил\.|прилагательного)|женск\.(?: к| от)?|жен\. к|"
+    r"(?:(?:уменьш|ласк|увелич|унич|уничиж)\.?[\s,-]*(?:(?:и|или)\s+)?)+(?:\bк\b|\bот\b)?|см\.|синоним(?: слова)?:?)"
+    r"\s+[«„\"]?(?P<target>[а-яё][а-яё-]*[а-яё])[»“\"]?(?P<tail>.*)$", re.I)
+
+
+def lines(path):
+    with (gzip.open if str(path).endswith(".gz") else open)(path, "rt", encoding="utf-8") as stream:
+        yield from stream
+
+
+def listed(path):
+    return [l.rstrip("\n").split("\t") for l in lines(path) if l.strip() and not l.startswith("#")]
+
+
+def tokens(text):
+    return tuple(WORDS.findall(text.casefold().replace("ё", "е").replace("’", "'")))
+
+
+class Blocklist:
+    """Obscene words and slurs that no definition text may contain."""
+
+    def __init__(self, terms):
+        self.terms = {tokens(t) for t in terms} - {()}
+        self.longest = max(map(len, self.terms), default=0)
+
+    def __call__(self, text):
+        words = tokens(text)
+        return any(words[i:i + n] in self.terms
+                   for n in range(1, self.longest + 1) for i in range(len(words) - n + 1))
+
+
+def balanced(text):
+    for a, b in ("()", "[]", "«»", "“”"):
+        depth = 0
+        for ch in text:
+            depth += (ch == a) - (ch == b)
+            if depth < 0:
+                return False
+        if depth:
+            return False
+    return text.count('"') % 2 == 0 and not re.search(r"(?<!\w)'(?:(?!'(?!\w)).)*$", text)
+
+
+# Places where a long sense can be cut and still be a whole thought.
+CUTS = (r"(?<=[.!?])\s+(?=[A-ZА-ЯЁ])", r";\s", r"\s[—–]\s(?=(?:a|an|the|это|то есть)\b)", r":\s",
+        r",?\s(?=\((?!.*\)))", r",\s(?=(?:which|who|whose|where|usually|especially|often|typically|such as|including|particularly|"
+        r"sometimes|generally|used|having|characterized|especially|and is|as in|but|so that|for example|e\.g|but|"
+        r"котор|обычно|особенно|как правило|а также|напр|например|чаще|преимущественно|имеющ|служащ|предназначенн|"
+        r"используем|применяем|состоящ|отличающ)\w*)")
+# Second choice, only when none of the above leaves a whole thought.
+WEAK_CUTS = (r",\s(?=[а-яё]+(?:щ|вш|нн|ем|им)(?:ий|ый|ая|ое|ее|ые|ие|ую|ой|ым|ом|его|ему|ей|их)(?:ся)?\b)",
+             r",\s(?=(?:не|способн\w+|часто|иногда)\b)", r"\s[—–]\s", r",\s(?=(?:с|со|в|во|на|под|как|так)\s)",
+             r",\s(?=(?:а|и(?! т\.)|или|что|где|когда|чтобы|при|для|and|or|with|as|from|that|when|where|made|called)\b)",
+             r",?\s(?=(?:which|that|for the purpose|in order)\b)")
+# Last resort for Russian: stop before the phrase that says what the thing is for or looks like.
+LAST_CUTS = (r",?\s(?=(?:для|в виде|в форме|с целью|по|представляющ\w+|расположенн\w+|состоящ\w+|служащ\w+)\s)",)
+DANGLING = re.compile(r"(?:\b(?:and|or|of|the|with|to|an|e\.g|i\.e|и|или|для|который|которого|из|над)|[,;:/–—(-])$", re.I)
+
+
+def tidy(text, limit=140, extra=()):
+    """Return a clean text of 10..limit characters, or None when no safe cut exists."""
+    text = re.sub("[́­​-‏⁠﻿]|◆.*|\\[[^\\]]*\\]", "", text)
+    text = re.sub(r"^\s*(?:\d\.\s*)?(?:\([^()]*\)\s*)?", "", re.sub(r"\s+", " ", text).strip())
+    text = re.sub(r"(?<=\w)' (?=is |are )", " ", text)  # a leftover of bold markup
+    text = re.sub(r"\(\s*\)|\s*\((?:лат\.|from |see )[^()]*(?:\([^()]*\))?[^()]*\)", "", text)
+    if re.search("[а-я]", text):
+        text = re.sub(r"\s*\([^()]*(?:[A-Z][a-z]+|’)[^()]*\)", "", text)  # Latin names
+    text = re.sub(r"\s*\([^()]*\.\)\.?$|\s*\(\s[^()]*\)|(?:\s\.)+$", "", text)  # a closing remark that ends in an abbreviation
+    text = re.sub(r"\s+([,;:.!?])", r"\1", text).strip(" ;,:—–-")
+    for end, full in ((r"и т\. ?п\.", "и тому подобное"), (r"и т\. ?д\.", "и так далее"), (r"и (?:др|пр)\.", "и другое"),
+                      (r",? etc\.", " and so on")):
+        longer = re.sub(end + r"(?=\)?\.?$)", full, text)
+        text = longer if len(longer) <= limit else re.sub(r",?\s*" + end + r"(?=\)?\.?$)", "", text)
+    if len(text) > limit:
+        text = re.sub(r"\s*\([^()]*\)", "", text).strip()
+    if len(text) > limit:
+        for cut in CUTS + WEAK_CUTS + LAST_CUTS + extra:
+            ends = [m.start() for m in re.finditer(cut, text) if 12 <= m.start() <= limit]
+            heads = [text[:e].rstrip(" ;,:—–-") for e in reversed(ends)]
+            head = next((h for h in heads if balanced(h) and not DANGLING.search(h.rstrip(".)»\"'"))), None)
+            if head:
+                text = head
+                break
+        else:
+            return None
+    if not re.search(r"[.!?]\s+[^.!?]*\w", text.rstrip(".")):
+        text = re.sub(r",? etc$", "", text.rstrip("."))
+        text = re.sub(r'\.(?=["”]$)', "", text)
+    first = next((i for i, ch in enumerate(text) if ch.isalpha()), None)
+    if first is None or not 10 <= len(text) <= limit or not balanced(text) or re.search(r"\(['’]", text):
+        return None
+    if re.search(r"[A-Z]'(?![a-z])|\(\s|\s\)", text) or re.search(r"[<>{}`_*|\\=]|https?:|\[|\]|…|\.\.\.", text) or DANGLING.search(text.rstrip(".)»\"'’‘")):
+        return None
+    return text[:first] + text[first].upper() + text[first + 1:]
+
+
+def english(args, blocked, crude, slurs, overrides):
+    wanted = {w for w in (args.data / "enable1.txt").read_text().split() if re.fullmatch("[a-z]{2,12}", w)}  # long words serve as bases
+    inflected = dict(listed(args.inflections))
+    slurs = slurs | {form for form, base in inflected.items() if base in slurs}  # a form of a slur gets no line
+    sources = {"S": {}, "O": {}, "E": {}}  # word -> [(tags, gloss)] in source order
+    for code, path in (("S", args.en_simple), ("E", args.en_wikt)):
+        for line in lines(path):
+            entry = json.loads(line)
+            word = entry.get("word")
+            if word not in wanted or entry.get("lang_code", "en") != "en" or entry.get("pos") in ("name", "symbol", "character"):
+                continue
+            for sense in entry["senses"]:
+                tags = {t.lower() for t in sense.get("tags", []) + sense.get("raw_tags", [])}
+                if "sometimes" in tags:
+                    tags -= NEVER
+                if sense.get("form_of") or sense.get("alt_of"):
+                    tags.add("form-of")
+                gloss = (sense.get("glosses") or [""])[-1]
+                sources[code].setdefault(word, []).append((tags, gloss, entry.get("pos")))
+    with zipfile.ZipFile(args.oewn) as archive:
+        names = sorted(archive.namelist())
+        synsets = {k: v for n in names if re.match(r"(noun|verb|adj|adv)\.", n) for k, v in json.loads(archive.read(n)).items()}
+        kinds = Counter(h for v in synsets.values() for h in v.get("hypernym", []))
+        for name in names:
+            if not name.startswith("entries-"):
+                continue
+            for word, parts in json.loads(archive.read(name)).items():
+                if word not in wanted:
+                    continue
+                # The part of speech with the most senses is the everyday one.
+                for pos, info in sorted(parts.items(), key=lambda p: -len(p[1].get("sense", []))):
+                    for sense in info.get("sense", []):
+                        synset = synsets[sense["synset"]]
+                        gloss = synset["definition"][0]
+                        domain = re.match(r"\(([^)]*)\)\s*", gloss)
+                        tags = {t.split("%")[0] for t in sense.get("exemplifies", []) + synset.get("exemplifies", [])}
+                        tags = {{"vulgarism": "vulgar", "obscenity": "vulgar", "disparagement": "derogatory",
+                                 "ethnic_slur": "slur", "archaism": "archaic", "colloquialism": "colloquial"}.get(t, t) for t in tags}
+                        if kinds[sense["synset"]] >= 3:  # a sense with many kinds of it is a common one
+                            tags.add("common")
+                        if domain:
+                            tags |= set(re.findall("[a-z]+", domain[1].lower()))
+                            gloss = gloss[domain.end():]
+                        sources["O"].setdefault(word, []).append((tags, gloss, pos))
+
+    def senses(word):
+        """Usable (source, text) pairs, best first."""
+        found = []
+        for order, code in enumerate("SOE"):
+            records = sources[code].get(word, [])
+            kinds_of = Counter(r[2] for r in records)
+            if code == "S" and records and records[0][2] == "adj" and kinds_of["noun"] >= kinds_of["adj"]:
+                records = sorted(records, key=lambda r: r[2] != "noun")
+            for index, (tags, gloss, pos) in enumerate(records):
+                if "form-of" in tags or EN_FORM.match(gloss) or (tags & NEVER and word not in crude):
+                    continue
+                # Too long or blocked as a whole: the first sentence, else all but the last clause.
+                text = next((t for part in (re.split(r"(?<=[a-z)]\.) (?=[A-Z])", gloss)[0] if len(gloss) > 130 else gloss,
+                                                gloss, re.split(r"(?<=[a-z)]\.) (?=[A-Z])", gloss)[0], re.sub(r",[^,]*$", "", gloss))
+                             if (t := tidy(part)) and not blocked(t)), None)
+                if not text or tokens(text) == (word,):
+                    continue
+                poor = bool(tags & BAD) or code == "S" and len(text.split()) < 3 or bool(re.match(r"(?:A|An) (?:surname|(?:male |female )?given name)|Terms |Senses ", text))
+                other = code == "S" and records[0][2] == "noun" and pos != "noun"  # leave a noun to the next source
+                found.append(((poor, other, order, code == "O" and "common" not in tags, index), code, text))
+        return [(code, text) for _, code, text in sorted(found)]
+
+    def irregular(word):
+        """(label, base) when the first thing a dictionary says about the word is an irregular form."""
+        for code in "SE":
+            records = sources[code].get(word)
+            if not records:
+                continue
+            if code == "E" and word in sources["O"]:
+                continue
+            heads = [records[0][:2]]  # what the page says first
+            for tags, gloss in heads:
+                match = IRREGULAR.match(gloss)
+                if match and not tags & (BAD | NEVER):
+                    base = match[1].lower()
+                    if base != word and base in wanted and word not in regular(base):
+                        label = gloss[:match.start(1)].lower()
+                        label = ("Past tense" if "past tense" in label or "simple past" in label or "past of" in label else
+                                 "Past participle" if "participle" in label else "Plural" if "plural" in label else
+                                 "Comparative" if "comparative" in label else "Superlative")
+                        return label, base
+        return None
+
+    own = {w: s[0] for w in sorted(wanted) if (s := senses(w))}
+    own.update({w: ("E", t) for w, t in overrides.items() if w in wanted})
+    rows, links = {}, {}
+    for word in sorted(wanted):
+        if not KEY["en"].fullmatch(word) or word in slurs:
+            continue
+        base = inflected.get(word)
+        if base and base != word:
+            if KEY["en"].fullmatch(base) and base in own and base not in slurs and word in regular(base):
+                links[word] = base
+            elif base in own and word not in overrides:
+                code, meaning = own[base]
+                prefix = f"A form of {base}: "
+                meaning = tidy(meaning, 140 - len(prefix))
+                if meaning:
+                    rows[word] = code, prefix + meaning[0].lower() + meaning[1:]
+            elif word in own:
+                rows[word] = own[word]
+        elif word in own:
+            rows[word] = own[word]
+        else:  # only a cross-reference: follow it once
+            for code in "SOE":
+                for tags, gloss, _ in sources[code].get(word, ()):
+                    match = re.match(r"(?:alternative (?:spelling|form) of|synonym of|another (?:way to spell|spelling of|word for))\s+"
+                                     r"([a-z]+)(?=$|[.,;:(])", gloss, re.I)
+                    if match and not tags & (NEVER | BAD) and match[1] in own and word not in rows:
+                        prefix = f"Same as {match[1]}: "
+                        source, meaning = own[match[1]]
+                        meaning = tidy(meaning, 140 - len(prefix))
+                        if meaning:
+                            rows[word] = source, prefix + meaning[0].lower() + meaning[1:]
+    any_forms = {f for base in wanted for f in regular(base)}
+    pending = {w: f for w in sorted(wanted) if KEY["en"].fullmatch(w) and w not in slurs and w not in overrides
+               and (f := irregular(w)) and f[1] in own}
+    for word, (label, target) in pending.items():
+        if target in pending:
+            continue
+        code, meaning = rows.get(links.get(target, target), own[target])
+        # "Plural of x" is for irregular forms only; a word that also looks regular is worded differently.
+        prefix = f"{label} of {target}: " if word not in any_forms else f"{label} form, from {target}: "
+        if blocked(prefix):
+            prefix = f"{label} form: "
+        short = tidy(meaning, 140 - len(prefix), (r"\s(?=(?:because|and|or)\b)", r",\s"))
+        if short and tokens(meaning)[:len(tokens(short))] == tokens(short):
+            rows[word] = code, prefix + short[0].lower() + short[1:]
+            links.pop(word, None)
+    for word, base in links.items():
+        if base in rows and base not in links:
+            rows[word] = "=", base
+        elif word in own:
+            rows[word] = own[word]
+    # A form that no list names and no source gives a meaning of its own: has, bade, badder.
+    scowl = {w for path in (args.data / "scowl").glob("*-words.*") for w in path.read_text(encoding="latin-1").split()}
+    for word in sorted(wanted & (scowl | {w for w in wanted if w.endswith(("er", "est"))})):
+        if not KEY["en"].fullmatch(word) or word in slurs or word in rows or word in inflected:
+            continue
+        for code, tags, gloss in ((c, t, g) for c in "SE" for t, g, _ in sources[c].get(word, ())):
+            match = re.search(r"\b(?:of|spelling|synonym of) (?:the verb )?['\"“]?([a-z]+)(?=$|['\"”.,;:(])", gloss)
+            if not match or tags & NEVER or not EN_FORM.match(gloss) or match[1] == word or match[1] not in own:
+                continue
+            prefix = f"A form of {match[1]}: "
+            source, meaning = own[match[1]]
+            short = tidy(meaning, 140 - len(prefix), (r"\s(?=(?:because|and|or)\b)", r",\s"))
+            if short:
+                rows[word] = source, prefix + short[0].lower() + short[1:]
+                break
+    for word, (code, text) in rows.items():  # a lemma named in a prefix may itself be unprintable
+        if code != "=" and blocked(text) and ": " in text:
+            text = text.split(": ", 1)[1]
+            rows[word] = code, text[0].upper() + text[1:]
+    return rows
+
+
+def regular(base):
+    """Regular -s, -ed and -ing spellings of a base."""
+    vowels = "aeiou"
+    if base.endswith("y") and len(base) > 1 and base[-2] not in vowels:
+        return {base[:-1] + "ies", base[:-1] + "ied", base + "ing"}
+    s = base + ("es" if base.endswith(("s", "x", "z", "ch", "sh")) or base in ("do", "go", "echo", "hero", "potato", "tomato", "veto") else "s")
+    if base.endswith("ie"):
+        return {s, base + "d", base[:-2] + "ying"}
+    if base.endswith("e"):
+        stem = base if base.endswith(("ee", "oe", "ye", "inge")) else base[:-1]
+        return {s, base + "d", stem + "ing"}
+    stem = base + "k" if base.endswith("c") else base
+    if (len(base) >= 3 and base[-1] not in vowels + "wxy" and base[-2] in vowels and base[-3] not in vowels
+            and (sum(c in vowels for c in base) == 1 or base in
+                 "admit begin commit equip occur omit permit prefer refer regret submit upset".split())):
+        stem = base + base[-1]
+    return {s, stem + "ed", stem + "ing"}
+
+
+def russian(args, blocked, crude, slurs, overrides):
+    with open(args.lexicon, encoding="utf-8") as stream:
+        flags = {f[0]: f[-1] for f in (l.rstrip("\n").split("\t") for l in stream)}
+    answers = {w.replace("ё", "е") for w, *_ in listed(args.answers)}
+    keys = {w for w, f in flags.items() if f in ("AB", "B", "SB", "H")} | answers | crude | args.rare  # both alphabets; KEY filters
+    entries = {}  # spelling -> [(part of speech, tags, gloss)]
+    for line in lines(args.ru):
+        entry = json.loads(line)
+        spelling = entry["word"]
+        if entry.get("lang_code", "ru") != "ru" or spelling != spelling.lower():
+            continue
+        for sense in entry["senses"]:
+            if sense.get("form_of") or sense.get("alt_of") or "form-of" in sense.get("tags", []) or not sense.get("glosses"):
+                continue
+            gloss = re.sub("[\u0301]|^\\s*\\d\\.", "", re.sub(r"[^\S ]", " ", sense["glosses"][0])).strip()
+            if not gloss or "  " in gloss:  # the dump dropped a template: words are missing
+                continue
+            tags = {t.lower() for t in sense.get("raw_tags", [])}
+            gloss = re.sub(r"^(?:результат|итог) так\w+ действия[;,]\s*", "", gloss)
+            for short, full in GRAMMAR:
+                gloss = re.sub(short, full, gloss, flags=re.I)
+            label = LABEL.match(gloss)
+            if label and not RU_REF.match(gloss):
+                tags |= {t + "." for t in re.findall(r"[а-я-]+", label[0].lower())}
+                gloss = gloss[label.end():].lstrip(" —–-,;:")
+            entries.setdefault(spelling, []).append((entry.get("pos"), tags, gloss))
+
+    # A bare element or a genus says less than the senses after it.
+    vague = re.compile(r"химический элемент с[^,;]*(?:,[^,;]*)?$|(?:род\b|растение семейства \w+$)")
+    for found in entries.values():
+        found[:] = [(p, t, re.sub(r"^химический элемент с атомным номером[^,]*,[^,;]*[,;]\s*(?=\w+ \w+)", "", g))
+                    for p, t, g in found]
+    rank = {"noun": 0, "adj": 1, "verb": 2, "adv": 3}
+    for found in entries.values():
+        found.sort(key=lambda s: (bool(s[1] & (NEVER | BAD)), bool(vague.match(s[2])), bool(re.match(r"(?:действие|свойство) по знач[^;]*$", s[2])), rank.get(s[0], 4), "перен." in s[1]))
+    by_key = {}
+    for spelling in entries:
+        by_key.setdefault(spelling.replace("ё", "е"), []).append(spelling)
+
+    def meaning(spelling, seen, limit=140, loose=False):
+        """The first sense that reads well, following cross-references."""
+        for pos, tags, gloss in entries.get(spelling, ()):
+            gloss = re.split(r";?\s*(?:соответствует по значению|аналогичн\w* по значению)", gloss)[0]
+            gloss = re.sub(r"^сокр\.(?: от)? ", "коротко вместо: ", gloss, flags=re.I)
+            ref = RU_REF.match(gloss)
+            if ref and ref["kind"].lower().startswith("то же"):
+                rest = LABEL.sub("", ref["tail"].lstrip(" ;,—:"))
+                if rest.startswith(("действие по", "свойство по", "качество по")):
+                    gloss = rest
+            match = RU_REF.match(gloss)
+            tail = match["tail"].lstrip() if match else ""
+            said = LABEL.sub("", re.sub(r"^(?:\([^)]*\))?[\s;,—:]*", "", tail))
+            said = re.sub(r"^сокр\.(?: от)? ", "коротко вместо: ", said, flags=re.I)
+            if (match and match["kind"].lower().startswith("то же") and tail[:1] in tuple(";,(—:") and len(said.split()) > 3
+                    and not RU_REF.match(said)):
+                # "Same as X; explanation": the explanation is better than whatever X means first.
+                text = tidy(said, limit)
+            elif (match and match["kind"].lower().startswith(("действие", "свойство")) and tail.startswith(";") and len(said.split()) > 2
+                    and not re.match(r"(?:а |также|сам|тако|эт|результат|итог|то же|тж)", said)):
+                text = tidy(said, limit)  # the entry's own explanation beats the bare cross-reference
+            elif match and match["kind"].lower().startswith("то же") and re.fullmatch(r"(?: [а-яё-]+){1,4}", match["tail"]):
+                text = tidy(match["target"] + match["tail"], limit)  # a phrase explains itself
+            elif match:
+                kind, target = match["kind"].lower(), match["target"]
+                if target in seen or len(seen) > 3:
+                    continue
+                inner = target in entries and meaning(target, seen | {spelling}, 400, loose)
+                if kind.startswith(("действие", "процесс")):
+                    prefix = f"Действие: {target}"
+                elif kind.startswith(("свойство", "качество", "состояние")):
+                    prefix = f"Качество: {target}"
+                elif kind.startswith("жен"):
+                    prefix = f"О женщине: {target}"
+                elif kind.startswith(("уменьш", "ласк")):
+                    prefix = f"Уменьшительное от слова «{target}»"
+                elif kind.startswith(("увелич", "унич")):
+                    prefix = f"Усилительная форма слова «{target}»"
+                else:
+                    prefix = ""
+                if inner:
+                    if prefix:
+                        sep = ", то есть " if prefix.startswith(("Действие", "Качество", "О ")) else ": "
+                        text = tidy(prefix + sep + inner[0].lower() + inner[1:], limit) or tidy(prefix, limit)
+                    else:
+                        text = tidy(inner, limit, (r",\s",) if loose else ())
+                else:
+                    text = tidy(prefix or match["tail"].lstrip(" :;,—–-"), limit)
+            elif gloss != spelling and gloss in entries and gloss not in seen:  # one word: say what it means
+                inner = meaning(gloss, seen | {spelling}, 400)
+                text = inner and tidy(f"{gloss}: {inner[0].lower()}{inner[1:]}", limit)
+            else:
+                # Last resort: any comma ends a clause; a very short gloss gets a lead-in.
+                text = tidy(gloss, limit, (r",\s",) if loose else ())
+                if loose and not text and len(gloss) < 10:
+                    text = tidy(f"То есть {gloss}", limit)
+            if text and LABEL.match(text):
+                text = tidy(LABEL.sub("", text), limit)
+            if text and tokens(text) != tokens(spelling) and not blocked(text) and not re.match(r"(?:Результат|Итог) так", text) and not re.match(r"То же,? что[^:]*$", text):
+                return text
+        return None
+
+    rows = {}
+    for key in sorted(keys):
+        if not KEY["ru"].fullmatch(key) or key in slurs:
+            continue
+        if key in overrides:
+            rows[key] = "R", overrides[key]
+            continue
+        # Folded homographs: a noun first, then the spelling with more senses.
+        spellings = sorted(by_key.get(key, ()), key=lambda s: (entries[s][0][0] != "noun", -len(entries[s]), s))
+        for loose, spelling in ((loose, s) for loose in (False, True) for s in spellings):
+            text = meaning(spelling, frozenset(), loose=loose)
+            if text:
+                rows[key] = "R", text
+                break
+    return rows
+
+
+def write(path, rows):
+    data = "".join(f"{w}\t{s}\t{t}\n" for w, (s, t) in sorted(rows.items())).encode()
+    with open(path, "wb") as out, gzip.GzipFile(filename="", mode="wb", fileobj=out, compresslevel=9, mtime=0) as stream:
+        stream.write(data)
+    print(f"{path.name}: {len(rows):,} lines, {path.stat().st_size:,} bytes")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name, help_text in (("en-simple", "Simple English Wiktionary JSONL"), ("en-wikt", "English Wiktionary JSONL"),
+                            ("oewn", "Open English WordNet JSON zip"), ("ru", "Russian Wiktionary JSONL"),
+                            ("lexicon", "design/russian/data/lexicon-hybrid.tsv"), ("ldnoobw-ru", "Russian LDNOOBW list")):
+        parser.add_argument("--" + name, required=True, type=Path, help=help_text)
+    parser.add_argument("--inflections", type=Path, default=REPO / "tools/data/inflections.tsv")
+    parser.add_argument("--out", type=Path, default=HERE)
+    args = parser.parse_args()
+    args.data, args.answers = REPO / "tools/data", REPO / "design/russian/answers.tsv"
+
+    # tools/data/reviewed.tsv is word<TAB>class; the Russian one is class<TAB>word.
+    en_review, ru_review = {}, {}
+    for word, kind, *_ in listed(args.data / "reviewed.tsv"):
+        en_review.setdefault(kind, set()).add(word)
+    for kind, word, *_ in listed(REPO / "design/russian/reviewed.tsv"):
+        ru_review.setdefault(kind, set()).add(word.replace("ё", "е"))
+    # The grid lists decide which words get no line and which are crude.
+    grid = {name: {w.replace("ё", "е") for lang in ("en", "ru") for w, *_ in listed(args.data / f"grid/{name}-{lang}.txt")}
+            for name in ("never", "crude", "chaos", "rare")}
+    slurs = grid["never"] | en_review.get("slur", set()) | ru_review.get("slur", set())
+    crude = grid["crude"] | grid["chaos"] | en_review["block"]
+    args.rare = grid["rare"]
+    # No text may contain an obscene word or a slur.
+    terms = {t[0] for t in listed(args.data / "ldnoobw-en")} | en_review["block"] | {f for w in en_review["block"] for f in regular(w)}
+    for entry in json.loads((args.data / "dsojevic-en.json").read_text(encoding="utf-8")):
+        terms |= {p.replace("*", "") for p in entry["match"].split("|")}
+    ru_terms = {t[0] for t in listed(args.ldnoobw_ru)} | ru_review["hidden"]
+    blocked = Blocklist((terms - en_review.get("allow", set())) | (ru_terms - ru_review.get("allow", set())) | slurs
+                        | {f for w in slurs if w.isascii() for f in regular(w)})
+
+    overrides = {"en": {}, "ru": {}}
+    for word, text in listed(HERE / "overrides.tsv"):
+        assert tidy(text) == text and not blocked(text), word
+        overrides["en" if word.isascii() else "ru"][word] = text
+    write(args.out / "en.tsv.gz", english(args, blocked, crude, slurs, overrides["en"]))
+    write(args.out / "ru.tsv.gz", russian(args, blocked, crude, slurs, overrides["ru"]))
+
+
+assert tidy("a small thing.") == "A small thing" and tidy("x " * 100) is None
+
+if __name__ == "__main__":
+    main()

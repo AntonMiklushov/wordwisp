@@ -1,0 +1,84 @@
+# Word definitions
+
+`en.tsv.gz` and `ru.tsv.gz` hold the short definitions of solved words. Lines are `word<TAB>source<TAB>text`, sorted by
+word: `S` Simple English Wiktionary, `O` Open English WordNet, `E` English Wiktionary, `R` Russian Wiktionary. A line
+`form<TAB>=<TAB>base` is a link: show the base with its text. `overrides.tsv` holds the texts written by Wordwisp
+contributors; such a line carries the source code `E` or `R` in the data.
+
+## Rebuild
+
+    python3 -B design/definitions/build.py \
+      --en-simple simple.jsonl[.gz] --en-wikt english.jsonl[.gz] --oewn english-wordnet-2025-json.zip \
+      --ru russian.jsonl[.gz] --lexicon design/russian/data/lexicon-hybrid.tsv --ldnoobw-ru design/russian/data/ldnoobw-ru
+
+It also reads `tools/data/` (ENABLE, SCOWL, reviewed words, the `grid/` lists that decide which words get no line and
+which are crude, text filters, `inflections.tsv`) and
+`design/russian/{answers,reviewed}.tsv`. The same inputs give the same bytes. The two Russian files under
+`design/russian/data/` are made by `design/russian/` (see its README). The dumps may be the public ones or the slim
+extracts below (entries of words of letters a-z, or of Russian-language entries, with only the sense fields).
+
+## Pinned inputs
+
+| Input | Public source | Used here: bytes, SHA-256 |
+| --- | --- | --- |
+| Simple English Wiktionary, dump 2026-10-02, extracted 2026-11-02 | https://kaikki.org/simplewiktionary/raw-wiktextract-data.jsonl.gz (4,726,754 B, `ddcd73f43d23daff9c38510e8f7a63c5a7262dc962f7cce85f105da4c418e79f`) | slim: 7,549,554, `ce77d86f297b8233792e306ae1d3b6c9801b110eb786f4a2c5f39c1a8873b52c` |
+| English Wiktionary, dump 2026-10-01, extracted 2026-10-30 | https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl (3,431,211,190 B, streamed, not hashed) | slim: 113,661,063, `6ceac41ba7360c36ed3a2c6f7ee0b6a7fc574bd23e3f47c740065fa49defa677` |
+| Russian Wiktionary, dump 2026-11-01, extracted 2026-11-02 | https://kaikki.org/ruwiktionary/raw-wiktextract-data.jsonl.gz (285,783,049 B, `98bebfb8013064d23bc6f0981b64cd097f64e098c9e434ebb97684c9606cc2da`) | slim: 111,671,840, `bc6994b223fefbf0d5a1a4487836e985710d7348c7e9f8b7dee287a1c975bacd` |
+| Open English WordNet 2025 | https://en-word.net/static/english-wordnet-2025-json.zip | 9,986,555, `7d749f6e2c39e6970e4997839dcf6e42fd281f3c2fae0171d2192bae8cfa4b51` |
+| `lexicon-hybrid.tsv` | built by `design/russian/` | `97a0d8169827712be2a468308f2688135f9d83e53e8539f795d9fb16faabaec2` |
+| `ldnoobw-ru` | see `design/russian/README.md` | `2598adabd2b761733d72a68d8ee4fcc1d2c38f2f85b6ff489985c6ce1d93bf75` |
+
+`WNDB_License.txt` comes from https://github.com/globalwordnet/english-wordnet at tag `2025-edition`
+(`df30ec18fbabcdaf031b79ea026d3e6b959010cffe6dd7be9ac137822175b904`).
+
+## Licences and changes
+
+- Wiktionary text (`S`, `E`, `R`) is by the Wiktionary contributors, CC BY-SA 4.0
+  (https://creativecommons.org/licenses/by-sa/4.0/). The authors of a line are listed in the history of its page:
+  `https://simple.wiktionary.org/wiki/<word>`, `https://en.wiktionary.org/wiki/<word>`,
+  `https://ru.wiktionary.org/wiki/<headword>`, with the headword spelled with ё where it has one.
+  Dumps: Simple English Wiktionary 2026-10-02, English Wiktionary 2026-10-01, Russian Wiktionary 2026-11-01.
+- Open English WordNet text (`O`): attribution to Princeton WordNet and the Open English WordNet team, CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), under the WordNet licence reproduced in
+  `app/src/main/assets/NOTICES.txt`.
+- Changes: selected one sense per word and shortened long texts.
+  Cross-references were resolved and field and register labels were removed.
+  Override texts were added.
+- `en.tsv.gz` mixes CC BY 4.0 and CC BY-SA 4.0 lines; as a whole it is distributed under CC BY-SA 4.0.
+- `ru.tsv.gz` is distributed under CC BY-SA 4.0.
+
+## Princeton WordNet licence
+
+```
+WordNet Release 3.0
+
+This software and database is being provided to you, the LICENSEE, by
+Princeton University under the following license.  By obtaining, using
+and/or copying this software and database, you agree that you have
+read, understood, and will comply with these terms and conditions.:
+
+Permission to use, copy, modify and distribute this software and
+database and its documentation for any purpose and without fee or
+royalty is hereby granted, provided that you agree to comply with
+the following copyright notice and statements, including the disclaimer,
+and that the same appear on ALL copies of the software, database and
+documentation, including modifications that you make for internal
+use or for distribution.
+
+WordNet 3.0 Copyright 2006 by Princeton University.  All rights reserved.
+
+THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, PRINCETON
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANT-
+ABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE
+OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT
+INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR
+OTHER RIGHTS.
+
+The name of Princeton University or Princeton may not be used in
+advertising or publicity pertaining to distribution of the software
+and/or database.  Title to copyright in this software, database and
+any associated documentation shall at all times remain with
+Princeton University and LICENSEE agrees to preserve same.
+```
