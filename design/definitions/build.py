@@ -97,7 +97,7 @@ CUTS = (r"(?<=[.!?])\s+(?=[A-ZА-ЯЁ])", r";\s", r"\s[—–]\s(?=(?:a|an|the|�
         r"используем|применяем|состоящ|отличающ)\w*)")
 # Second choice, only when none of the above leaves a whole thought.
 WEAK_CUTS = (r",\s(?=[а-яё]+(?:щ|вш|нн|ем|им)(?:ий|ый|ая|ое|ее|ые|ие|ую|ой|ым|ом|его|ему|ей|их)(?:ся)?\b)",
-             r",\s(?=(?:не|способн\w+|часто|иногда)\b)", r"\s[—–]\s", r",\s(?=(?:с|со|в|во|на|под|как|так)\s)",
+             r",\s(?=(?:не|способн\w+|часто|иногда)\b)", r"\s[—–]\s", r"\s(?=и \w+(?:щ|вш)\w+\s)", r",\s(?=(?:с|со|в|во|на|под|как|так)\s)",
              r",\s(?=(?:а|и(?! т\.)|или|что|где|когда|чтобы|при|для|and|or|with|as|from|that|when|where|made|called)\b)",
              r",?\s(?=(?:which|that|for the purpose|in order)\b)")
 # Last resort for Russian: stop before the phrase that says what the thing is for or looks like.
@@ -354,9 +354,10 @@ def russian(args, blocked, crude, slurs, overrides):
     for found in entries.values():
         found[:] = [(p, t, re.sub(r"^химический элемент с атомным номером[^,]*,[^,;]*[,;]\s*(?=\w+ \w+)", "", g))
                     for p, t, g in found]
+    special = {f + "." for f in "воен техн морск матем театр спорт юр экон комп информ геометр геом".split()}
     rank = {"noun": 0, "adj": 1, "verb": 2, "adv": 3}
     for found in entries.values():
-        found.sort(key=lambda s: (bool(s[1] & (NEVER | BAD)), bool(vague.match(s[2])), bool(re.match(r"(?:действие|свойство) по знач[^;]*$", s[2])), rank.get(s[0], 4), "перен." in s[1]))
+        found.sort(key=lambda s: (bool(s[1] & (NEVER | BAD)), bool(vague.match(s[2])), bool(re.match(r"(?:действие|свойство) по знач[^;]*$", s[2])), rank.get(s[0], 4), bool(s[1] & special), "перен." in s[1]))
     by_key = {}
     for spelling in entries:
         by_key.setdefault(spelling.replace("ё", "е"), []).append(spelling)
