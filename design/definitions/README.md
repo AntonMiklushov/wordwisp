@@ -17,6 +17,15 @@ which are crude, text filters, `inflections.tsv`) and
 `design/russian/data/` are made by `design/russian/` (see its README). The dumps may be the public ones or the slim
 extracts below (entries of words of letters a-z, or of Russian-language entries, with only the sense fields).
 
+## Size
+
+Each file is at most 900,000 bytes. Always kept: the words any grid can hold (English: SCOWL up to size 50 and the rare
+and chaotic lists; Russian: `answers.tsv` and the rare and chaotic lists), crude words (Russian: also flag H) and, in
+English, the link lines with their targets. The other (bonus) words follow from the most frequent until the file is full:
+English by `tools/data/gb_counts_vocab.tsv`; Russian by the rank column of `lexicon-hybrid.tsv`, and unranked words after
+them by its surface count. A bonus word without a line is not tappable. A Russian sense that only names a grammatical
+form (participle, gerund, case form) is never used.
+
 ## Pinned inputs
 
 | Input | Public source | Used here: bytes, SHA-256 |
