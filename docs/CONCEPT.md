@@ -114,8 +114,9 @@ Working name. A survival mode where the grid grows.
   `(1 + 2.5 × ln(stage)) / 300` bars per second. A grid word restores
   `min(1, 0.75 + 0.1 × (length − 3)) / (1 + 0.6 × ln(stage))` of the bar:
   almost a full bar at stage 1, about a third at stage 10. A bonus word
-  from the current language's main answer list restores 50% of the grid
-  amount. Other accepted bonus words, including hidden forms, restore 30%.
+  that 0.6.5 could put on a grid (lexicon flag MAIN) restores 50% of the
+  grid amount, also if it is bonus-only now. Other accepted bonus words,
+  including hidden forms, restore 30%.
   A word found earlier as a bonus restores full grid HP when it later
   fills a slot and scores only once. A miss costs nothing. There are no
   hints. Shuffle is free.
@@ -253,7 +254,7 @@ them, and the endless ramp moves within the tier's ranges.
 | Minimum word length | 3 | 4 (3-letter words only as fully crossed glue in dense blocks) |
 | Word rarity (frequency-rank cap for grid words) | top ~12k (and the root word within ~12k) | top ~40k |
 | Crossings per word | many (more help) | few |
-| Letters revealed at start | some | none |
+| Rare words | none | at least 1 (Hard) or 2 (Expert) per grid |
 | Plural pairs (`CAT` and `CATS`) | allowed | limited |
 | Grid style | open crossword | dense blocks: parallel words touch, every run is a word |
 
@@ -273,6 +274,8 @@ Pure Kotlin. No Android imports.
    multiset can spell and that meet the minimum length. A letter-count
    subset check over the whole word list is fast enough to run on a phone.
 3. **Choose grid words** from the candidates within the tier's rarity cap.
+   No letters are open at the start, in any mode or tier (the shipped
+   Daily archive still carries its own until the Daily change).
    The root word is always included. Words that are offensive, archaic
    or literary (reviewed list), proper nouns, or abbreviations are
    excluded. A Daily or Endless grid must include all eligible common
@@ -298,6 +301,7 @@ Pure Kotlin. No Android imports.
 Invariants that tests must enforce:
 
 - The same seed and generator version give the same level.
+- Words that insult a group of people are never grid words.
 - Every grid word and every bonus word is in the dictionary.
 - The wheel can spell every grid word.
 - The grid is connected, and every run of two or more adjacent letters in
@@ -322,7 +326,10 @@ never depends on hash-map iteration order or on `java.util.Random`.
   with the next public release.
 - **Endless levels are generated on the device.** They may change between
   app versions. A saved, in-progress level stores its full content, so an
-  update never changes it under the player.
+  update never changes it under the player. Exception: the first start of
+  0.7.0 drops older boards, games in progress and share codes. Settings,
+  language, streak, calendar, results, statistics, Endless numbers and
+  Bloom scores stay.
 
 ## Words
 
@@ -340,6 +347,12 @@ never depends on hash-map iteration order or on `java.util.Random`.
   Archaic or literary words (reviewed list) are never grid words but are
   listed bonus words. Reviewed abbreviations and informal clippings are
   rejected even as bonus words.
+- **Owner's lists** (`tools/data/grid/`, applied by `:tools` on top of the
+  sources, strongest first): `never-*` (group insults) and `crude-*` leave
+  all grids; so does every English form in `tools/data/inflections.tsv`
+  (plurals, `EATS`, `WALKED`, `WALKING`). Their bonus status does not
+  change. `rare-*` words are grid words on Hard and Expert only, whatever
+  their frequency or spelling-list size, and in no Custom grid or Bloom.
 - Archaic or literary words are our own hand-reviewed selection, recorded
   in the reviewed in-repo list. Wiktionary and an OpenSubtitles frequency
   list were used only as shortlisting aids; neither is read by the build

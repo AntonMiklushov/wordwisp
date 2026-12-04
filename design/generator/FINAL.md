@@ -1096,6 +1096,21 @@ are unsigned decimal integers (Kotlin: `ULong`, or `Long` compared through
 | `bloom.json` | 3 runs (seeds 0, 3, 8) × 20 stages: every stage record (`stage`, `kind`, `wheel`, `added`, `dissolved`, `words`, `tabu`, `used`, `ops`, `tried`). |
 | `sharecode.json` | `pairs`: cells + seed → `code` → decoded fields; `rejected`: corrupted codes and the error each must raise. |
 
+### From 0.7.0: engine regression pins
+
+`vectors.json` and `sharecode.json` stay Python contracts. `lexicon`,
+`certified`, `endless`, `custom` and `bloom` are written by the Kotlin
+engine and only guard against accidental change. No second implementation
+reproduces levels, certification, Custom fills or Bloom stages any more.
+After `:tools:run`, rewrite them with this command (both languages):
+
+    WRITE_GOLDENS=1 sh ./gradlew --no-daemon :engine:test --tests '*WriteGoldens' --rerun
+
+0.7.0 (generator 2) also removes the letters open at the start, applies
+the lists in `tools/data/grid/` and `tools/data/inflections.tsv`, and adds
+rare words on Hard and Expert (`Rules.rare`, `Rules.rareBonus`). Sections
+above describe the earlier rules where they differ.
+
 ## 19. Changelog v4 → v5 (S3 gameplay, owner decisions 2026-11-30)
 
 - Reject the reviewed slurs ABO/ABOS and the clippings BRO/BROS.

@@ -1,11 +1,11 @@
 package com.miklushov.wordwisp.engine
 
-internal const val DICT_VERSION = 1
+internal const val DICT_VERSION = 2
 internal const val PROBE_SEED = 0L
 
 internal data class Rules(
     val wheel: IntRange, val effective: IntRange, val rank: Int, val rootRank: Int,
-    val short: Int, val duplicates: Int, val reveal: Int, val budget: Int, val dense: Boolean = false,
+    val short: Int, val duplicates: Int, val budget: Int, val dense: Boolean = false,
     val width: Int = 9, val height: Int = 7, val minLen: Int = 3, val full: Int = 0,
     val scowl: Int = if (dense) 50 else 35, val family: Int = if (dense) 2 else 1,
     val beam: Int = 8, val moves: Int = 6,
@@ -13,27 +13,33 @@ internal data class Rules(
     val fixed: Boolean = false, val elbow: Double = if (dense) 1.0 else 0.5,
     val lengthWeight: Double = 1.5, val growthPenalty: Double = 0.6,
     val russianPrimary: Boolean = false,
+    /** Rare words every grid needs; 0 keeps them off the grid. */
+    val rare: Int = 0,
+    val rareBonus: Double = 0.0,
 ) {
     val maxWords = effective.last + full
 
     fun isObvious(lex: Lexicon, id: Int): Boolean {
         val length = lex.words[id].length
-        return length >= minLen && allows(lex, id, if (length >= 5) 12_000 else 5_000)
+        return length >= minLen && !lex.has(id, RARE) && allows(lex, id, if (length >= 5) 12_000 else 5_000)
     }
 
     fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean =
-        lex.answerRank(id, russianPrimary) in 1..rankCap &&
-        (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl))
+        // Rare words are grid words whatever their frequency rank or spelling-list size.
+        if (lex.has(id, RARE)) rare > 0 else lex.answerRank(id, russianPrimary) in 1..rankCap &&
+            (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl))
 }
 
 internal val Tier.rules: Rules get() = tiers[ordinal]
 internal val Tier.id: Long get() = ordinal + 1L
 
 private val tiers = listOf(
-    Rules(5..5, 4..7, 12_000, 12_000, 4, 1, 15, 90_000),
-    Rules(6..6, 6..9, 15_000, 8_000, 3, 1, 5, 120_000),
-    Rules(6..7, 8..11, 25_000, 12_000, 3, 1, 0, 450_000, dense = true, full = 2),
-    Rules(7..8, 10..14, 40_000, 20_000, 0, 0, 0, 600_000, dense = true, width = 10, height = 8, minLen = 4, full = 3),
+    Rules(5..5, 4..7, 12_000, 12_000, 4, 1, 90_000),
+    Rules(6..6, 6..9, 15_000, 8_000, 3, 1, 120_000),
+    Rules(6..7, 8..11, 25_000, 12_000, 3, 1, 450_000, dense = true, full = 2, rare = 1, rareBonus = 1.0),
+    Rules(7..8, 10..14, 40_000, 20_000, 0, 0, 600_000, dense = true, width = 10, height = 8, minLen = 4, full = 3, rare = 2,
+        // A wider beam certifies more roots that hold both the common words and two rare ones.
+        beam = 32, rareBonus = 2.0),
 )
 
 private val russianTiers = listOf(
@@ -52,13 +58,16 @@ private fun wheelOk(word: String, alphabet: Alphabet): Boolean =
 internal fun roots(lex: Lexicon, tier: Tier): List<Int> {
     val t = lex.rules(tier)
     val seen = HashSet<String>()
-    return lex.words.indices.filter { id ->
+    // A rare word goes first, so that it stands for its anagrams as the root.
+    return lex.words.indices.sortedBy { t.rare == 0 || !lex.has(it, RARE) }.filter { id ->
         val word = lex.words[id]
         val key = lex.keys[id]
         lex.has(id, ANSWER) && word.length in t.wheel && t.allows(lex, id, t.rootRank) && wheelOk(word, lex.alphabet) && key !in seen &&
-            lex.spell(word, t.minLen).filter { t.allows(lex, it) }.distinctBy { lex.keys[it] }.size >= t.effective.first &&
+            lex.spell(word, t.minLen).filter { t.allows(lex, it) }.let { spelled ->
+                spelled.distinctBy { lex.keys[it] }.size >= t.effective.first && spelled.count { lex.has(it, RARE) } >= t.rare
+            } &&
             seen.add(key)
-    }
+    }.sorted()
 }
 
 internal class Ops(var count: Int = 0)
@@ -156,15 +165,12 @@ private fun assemble(lex: Lexicon, tier: Tier, root: String, state: State, rng: 
         Placed(word.word.text, r, c, if (transposed) 1 - word.dir else word.dir)
     }
     val wheel = rng.shuffle(root)
-    val cross = (0 until state.size).filter { state.crossed(state.positions[it]) }
-        .map { cell(state.positions[it]) }.sortedWith(compareBy(Cell::r, Cell::c)).toMutableList()
     val t = lex.rules(tier)
-    val reveal = List(minOf((t.reveal * state.size + 50) / 100, cross.size)) { cross.removeAt(rng.below(cross.size)) }
     val autoFound = words.indices.filter { i -> state.words[i].let { w -> (0 until w.word.text.length).all { state.crossed(w.cell(it)) } } }
     val d = lex.effort(wheel, words, autoFound, t.russianPrimary).toDouble()
-    return Level(tier, wheel, root, words, reveal, autoFound, d, step, ops)
+    return Level(tier, wheel, root, words, emptyList(), autoFound, d, step, ops)
 }
 
 internal fun difficulty(t: Rules, length: Int, effective: Int, meanLen: Double, lrank: Double, cpw: Double): Double =
     (length - 4) + 0.3 * effective + 0.8 * (meanLen - 3) + (lrank - 3) +
-        (if (t.dense) 1 else 0) + (if (t.minLen >= 4) 1 else 0) - 0.8 * (cpw / 2) - 0.03 * t.reveal
+        (if (t.dense) 1 else 0) + (if (t.minLen >= 4) 1 else 0) - 0.8 * (cpw / 2)

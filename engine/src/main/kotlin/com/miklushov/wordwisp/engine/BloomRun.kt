@@ -86,7 +86,7 @@ data class BloomRun(
         var points = if (scored) BloomRules.points(text.length, engine.wordRank(text), run.flow, stage.stage, bonus) else 0
         val restoreFactor = when {
             grid != null -> 1.0
-            engine.isAnswer(text) -> 0.5
+            engine.isMain(text) -> 0.5
             else -> 0.3
         }
         val hp = if (scored || grid != null) (run.hp + BloomRules.restore(text.length, restoreFactor, stage.stage)).coerceAtMost(1.0) else run.hp

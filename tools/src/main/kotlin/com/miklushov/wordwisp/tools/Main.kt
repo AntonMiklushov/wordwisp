@@ -24,7 +24,7 @@ fun main(args: Array<String>) {
         .first { it.resolve("tools/data").isDirectory }
     val assets = project.resolve("app/src/main/assets")
     val rows = buildWords(project.resolve("tools/data"), project.resolve("tools/build/generator"))
-    val russian = buildRussianLexicon(project.resolve("design/russian/data"))
+    val russian = buildRussianLexicon(project.resolve("design/russian/data"), project.resolve("tools/data"))
     buildAssets(assets, AssetBuilder.lexicon(rows), regenerate)
     buildAssets(assets.resolve("ru"), russian, regenerate || regenerateRussian, russian = true)
 }

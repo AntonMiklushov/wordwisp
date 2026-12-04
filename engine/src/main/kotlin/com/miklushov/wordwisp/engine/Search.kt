@@ -70,6 +70,7 @@ internal fun search(
     val longs = words.filter { common[it.order] == 2 }
     if (longs.groupingBy { it.key }.eachCount().values.any { it > rules.family } ||
         longs.indices.sumOf { i -> (0 until i).count { longs[i].duplicates[longs[it].order] } } > rules.duplicates) return null
+    val rare = BooleanArray(words.size) { words[it].id in lex.words.indices && lex.has(words[it].id, RARE) }
     val pool = candidates.associateBy { it.text }
     val inflected = candidates.map { lex.inflected(it.text) }
     val start = rebuild(frozen.mapIndexed { i, w -> Placement(words[ids.size + i], ORIGIN + w.r * STRIDE + w.c, w.dir) }, lex.alphabet)
@@ -78,7 +79,8 @@ internal fun search(
     for (restart in 0 until rules.restarts) {
         if (ops.count >= rules.budget) break
         val order = candidates.map { w ->
-            Preference(w, (w.text.length - 2) - rules.rankWeight * w.log + 1.5 * rng.unit() + 3 * common[w.order] - if (inflected[w.order]) 1.0 else 0.0)
+            Preference(w, (w.text.length - 2) - rules.rankWeight * w.log + 1.5 * rng.unit() + 3 * common[w.order] - (if (inflected[w.order]) 1.0 else 0.0) +
+                if (rare[w.order]) rules.rareBonus else 0.0)
         }.sortedWith(compareByDescending<Preference> { it.score }.thenBy { it.word.id })
         var beam = listOf(start)
         val seen = HashSet<LayoutKey>()
@@ -106,17 +108,18 @@ internal fun search(
                 val stripped = if (metrics.hanging > 0) stripHangs(child) else child
                 val gated = if (stripped === child) metrics else stripped.metrics()
                 val neff = gated.effective
+                val gems = stripped.words.count { rare[it.word.order] }
                 val coverage = stripped.words.count { common[it.word.order] > 0 }
-                val pick = gated.score() + 1.5 * coverage +
+                val pick = gated.score() + 1.5 * coverage + rules.rareBonus * gems +
                     if (target == null) neff.toDouble() else -1.75 * abs(neff - target)
                 if (pick > bestScore && stripped.words.size - frozen.size >= minNew && gated.passes(rules) &&
-                    3 * coverage >= 2 * commonCount &&
+                    3 * coverage >= 2 * commonCount && (rules.rare == 0 || gems >= rules.rare) &&
                     stripped.words.count { common[it.word.order] == 2 } == longs.size &&
                     (must == null || stripped.words.drop(frozen.size).any { must in it.word.text })) {
                     best = stripped to gated
                     bestScore = pick
                 }
-                next.add(Child(child, key, score + child.words.sumOf { common[it.word.order] } + 0.5 * metrics.n + 0.5 * rng.unit()))
+                next.add(Child(child, key, score + child.words.sumOf { common[it.word.order] + if (rare[it.word.order]) rules.rareBonus else 0.0 } + 0.5 * metrics.n + 0.5 * rng.unit()))
             }
             next.sortWith(childOrder)
             beam = next.take(rules.beam).map { it.state }

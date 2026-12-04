@@ -4,7 +4,7 @@ package com.miklushov.wordwisp.engine
 
 enum class Tier { EASY, MEDIUM, HARD, EXPERT }
 
-const val GEN_VERSION = 1
+const val GEN_VERSION = 2
 
 data class Cell(val r: Int, val c: Int)
 
@@ -14,7 +14,7 @@ data class Placed(val word: String, val r: Int, val c: Int, val dir: Int) {
 }
 
 /**
- * [reveal]: cells shown at start. [autoFound]: indices into [words] of fully crossed words;
+ * [reveal]: always empty, no letters are open at the start. [autoFound]: indices into [words] of fully crossed words;
  * each counts as found when its last cell fills (FINAL §3.3).
  */
 data class Level(
@@ -72,7 +72,8 @@ class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     internal fun classify(stage: BloomStage, traced: String, found: Set<String>): Trace =
         lex.classify(stage.words, stage.wheel, traced, found)
     internal fun normalize(word: String): String = lex.alphabet.normalize(word)
-    internal fun isAnswer(normalized: String): Boolean = lex.has(lex.id(normalized), ANSWER)
+    /** Whether 0.6.5 had the word on grids: Bloom restores more for these. */
+    internal fun isMain(normalized: String): Boolean = lex.has(lex.id(normalized), MAIN)
     fun wordRank(word: String): Int = lex.rank.getOrElse(
         lex.id(if (lex.alphabet == Alphabet.RUSSIAN) normalize(word) else word),
     ) { 0 }
