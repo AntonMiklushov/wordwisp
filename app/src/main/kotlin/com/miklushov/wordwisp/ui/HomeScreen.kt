@@ -297,7 +297,9 @@ internal data class WholeWords(val max: Int) : TextAutoSize {
 }
 
 @Composable
-internal fun HomeGlyph(name: String, ink: Color, modifier: Modifier) = Canvas(modifier) {
+internal fun HomeGlyph(name: String, ink: Color, modifier: Modifier) = Canvas(modifier) { drawGlyph(name, ink) }
+
+internal fun DrawScope.drawGlyph(name: String, ink: Color) {
     val unit = size.width / 24f
     scale(unit, unit, Offset.Zero) {
         val line = Stroke(1.65f, cap = StrokeCap.Round, join = StrokeJoin.Round)

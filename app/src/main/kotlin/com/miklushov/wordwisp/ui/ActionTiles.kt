@@ -6,6 +6,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalConfiguration
@@ -78,17 +82,17 @@ internal fun ActionTile(
     val ink = if (highlighted) p.onAccent else if (enabled) p.ink else p.muted
     val glyph = if (highlighted) p.onAccent else if (enabled) p.tileGlyph(dark) else p.muted
     val semantics = if (description == null) Modifier else Modifier.semantics { contentDescription = description }
+    // The tagged node is the label itself; the icon is drawn into room left beside it.
     val surface = Modifier.layoutId(TileSlot(if (main) 1.7f else 1f, wraps)).menuClick(tag, enabled, onClick)
         .background(if (highlighted) p.accent else p.tileSurface(dark), tileShape).then(semantics)
-    val label: @Composable () -> Unit = {
-        Label(text, if (line) 16 else 15, ink, bold = true, multiline = true)
-    }
-    if (line) Row(surface.heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 6.dp),
-        Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-        HomeGlyph(icon, glyph, Modifier.size(24.dp))
-        label()
-    } else Column(surface.heightIn(min = 92.dp).padding(12.dp), Arrangement.SpaceBetween) {
-        HomeGlyph(icon, glyph, Modifier.size(28.dp))
-        Box(Modifier.padding(top = 8.dp)) { label() }
-    }
+    val placed = if (line) surface.heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 6.dp)
+        .wrapContentSize(Alignment.Center).drawBehind { icon(name = icon, glyph, 24.dp.toPx(), (size.height - 24.dp.toPx()) / 2) }
+        .padding(start = 32.dp)
+    else surface.heightIn(min = 92.dp).padding(12.dp)
+        .drawBehind { icon(name = icon, glyph, 28.dp.toPx(), 0f) }
+        .padding(top = 36.dp).wrapContentSize(Alignment.BottomStart)
+    Label(text, if (line) 16 else 15, ink, placed, bold = true, multiline = true)
 }
+
+private fun DrawScope.icon(name: String, ink: Color, side: Float, top: Float) =
+    inset(0f, top, size.width - side, size.height - top - side) { drawGlyph(name, ink) }
