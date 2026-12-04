@@ -71,7 +71,7 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
             val found = progress.revealed - level.reveal.toSet()
             val status = when {
                 result != null -> R.string.solved_time
-                found.isNotEmpty() || progress.bonusCount > 0 || progress.inputDate != null || store.elapsed(route) > 0 -> R.string.continue_game
+                found.isNotEmpty() || progress.bonus.size > 0 || progress.inputDate != null || store.elapsed(route) > 0 -> R.string.continue_game
                 else -> R.string.play
             }
             val filled = if (result != null) cells else found + words.filter { progress.revealed.containsAll(it) }.flatten()

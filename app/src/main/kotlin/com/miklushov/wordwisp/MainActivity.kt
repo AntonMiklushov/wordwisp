@@ -102,19 +102,17 @@ internal fun Context.bootCount(): Int? =
 
 internal data class GameProgress(
     val revealed: Set<Cell>, val hinted: Set<Cell> = emptySet(),
-    val bonus: List<String> = emptyList(), val hidden: List<String> = emptyList(),
+    val bonus: List<String> = emptyList(),
     val inputDate: LocalDate? = null, val dailyEligible: Boolean = false,
 ) {
-    val bonusCount get() = bonus.size + hidden.size
-
     fun encode() = JSONObject().put("revealed", revealed.packCells()).put("hinted", hinted.packCells())
-        .put("bonus", JSONArray(bonus)).put("hidden", JSONArray(hidden)).put("date", inputDate?.toString())
+        .put("bonus", JSONArray(bonus)).put("date", inputDate?.toString())
         .put("dailyEligible", dailyEligible).toString()
 
     companion object {
         fun decode(text: String) = with(JSONObject(text)) {
             GameProgress(getJSONArray("revealed").cells().toSet(), getJSONArray("hinted").cells().toSet(),
-                getJSONArray("bonus").strings(), getJSONArray("hidden").strings(),
+                getJSONArray("bonus").strings(),
                 optString("date").takeIf(String::isNotEmpty)?.let(LocalDate::parse), getBoolean("dailyEligible"))
         }
     }

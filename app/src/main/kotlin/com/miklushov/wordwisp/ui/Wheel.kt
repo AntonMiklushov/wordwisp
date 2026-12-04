@@ -190,7 +190,7 @@ internal fun PlayArea(
                 currentSubmit(traced, starts) { verdict ->
                     word.shake = verdict == Trace.None
                     if (currentTapMode && !word.shake && dismissed === word) dismissed = null
-                    if (verdict == Trace.Bonus || verdict == Trace.Hidden) bonusFlights.add(BonusFlight(traced, starts))
+                    if (verdict == Trace.Bonus) bonusFlights.add(BonusFlight(traced, starts))
                 }
             } else currentFeedback(Beat.Back, 0)
         }

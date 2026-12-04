@@ -15,7 +15,7 @@ import kotlin.random.Random
 private const val RATE = 48000
 private const val TICK_FRAMES = RATE * 15 / 1000
 
-internal enum class Beat { Select, Back, Grid, Bonus, Hidden, Found, Miss, Shuffle, Hint, Win }
+internal enum class Beat { Select, Back, Grid, Bonus, Found, Miss, Shuffle, Hint, Win }
 
 internal val LocalFeedback = staticCompositionLocalOf<((Beat, Int) -> Unit)?> { null }
 
@@ -56,7 +56,7 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
             val thud = if (Build.VERSION.SDK_INT >= 30) Haptic.REJECT else Haptic.LONG_PRESS
             view.performHapticFeedback(when (beat) {
                 Beat.Select, Beat.Bonus, Beat.Win -> tick
-                Beat.Back, Beat.Found, Beat.Hidden, Beat.Shuffle -> softTick
+                Beat.Back, Beat.Found, Beat.Shuffle -> softTick
                 Beat.Grid, Beat.Hint -> click
                 Beat.Miss -> thud
             })
@@ -206,7 +206,6 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
             tick(1.08, .64, 60)
         }
         Beat.Found -> tick(.96, .72)
-        Beat.Hidden -> tick(.93, .64)
         Beat.Miss -> tick(.85, .78, snap = .19)
         Beat.Shuffle -> tick(1.05, .63)
         Beat.Hint -> tick(1.08, .92)

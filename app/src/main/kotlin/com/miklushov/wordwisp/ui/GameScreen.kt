@@ -340,7 +340,7 @@ private fun PuzzleScreen(
             },
             onSolved = { if (result == null) finish(progress) },
             onCelebrated = { showResult = result != null }) { word, found, respond ->
-            val bonuses = (progress.bonus + progress.hidden).map(String::lowercase)
+            val bonuses = progress.bonus.map(String::lowercase)
             respond(boardEngine.classify(level, word, found + bonuses))
         }
     }
@@ -377,7 +377,7 @@ private fun PuzzleScreen(
                         if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
                     }
                     val tail = listOfNotNull(
-                        pluralStringResource(R.plurals.bonus_count, progress.bonusCount, progress.bonusCount),
+                        pluralStringResource(R.plurals.bonus_count, progress.bonus.size, progress.bonus.size),
                         // Dailies solved before 0.6.2 may carry hints.
                         pluralStringResource(R.plurals.hints, hints, hints).takeIf { hints > 0 },
                         pluralStringResource(R.plurals.share_streak, solved.streak, solved.streak))
@@ -393,7 +393,7 @@ private fun PuzzleScreen(
                 // Every result has all its words, so the tiles show what varies.
                 ResultTiles(listOfNotNull(
                     ResultTile(R.string.result_hints, hints) { "$it" }.takeIf { !calendar || hints > 0 },
-                    ResultTile(R.string.result_bonus, progress.bonusCount) { "+$it" },
+                    ResultTile(R.string.result_bonus, progress.bonus.size) { "+$it" },
                     ResultTile(R.string.result_time, solved.seconds.toInt()) { it.toLong().minutesSeconds() },
                     ResultTile(R.string.stats_streak, solved.streak, streakPop.asState()) { "$it" }.takeIf { kind == "daily" },
                 ), palette, entrance.asState())
@@ -772,7 +772,7 @@ internal fun PlayGame(
                 if (!finishing()) picking = !picking && !progress.revealed.containsAll(cells.keys)
             }
             PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
-                progress.bonusCount, p, feedback, Modifier.offset(playX, playY),
+                progress.bonus.size, p, feedback, Modifier.offset(playX, playY),
                 onHint = if (timed || demoWord != null || !hints) null else ::hint,
                 onBonus = { showBonus = true }, acceptsInput = { !finishing() },
                 demoWord = demoWord.takeIf { count == 0 }, picking = picking,
@@ -781,7 +781,6 @@ internal fun PlayGame(
                     val result = when {
                         !timed && verdict is Trace.Grid && level.words[verdict.index].word in found.names -> Trace.Found
                         verdict == Trace.Bonus && word in progress.bonus -> Trace.Found
-                        verdict == Trace.Hidden && word in progress.hidden -> Trace.Found
                         else -> verdict
                     }
                     val beat = when (result) {
@@ -806,10 +805,6 @@ internal fun PlayGame(
                         Trace.Bonus -> {
                             update(progress.copy(bonus = progress.bonus + word))
                             Beat.Bonus
-                        }
-                        Trace.Hidden -> {
-                            update(progress.copy(hidden = progress.hidden + word))
-                            Beat.Hidden
                         }
                         Trace.Found -> {
                             val index = level.words.indexOfFirst { it.word.equals(word, ignoreCase = true) }

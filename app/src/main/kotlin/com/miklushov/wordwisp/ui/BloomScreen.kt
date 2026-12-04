@@ -213,12 +213,8 @@ private fun BloomContent(
         }
         val progress = remember(stage, run.solved, run.found) {
             val bonus = (run.found - stage.used.toSet() - save.retired).sorted()
-            val (hidden, listed) = bonus.partition {
-                // A bonus may use letters from an earlier wheel.
-                engine.classify(level.copy(wheel = it), it, emptySet()) == Trace.Hidden
-            }
             mutableStateOf(GameProgress(run.solved.flatMapTo(mutableSetOf()) { stage.words[it].cells() },
-                bonus = listed.map { it.uppercase() }, hidden = hidden.map { it.uppercase() }))
+                bonus = bonus.map { it.uppercase() }))
         }
         key(run.seed) {
             PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = entry.value * boardFade.value }, progress,
