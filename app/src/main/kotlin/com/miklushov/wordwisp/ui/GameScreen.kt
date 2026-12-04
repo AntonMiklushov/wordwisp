@@ -1044,6 +1044,8 @@ private fun Crossword(
     // The tap area reaches past the grid, so that an edge cell also takes a tap beside it.
     val reach = 24.dp
     if (picking) Box(Modifier.offset(topLeft.x.dp - reach, topLeft.y.dp - reach)
+        // The parent must not clamp the size, or the far sides lose their reach.
+        .wrapContentSize(Alignment.TopStart, unbounded = true)
         .size(grid.width + reach * 2, grid.height + reach * 2)
         .pointerInput(cells, topLeft, revealed) {
             detectTapGestures { position ->
