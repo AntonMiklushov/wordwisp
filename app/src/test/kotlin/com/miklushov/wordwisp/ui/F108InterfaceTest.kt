@@ -217,11 +217,11 @@ class F108InterfaceTest {
             onNodeWithText("Bonus words", useUnmergedTree = true).assertIsDisplayed()
         }
 
-    @Test fun pickingLeavesOverlappingHintTouchableInA220DpTask() =
-        tapInsetHint(F101Window(320, 220, 1f, "en"), Insets.of(0, 32, 0, 48))
-
     @Test fun pickingLeavesOverlappingHintTouchableAtTallestMeasuredOverlap() =
         tapInsetHint(F101Window(224, 287, 1f, "en"), Insets.of(48, 32, 48, 0))
+
+    @Test fun pickingLeavesOverlappingHintTouchableAtLargestMeasuredArea() =
+        tapInsetHint(F101Window(660, 227, 1f, "en"), Insets.of(0, 32, 0, 48))
 
     private fun tapInsetHint(window: F101Window, inset: Insets) = f101Window(window) { prefs ->
         val host = requireNotNull(activity)
