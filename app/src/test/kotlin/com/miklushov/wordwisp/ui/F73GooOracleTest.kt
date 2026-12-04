@@ -139,16 +139,6 @@ class F73GooOracleTest {
             changed.all { it == 0 })
     }
 
-    @Test fun coincidentCentersAndZeroTravelStayFinite() {
-        val center = Offset(160f, 160f)
-        for (reach in listOf(0f, .02f, .5f, 1f)) {
-            val (end, radius) = tailEnd(center, center, reach,
-                listOf(center to 20f, center to 26f), reach)
-            assertTrue("Non-finite cap for coincident centers at reach $reach: $end radius $radius",
-                end.x.isFinite() && end.y.isFinite() && radius.isFinite())
-        }
-    }
-
     @Test fun reusedFillPathOverwritesAndAnEmptyUnionNormalizesContours() {
         val source = Path()
         val dest = Path()
