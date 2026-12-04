@@ -68,6 +68,8 @@ class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
      */
     fun daily(day: Int): Level = calendar[day]
     fun classify(level: Level, traced: String, found: Set<String>): Trace = lex.classify(level.words, level.wheel, traced, found)
+    /** Whether the dictionary alone takes [word] as a bonus word, whatever the board. */
+    fun accepts(word: String): Boolean = normalize(word).let { lex.classify(emptyList(), it, it, emptySet()) == Trace.Bonus }
     internal fun classify(stage: BloomStage, traced: String, found: Set<String>): Trace =
         lex.classify(stage.words, stage.wheel, traced, found)
     internal fun normalize(word: String): String = lex.alphabet.normalize(word)

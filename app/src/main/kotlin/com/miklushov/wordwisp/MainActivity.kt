@@ -112,7 +112,8 @@ internal data class GameProgress(
     companion object {
         fun decode(text: String) = with(JSONObject(text)) {
             GameProgress(getJSONArray("revealed").cells().toSet(), getJSONArray("hinted").cells().toSet(),
-                getJSONArray("bonus").strings(),
+                // 0.6.5 kept the bonus words it did not show in a second list.
+                (getJSONArray("bonus").strings() + optJSONArray("hidden")?.strings().orEmpty()).distinct(),
                 optString("date").takeIf(String::isNotEmpty)?.let(LocalDate::parse), getBoolean("dailyEligible"))
         }
     }

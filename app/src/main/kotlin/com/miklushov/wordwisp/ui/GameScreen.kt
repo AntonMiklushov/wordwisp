@@ -280,7 +280,12 @@ private fun PuzzleScreen(
         matching?.getOrNull() ?: return Loading(matching, R.string.custom_dictionary_unavailable)
     } else engine
 
-    val progressState = remember { mutableStateOf(store.progress(progressKey, level)) }
+    val progressState = remember {
+        val saved = store.progress(progressKey, level)
+        // A finished board of an older version may list words that are no longer accepted.
+        mutableStateOf(if (store.result(progressKey) == null) saved
+            else saved.copy(bonus = saved.bonus.filter(boardEngine::accepts)))
+    }
     val progress by progressState
     var result by remember { mutableStateOf(store.result(progressKey)) }
     val fresh = remember { result == null }
