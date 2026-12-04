@@ -164,8 +164,6 @@ internal fun PlayArea(
         cap.point = Offset.Unspecified
         cap.entrance = null
         cap.entranceFinished = false
-        cap.glide = null
-        cap.clipped = false
         selection = emptyList()
         select(slot)
     }
@@ -174,7 +172,7 @@ internal fun PlayArea(
         val traced = if (currentAcceptsInput()) selectedWord() else ""
         val slots = selection
         releasedTail = if (finger != null && slots.isNotEmpty() && cap.point != Offset.Unspecified)
-            ReleasedTail(Trail(letters, slots), cap.point - cap.offset, cap.growth) else null
+            ReleasedTail(Trail(letters, slots), cap.point, cap.growth) else null
         selection = emptyList()
         finger = null
         if (traced.isNotEmpty()) {
@@ -302,7 +300,6 @@ internal fun PlayArea(
                 cap.touch = touch
                 val blob = touch ?: retracting?.point
                 if (tailTrail != null && blob != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
-                    val used = generateSequence(tailTrail.parent) { it.parent }.mapNotNull(discs::get).toList()
                     if (touch != null && (blob - tip.first).getDistanceSquared() <= 2f * unit * unit &&
                         tailTrail.slots.size == 1) return@let
                     val toFinger = blob - tip.first
@@ -332,20 +329,8 @@ internal fun PlayArea(
                         }
                         tip.first + toFinger * (radialDistance / distance)
                     } else blob
-                    val (projected, radius) = tailEnd(tip.first, emerging, reach, used, tailUnit)
-                    if (touch != null) {
-                        val clipped = projected != emerging
-                        // The ray can switch sides as the finger clears an earlier disc.
-                        if (clipped != cap.clipped && previousCap != Offset.Unspecified &&
-                            (previousCap - projected).getDistanceSquared() > radius * radius
-                        ) {
-                            val glide = Animatable(previousCap - projected, Offset.VectorConverter)
-                            cap.glide = glide
-                            scope.launch { glide.animateTo(Offset.Zero, tween(280, easing = EaseInOutQuint)) }
-                        }
-                        cap.clipped = clipped
-                    }
-                    var end = projected + cap.offset * reach
+                    var end = if (reach == 1f) emerging else tip.first + (emerging - tip.first) * reach
+                    val radius = fingerCapRadius * tailUnit
                     val desired = end - tip.first
                     if (desired.x * toFinger.x + desired.y * toFinger.y <= 0f) return@let
                     if (touch != null && previousTouch != null && previousCap != Offset.Unspecified && !entering) {
@@ -654,9 +639,6 @@ private class DismissedTrace(val word: String) {
 }
 
 private class FingerCap {
-    var glide: Animatable<Offset, AnimationVector2D>? = null
-    val offset get() = glide?.value ?: Offset.Zero
-    var clipped = false
     var point = Offset.Unspecified
     var touch: Offset? = null
     var growth = 0f
@@ -715,27 +697,6 @@ internal fun cornerControlsWidth(wheel: Dp): Dp {
 }
 
 private fun radial(r: Float, a: Double) = Offset(r * cos(a).toFloat(), r * sin(a).toFloat())
-
-internal fun tailEnd(
-    tip: Offset, blob: Offset, reach: Float, used: List<Pair<Offset, Float>>, tailUnit: Float,
-): Pair<Offset, Float> {
-    var end = if (reach == 1f) blob else tip + (blob - tip) * reach
-    val distance = (tip - end).getDistance()
-    val radius = fingerCapRadius * tailUnit
-    val back = if (distance > 0f) (tip - end) / distance else Offset(1f, 0f)
-    // Each step exits an overlapping disc along the same ray, so it cannot reenter that disc.
-    repeat(used.size) {
-        val (center, discRadius) = used.firstOrNull { (center, discRadius) ->
-            val clearance = discRadius + radius
-            discRadius > 0f && (end - center).getDistanceSquared() < clearance * clearance
-        } ?: return end to radius
-        val delta = end - center
-        val along = delta.x * back.x + delta.y * back.y
-        val clearance = discRadius + radius + 1f
-        end += back * (sqrt(clearance * clearance - delta.getDistanceSquared() + along * along) - along)
-    }
-    return end to radius
-}
 
 private fun Path.circlePath(c: Offset, r: Float) {
     if (r > 0f) asAndroidPath().addCircle(c.x, c.y, r, android.graphics.Path.Direction.CCW)
