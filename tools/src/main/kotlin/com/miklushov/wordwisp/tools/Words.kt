@@ -6,7 +6,6 @@ import java.io.File
 
 private const val ANSWER = 1
 private const val BONUS = 2
-private const val HIDDEN = 4
 private const val GROWABLE = 8
 private const val RARE = 16
 private const val MAIN = 32
@@ -98,7 +97,7 @@ internal fun buildWords(data: File, audit: File): List<Row> {
         val frequency = rank.getOrDefault(word, 0)
         val size = scowl.getOrDefault(word, 99)
         val answer = policy == null && reviewed[word] != Policy.ARCHAIC && size <= 50 && frequency > 0
-        Row(word, frequency, size, (if (policy == null) BONUS else HIDDEN) or (if (answer) ANSWER else 0))
+        Row(word, frequency, size, BONUS or (if (answer) ANSWER else 0))
     }
     val forms = data.resolve("inflections.tsv").readLines().mapTo(HashSet()) { it.substringBefore('\t') }
     val rows = applyLists(source, data, "en", forms)
@@ -106,7 +105,7 @@ internal fun buildWords(data: File, audit: File): List<Row> {
     val report = buildString {
         appendLine("Vocabulary: ${vocabulary.size}, ranked: ${rank.size}")
         appendLine("Words: ${rows.size}, answers: ${rows.count { it.flags and ANSWER != 0 }}, " +
-            "listed: ${rows.count { it.flags and BONUS != 0 }}, hidden: ${rows.count { it.flags and HIDDEN != 0 }}")
+            "listed: ${rows.count { it.flags and BONUS != 0 }}")
         appendLine("Growable keys by length 4..8: ${(4..8).map { n -> grow.count { it.length == n } }}")
         appendLine("Expansion-only hits outside review caps: ${expansions.map { (f, b) -> "$f<$b" }.sorted().joinToString(" ")}")
     }
@@ -147,16 +146,22 @@ private fun filterBases(data: File, vocabulary: Set<String>): MutableMap<String,
 internal fun gridList(data: File, name: String): Set<String> =
     data.resolve("grid/$name.txt").readLines().filterTo(HashSet(), String::isNotBlank)
 
+/** Group insults that are not accepted at all: no grid, no bonus, not in the lexicon. */
+internal fun insults(data: File, language: String): Set<String> = gridList(data, "insult-$language").also {
+    check(gridList(data, "never-$language").containsAll(it)) { "insult-$language must be a subset of never-$language" }
+}
+
 /**
  * The owner's word decisions (tools/data/grid) on top of the source answers. Group insults, crude
- * words and [forms] leave the grids and keep their trace status; rare words become grid words of
+ * words and [forms] leave the grids and stay bonus words; [insults] are dropped; rare words become grid words of
  * the hard tiers. MAIN remembers the source answers for Bloom HP.
  */
 internal fun applyLists(rows: List<Row>, data: File, language: String, forms: Set<String> = emptySet()): List<Row> {
     val out = gridList(data, "never-$language") + gridList(data, "crude-$language") + forms
     val rare = gridList(data, "rare-$language") - out
     check(rows.mapTo(HashSet(), Row::word).containsAll(rare)) { "Rare $language words missing from the lexicon" }
-    return rows.map { row ->
+    val rejected = insults(data, language)
+    return rows.filterNot { it.word in rejected }.map { row ->
         val main = if (row.flags and ANSWER != 0) MAIN else 0
         val flags = when (row.word) {
             in out -> row.flags and ANSWER.inv()
@@ -169,9 +174,12 @@ internal fun applyLists(rows: List<Row>, data: File, language: String, forms: Se
 
 internal fun letterKey(word: String): String = word.toCharArray().apply { sort() }.concatToString()
 
+// Bloom places answers, but no word that only the rare list made one.
+private fun isGrowing(flags: Int) = flags and ANSWER != 0 && (flags and RARE == 0 || flags and MAIN != 0)
+
 internal fun markGrowable(rows: List<Row>, grow: Set<String>): List<Row> =
     rows.map { row ->
-        if (row.flags and (ANSWER or RARE) == ANSWER && letterKey(row.word) in grow) row.copy(flags = row.flags or GROWABLE) else row
+        if (isGrowing(row.flags) && letterKey(row.word) in grow) row.copy(flags = row.flags or GROWABLE) else row
     }
 
 internal fun growable(rows: List<Row>, alphabet: CharRange = 'a'..'z'): Set<String> {
@@ -180,7 +188,7 @@ internal fun growable(rows: List<Row>, alphabet: CharRange = 'a'..'z'): Set<Stri
         else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
     val keys = Array(9) { HashSet<String>() }
     for ((word, rank, _, flags) in rows) {
-        if (word.length >= 4 && flags and (ANSWER or RARE) == ANSWER && rank <= caps[word.length - 4]) keys[word.length].add(letterKey(word))
+        if (word.length >= 4 && isGrowing(flags) && rank <= caps[word.length - 4]) keys[word.length].add(letterKey(word))
     }
     fun shorter(key: String) = key.indices.map { key.removeRange(it, it + 1) }
     fun neighbors(key: String, pool: Set<String>) = buildSet {

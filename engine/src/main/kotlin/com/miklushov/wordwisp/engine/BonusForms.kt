@@ -24,10 +24,10 @@ internal class BonusForms(input: DataInputStream) {
         repeat(minOf(BONUS_BLOCK_SIZE, size - block * BONUS_BLOCK_SIZE)) {
             val decoded = decode(offset, previous)
             val tag = body[offset + 1].toInt() and 255
-            if (decoded == word) return if (tag and 128 == 0) Trace.Bonus else Trace.Hidden
+            if (decoded == word) return Trace.Bonus
             if (decoded > word) return Trace.None
             previous = decoded
-            offset += 2 + (tag and 127)
+            offset += 2 + tag
         }
         return Trace.None
     }
@@ -35,7 +35,7 @@ internal class BonusForms(input: DataInputStream) {
     private fun decode(offset: Int, previous: String): String {
         require(offset in 0 until body.size - 1)
         val prefix = body[offset].toInt()
-        val suffix = body[offset + 1].toInt() and 127
+        val suffix = body[offset + 1].toInt() and 255
         require(prefix in 0..previous.length && suffix > 0 && prefix + suffix in 3..8 && offset + 2 + suffix <= body.size)
         return buildString(prefix + suffix) {
             append(previous, 0, prefix)

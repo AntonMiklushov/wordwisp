@@ -26,7 +26,6 @@ data class Level(
 sealed interface Trace {
     data class Grid(val index: Int) : Trace
     data object Bonus : Trace
-    data object Hidden : Trace
     data object Found : Trace
     data object None : Trace
 }

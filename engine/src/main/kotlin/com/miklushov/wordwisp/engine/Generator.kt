@@ -13,9 +13,11 @@ internal data class Rules(
     val fixed: Boolean = false, val elbow: Double = if (dense) 1.0 else 0.5,
     val lengthWeight: Double = 1.5, val growthPenalty: Double = 0.6,
     val russianPrimary: Boolean = false,
-    /** Rare words every grid needs; 0 keeps them off the grid. */
+    /** Rare words every grid needs; 0 keeps them off the grid unless [classic] allows them. */
     val rare: Int = 0,
     val rareBonus: Double = 0.0,
+    /** Custom and Bloom: a rare word that was a 0.6.5 answer counts like any other. */
+    val classic: Boolean = false,
 ) {
     val maxWords = effective.last + full
 
@@ -25,8 +27,8 @@ internal data class Rules(
     }
 
     fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean =
-        // Rare words are grid words whatever their frequency rank or spelling-list size.
-        if (lex.has(id, RARE)) rare > 0 else lex.answerRank(id, russianPrimary) in 1..rankCap &&
+        // On the rare tiers they are grid words whatever their frequency rank or spelling-list size.
+        if (lex.has(id, RARE) && !(classic && lex.classic(id))) rare > 0 else lex.answerRank(id, russianPrimary) in 1..rankCap &&
             (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl))
 }
 

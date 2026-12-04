@@ -5,7 +5,7 @@ import com.miklushov.wordwisp.engine.BloomKind.*
 private const val TABU = 6
 private const val NEXT_MAX = 30
 // Favor common answers when a swap adds more words to the denser English bonus pool.
-private const val ENGLISH_SWAP_RANK_WEIGHT = 0.3
+private const val ENGLISH_SWAP_RANK_WEIGHT = 0.23
 private val growthChain = listOf(GROW to GROW, BRIDGE to BRIDGE, SWAP to SWAP,
     DISSOLVE to GROW, DISSOLVE to BRIDGE, DISSOLVE to SWAP)
 private val swapChain = listOf(SWAP8 to SWAP)
@@ -13,7 +13,7 @@ private val swapChain = listOf(SWAP8 to SWAP)
 private val englishRules = Rules(
     4..8, 0..99, 8_000, 2_000, 99, 0, 20_000,
     width = 10, height = 8, full = 99, scowl = 50, family = 2, beam = 1, moves = 1,
-    restarts = 1, rankWeight = 0.1, fixed = true, elbow = 1.0, lengthWeight = 1.0, growthPenalty = 2.0,
+    restarts = 1, rankWeight = 0.1, fixed = true, elbow = 1.0, lengthWeight = 1.0, growthPenalty = 2.0, classic = true,
 )
 
 // Four distinct letters can spell at most 24 three-letter and 24 four-letter
@@ -24,7 +24,7 @@ internal class Bloom(private val lex: Lexicon) {
     private val russian = lex.alphabet == Alphabet.RUSSIAN
     private val ranks = if (russian) intArrayOf(17_000, 25_000, 32_000, 40_000, 40_000)
         else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
-    private val bloomRules = if (russian) englishRules.copy(rank = ranks[0], rootRank = 17_000) else englishRules
+    private val bloomRules = if (russian) englishRules.copy(rank = ranks[0], rootRank = 12_000) else englishRules
     private val alphabet = lex.alphabet.letters
     private val pairs = alphabet.flatMap { a -> (a..alphabet.last).map { b -> "$a$b" } }
     private val growable = lex.byKey.filterValues { ids -> ids.any { lex.has(it, GROWABLE) } }.keys
@@ -138,7 +138,7 @@ internal class Bloom(private val lex: Lexicon) {
 
     private fun fresh(rng: Rng, ops: Ops, ban: Set<String>): Pair<String, List<Placed>>? {
         val available = startKeys.map { key -> key to lex.byKey.getValue(key)
-            .filter { !lex.has(it, RARE) && lex.answerRank(it) in 1..ranks[0] && lex.words[it] !in ban }.sortedBy { lex.rank[it] } }
+            .filter { lex.classic(it) && lex.answerRank(it) in 1..ranks[0] && lex.words[it] !in ban }.sortedBy { lex.rank[it] } }
         val starts = available.mapNotNull { (key, ids) ->
             ids.firstOrNull()?.takeIf { lex.rank[it] <= bloomRules.rootRank }?.let { key to lex.words[it] }
         }

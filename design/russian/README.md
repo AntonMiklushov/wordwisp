@@ -9,7 +9,7 @@
 | [Google Books Russian 1-grams, shard 1](https://storage.googleapis.com/books/ngrams/books/20200217/rus/1-00001-of-00002.gz) | 20200217, 1,441,632,930 bytes. `966d2f3379d1c72ba5355046b1462cba0a697d5de79721e7e83ce872a6591573`. | Google Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). |
 | [LDNOOBW Russian](https://raw.githubusercontent.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/9a0c3d25120275e97e6974a8abb86caf3fb5fbd1/ru) | 2020-01-01, commit `9a0c3d25120275e97e6974a8abb86caf3fb5fbd1`. `2598adabd2b761733d72a68d8ee4fcc1d2c38f2f85b6ff489985c6ce1d93bf75` | LDNOOBW list contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
 | [Wordwisp review](reviewed.tsv) | F25, 2026-11-30. `7886799969ae978ae50c11929391be22d6a3fd5d6adf1681d6d74435c0102924` | Wordwisp contributors, CC BY-SA 4.0. |
-| [Wordwisp answer review](answer-review.tsv) | F43, 2026-12-01. `c71efb3df8ff027381cb9f0dea019c0eb1d2abb43c89548f2cc7a9c270b2c001` | Wordwisp contributors, CC BY-SA 4.0. |
+| [Wordwisp answer review](answer-review.tsv) | F43, 2026-12-01. `e313549f4d4ad736899c5f0c9cadab6facd6a42c1752873be9a2be2d4cd97495` | Wordwisp contributors, CC BY-SA 4.0. |
 | [DAWG-Python reader](https://files.pythonhosted.org/packages/6a/84/ff1ce2071d4c650ec85745766c0047ccc3b5036f1d03559fd46bb38b5eeb/DAWG_Python-0.7.2-py2.py3-none-any.whl) | 0.7.2. `4941d5df081b8d6fcb4597e073a9f60d5c1ccc9d17cd733e8744d7ecfec94ef3` | Mikhail Korobov and contributors, MIT. |
 | [Russian Wiktionary via Kaikki](https://kaikki.org/ruwiktionary/rawdata.html) | 2026-11-01 dump, extraction 2026-11-02, Wiktextract `19f9a30` and wikitextprocessor `6f96ddf`. [Raw gzip](https://kaikki.org/ruwiktionary/raw-wiktextract-data.jsonl.gz), 285,783,049 bytes, SHA-256 `98bebfb8013064d23bc6f0981b64cd097f64e098c9e434ebb97684c9606cc2da`. | Russian Wiktionary contributors, [CC BY-SA 4.0](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use#7._Licensing_of_Content). Entry histories are under [Russian Wiktionary](https://ru.wiktionary.org/wiki/). |
 | [FrequencyWords Russian surface counts](https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/ru/ru_full.txt) | OpenSubtitles 2018, pinned 2022-02-07 at revision `525f9b560de45753a5ea01069454e72e9aa541c6`, 28,999,417 bytes, SHA-256 `32dfd94138aea2667ec455dcc8512029e39bd4b8ea70b09410d569b69d511a30`. | Hermit Dave, [CC BY-SA 4.0 for the count data](https://github.com/hermitdave/FrequencyWords#license). Uses derived counts only. |
@@ -72,7 +72,8 @@ append-only again starting with the next public release.
   The [F25 report](F25-quality.md#eligibility-and-ranking) details both filters.
 - Combine single-word LDNOOBW entries, [exact reviews](reviewed.tsv) and
   the [surface and lemma root filter](build.py#L24). Profane forms are
-  accepted as hidden bonuses and excluded from grids. The explicit
+  tagged `H` in the TSV; since 0.7.0 the game lists them as bonus words
+  like any other and keeps them out of grids. The explicit
   overlap allow list protects innocent words such as ебонит, ссуда,
   опоссум, педикюр and страховать forms. Exact slur spellings and their
   inflections are accepted as hidden forms, with unranked counts where
@@ -103,12 +104,13 @@ regression pins ([command](../generator/FINAL.md#from-070-engine-regression-pins
 The three files under `app/src/main/assets/ru/` carry the noun table,
 certificates, and 3,650 self-contained Dailies. The lexicon also carries
 the sorted 3–8-letter bonus forms, front-coded in blocks of 32 with a
-restart offset per block and a hidden/listed bit per word. Russian
+restart offset per block. Russian
 Custom share codes use dictionary version 5.
 
 `:tools` applies the owner's lists in `tools/data/grid/` on top of
 `lexicon-hybrid.tsv`, and keeps the words in `sensitive-ru.txt` (the
-`sensitive` class of the answer review) bonus-only even if the local TSV predates it.
+`sensitive` class of the answer review) bonus-only even if the local TSV predates it,
+and takes the answers in `obscure-ru.txt` (later review rows) off the grids.
 
 ## Historical measurement
 

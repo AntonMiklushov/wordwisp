@@ -93,12 +93,12 @@ internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int): CustomResult
     val rng = Rng(mix(GEN_VERSION.toLong(), 5, ShareCode.seedBits(seed).toLong(),
         *cells.map { (16 * it.r + it.c).toLong() }.toLongArray()))
     val hard = lex.rules(Tier.HARD)
-    fun allowed(id: Int, cap: Int = hard.rank) = !lex.has(id, RARE) && lex.answerRank(id) in 1..cap &&
+    fun allowed(id: Int, cap: Int = hard.rank) = lex.classic(id) && lex.answerRank(id) in 1..cap &&
         (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= hard.scowl)
     val ascending = compareBy<RootOrder> { it.score }.thenBy { it.id }
     val roots = lex.byKey.entries.filter { (key, ids) -> key.length == wheelSize && ids.any { allowed(it, hard.rootRank) } }
         .sortedBy { it.key }.map { (_, ids) ->
-            val id = ids.first { !lex.has(it, RARE) && (lex.alphabet != Alphabet.RUSSIAN || lex.answerRank(it) > 0) }
+            val id = ids.first { lex.classic(it) && (lex.alphabet != Alphabet.RUSSIAN || lex.answerRank(it) > 0) }
             RootOrder(id, rng.unit())
         }.sortedWith(ascending)
     var ops = 0

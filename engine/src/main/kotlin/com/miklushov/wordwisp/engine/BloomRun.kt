@@ -79,7 +79,7 @@ data class BloomRun(
         val trace = engine.classify(stage, text, found)
         val grid = trace as? Trace.Grid
         if (grid != null && grid.index in solved) return run to BloomEvent(Trace.Found, 0, false)
-        val bonus = trace == Trace.Bonus || trace == Trace.Hidden
+        val bonus = trace == Trace.Bonus
         if (grid == null && !bonus) return run to BloomEvent(trace, 0, false)
 
         val scored = text !in found

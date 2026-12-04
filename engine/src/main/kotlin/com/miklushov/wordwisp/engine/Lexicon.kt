@@ -21,7 +21,6 @@ internal fun logRank(rank: Int): Int {
 
 internal const val ANSWER = 1
 internal const val BONUS = 2
-internal const val HIDDEN = 4
 internal const val GROWABLE = 8
 internal const val RARE = 16
 internal const val MAIN = 32
@@ -119,6 +118,9 @@ internal class Lexicon(asset: ByteArray) {
     fun id(word: String): Int = words.binarySearch(word)
     fun has(id: Int, flag: Int): Boolean = id in flags.indices && flags[id].toInt() and flag != 0
 
+    /** Outside the rare tiers: every word but those that only the rare list made an answer. */
+    fun classic(id: Int): Boolean = !has(id, RARE) || has(id, MAIN)
+
     fun spell(letters: String, minLen: Int = 3, index: Map<String, IntArray> = byKey): List<Int> =
         buildList { for (key in subKeys(letters, minLen)) index[key]?.forEach { add(it) } }
 
@@ -164,10 +166,6 @@ internal class Lexicon(asset: ByteArray) {
         if (word in found) return Trace.Found
         forms?.let { return it.classify(word) }
         val id = id(word)
-        return when {
-            has(id, BONUS) -> Trace.Bonus
-            has(id, HIDDEN) -> Trace.Hidden
-            else -> Trace.None
-        }
+        return if (has(id, BONUS)) Trace.Bonus else Trace.None
     }
 }

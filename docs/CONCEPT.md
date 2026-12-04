@@ -116,7 +116,7 @@ Working name. A survival mode where the grid grows.
   almost a full bar at stage 1, about a third at stage 10. A bonus word
   that 0.6.5 could put on a grid (lexicon flag MAIN) restores 50% of the
   grid amount, also if it is bonus-only now. Other accepted bonus words,
-  including hidden forms, restore 30%.
+  including crude ones, restore 30%.
   A word found earlier as a bonus restores full grid HP when it later
   fills a slot and scores only once. A miss costs nothing. There are no
   hints. Shuffle is free.
@@ -342,8 +342,9 @@ never depends on hash-map iteration order or on `java.util.Random`.
 - **Bonus words:** ENABLE (public domain).
 - **Filter:** LDNOOBW English (CC BY 4.0) and dsojevic/profanity-list
   (MIT), plus a reviewed in-repo list. Matching words are never grid
-  words and are not shown as bonus words. Slurs are rejected; other
-  filtered words are accepted and scored as bonus words but never listed.
+  words. There is one kind of bonus word: every accepted one is counted
+  and listed, crude ones too. Group insults (`tools/data/grid/insult-*`)
+  and slurs are not accepted at all.
   Archaic or literary words (reviewed list) are never grid words but are
   listed bonus words. Reviewed abbreviations and informal clippings are
   rejected even as bonus words.
@@ -351,8 +352,10 @@ never depends on hash-map iteration order or on `java.util.Random`.
   sources, strongest first): `never-*` (group insults) and `crude-*` leave
   all grids; so does every English form in `tools/data/inflections.tsv`
   (plurals, `EATS`, `WALKED`, `WALKING`). Their bonus status does not
-  change. `rare-*` words are grid words on Hard and Expert only, whatever
-  their frequency or spelling-list size, and in no Custom grid or Bloom.
+  change (`insult-*`, a subset of `never-*`, is rejected). `rare-*` words
+  are grid words on Hard and Expert, whatever their frequency or
+  spelling-list size. In Custom and Bloom, and nowhere else, one that was
+  a 0.6.5 grid word stays allowed by its rank.
 - Archaic or literary words are our own hand-reviewed selection, recorded
   in the reviewed in-repo list. Wiktionary and an OpenSubtitles frequency
   list were used only as shortlisting aids; neither is read by the build
