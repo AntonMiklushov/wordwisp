@@ -24,7 +24,7 @@ internal class Bloom(private val lex: Lexicon) {
     private val russian = lex.alphabet == Alphabet.RUSSIAN
     private val ranks = if (russian) intArrayOf(17_000, 25_000, 32_000, 40_000, 40_000)
         else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
-    private val bloomRules = if (russian) englishRules.copy(rank = ranks[0], rootRank = 17_000) else englishRules
+    private val bloomRules = if (russian) englishRules.copy(rank = ranks[0], rootRank = 12_000) else englishRules
     private val alphabet = lex.alphabet.letters
     private val pairs = alphabet.flatMap { a -> (a..alphabet.last).map { b -> "$a$b" } }
     private val growable = lex.byKey.filterValues { ids -> ids.any { lex.has(it, GROWABLE) } }.keys
