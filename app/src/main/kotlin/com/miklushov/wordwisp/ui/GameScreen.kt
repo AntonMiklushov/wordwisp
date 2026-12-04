@@ -233,7 +233,7 @@ internal fun App(
                     Label(copy, 14, palette.ink, multiline = true)
                 }
                 else -> if (engine == null) Loading(engineResult, R.string.puzzle_unavailable)
-                else key(screen, store) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
+                else key(screen, language) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
             }
             if (entering) Box(Modifier.matchParentSize().pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -1041,10 +1041,15 @@ private fun Crossword(
     val gridDescription = stringResource(R.string.crossword_grid)
     val tapped by rememberUpdatedState(cellTapped)
     val view by rememberUpdatedState(camera)
-    Box(Modifier.offset(topLeft.x.dp, topLeft.y.dp).size(grid.width, grid.height).testTag("grid")
-        .semantics { contentDescription = gridDescription }
-        .pointerInput(cells, topLeft, revealed) {
-            detectTapGestures { tap ->
+    // A small cell also takes a tap within half a cell. The area reaches no farther, so it covers no control in vain.
+    val reach = if (camera.side < 48f) (camera.side / 2).dp else 0.dp
+    if (picking) Box(Modifier.offset(topLeft.x.dp - reach, topLeft.y.dp - reach)
+        // The parent must not clamp the size, or the far sides lose their reach.
+        .wrapContentSize(Alignment.TopStart, unbounded = true)
+        .size(grid.width + reach * 2, grid.height + reach * 2)
+        .pointerInput(cells, topLeft, revealed, reach) {
+            detectTapGestures { position ->
+                val tap = position - Offset(reach.toPx(), reach.toPx())
                 val side = view.side.dp.toPx()
                 // How far the tap is outside each cell's square.
                 fun outside(cell: Cell): Float {
@@ -1052,12 +1057,14 @@ private fun Crossword(
                     return Offset((abs(tap.x - center.x.dp.toPx()) - side / 2).coerceAtLeast(0f),
                         (abs(tap.y - center.y.dp.toPx()) - side / 2).coerceAtLeast(0f)).getDistance()
                 }
-                // A small cell also takes a tap beside it, but never one that lands on a letter.
+                // A tap that lands on a letter opens nothing.
                 val cell = cells.keys.firstOrNull { outside(it) == 0f } ?: cells.keys.filterNot(revealed::contains)
-                    .minByOrNull(::outside)?.takeIf { side < 48.dp.toPx() && outside(it) <= side / 2 }
+                    .minByOrNull(::outside)?.takeIf { outside(it) <= reach.toPx() }
                 if (cell != null) tapped(cell)
             }
-        }) {
+        })
+    Box(Modifier.offset(topLeft.x.dp, topLeft.y.dp).size(grid.width, grid.height).testTag("grid")
+        .semantics { contentDescription = gridDescription }) {
         for ((cell, letter, live) in visible) key(cell, !live && cell in cells) {
             val retained = cell in growth?.kept.orEmpty()
             val fadeAt = growth?.fadeAt
