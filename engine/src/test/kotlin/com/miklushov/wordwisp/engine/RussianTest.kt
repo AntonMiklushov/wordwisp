@@ -164,7 +164,7 @@ class RussianTest {
         }
     }
 
-    @Test fun r3InflectionsVerbsAndYoAreAcceptedAndMatIsNeverListed() {
+    @Test fun r3InflectionsVerbsYoAndMatAreAcceptedAsBonuses() {
         val level = Level(Tier.HARD, "котанес", "", listOf(Placed("кот", 0, 0, 0)),
             emptyList(), emptyList(), 0.0, 0, 0)
         val engine = russianEngine
@@ -173,7 +173,7 @@ class RussianTest {
         assertEquals("нес is a form of нести", Trace.Bonus, engine.classify(level, "нес", emptySet()))
         assertEquals("НЁС folds to нес before matching the wheel", Trace.Bonus, engine.classify(level, "НЁС", emptySet()))
         val mat = engine.classify(level.copy(wheel = "блянка", words = emptyList()), "бля", emptySet())
-        assertTrue("Spellable mat was classified as $mat", mat == Trace.Hidden || mat == Trace.None)
+        assertEquals("Spellable mat", Trace.Bonus, mat)
     }
 
     @Test fun r4EndlessDeliversDistinctWheelsPerTierWithinTheRanges() {

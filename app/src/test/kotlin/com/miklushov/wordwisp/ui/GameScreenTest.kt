@@ -186,8 +186,7 @@ class GameScreenTest {
                 when {
                     word in found -> Trace.Found
                     index >= 0 -> Trace.Grid(index)
-                    word == "SOT" -> Trace.Bonus
-                    word == "TOES" -> Trace.Hidden
+                    word == "SOT" || word == "TOES" -> Trace.Bonus
                     else -> Trace.None
                 }
             }, onSolved = { solved++ }, modifier = modifier)

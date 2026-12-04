@@ -41,7 +41,7 @@ class ClickSoundTest {
 
     @Test fun taps() {
         val failures = mutableListOf<String>()
-        for (beat in listOf(Beat.Select, Beat.Back, Beat.Found, Beat.Hidden, Beat.Shuffle, Beat.Hint)) {
+        for (beat in listOf(Beat.Select, Beat.Back, Beat.Found, Beat.Shuffle, Beat.Hint)) {
             for (index in listOf(0, 4)) {
                 val x = pcm(beat, index)
                 val ms = audibleMs(x)

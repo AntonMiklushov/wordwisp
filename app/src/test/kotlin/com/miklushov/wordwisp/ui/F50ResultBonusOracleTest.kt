@@ -67,17 +67,17 @@ class F50ResultBonusOracleTest {
         expectBonus("One found after verifying the empty result", listOf("TONE"))
     }
 
-    @Test fun hiddenBonusIsNotListedOnTheResult() = withApp { store ->
+    @Test fun crudeBonusIsListedOnTheResult() = withApp { store ->
         val stare = stone.copy(wheel = "stare", root = "stare",
             words = listOf(Placed("stare", 0, 0, 0), Placed("seat", 0, 0, 1)))
         store.rememberLevel(daily, stare)
         open("daily")
         solve(stare, listOf("ARSE", "EAST"))
         val saved = runOnIdle { store.progress(daily, stare) }
-        assertEquals("The hidden word was found during play", listOf("ARSE"), saved.hidden)
-        assertEquals("The listed word was found during play", listOf("EAST"), saved.bonus)
-        onNode(hasTestTag(row) and hasText("ARSE"), useUnmergedTree = true).assertDoesNotExist()
-        assertEquals("Listed result bonus words after finding a hidden bonus", listOf("EAST"), resultWords())
+        val expected = listOf("ARSE", "EAST")
+        expectBonus("Daily with a crude bonus", expected)
+        assertEquals("Both words were saved during play", expected, saved.bonus)
+        onNode(hasText("+2") and hasAnyAncestor(hasTestTag("result")), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun archiveDailyListsTheFoundBonuses() = withApp(today = launchDate.plusDays(1)) { store ->

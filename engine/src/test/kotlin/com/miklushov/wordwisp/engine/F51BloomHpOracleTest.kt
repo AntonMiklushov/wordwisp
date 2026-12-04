@@ -21,9 +21,9 @@ class F51BloomHpOracleTest {
 
     @Test fun russianObliqueFormRestoresThirtyPercentHp() = ru.checkBonus("трона")
 
-    @Test fun englishHiddenWordRestoresThirtyPercentHp() = en.checkBonus("shit", trace = Trace.Hidden)
+    @Test fun englishCrudeWordRestoresThirtyPercentHp() = en.checkBonus("shit")
 
-    @Test fun russianHiddenWordRestoresThirtyPercentHp() = ru.checkBonus("говна", trace = Trace.Hidden)
+    @Test fun russianCrudeWordRestoresThirtyPercentHp() = ru.checkBonus("говна")
 
     @Test fun russianSensitiveBonusOnlyWordRestoresThirtyPercentHp() {
         val word = "рвота"
@@ -87,15 +87,15 @@ class F51BloomHpOracleTest {
             return after.hp - run.hp
         }
 
-        fun checkBonus(word: String, trace: Trace = Trace.Bonus, factor: Double = 0.3, answer: Boolean = false) {
+        fun checkBonus(word: String, factor: Double = 0.3, answer: Boolean = false) {
             val where = "${engine.language} seed ${run.seed} stage ${run.stage.stage} '$word'"
             assertEquals("$where answer membership", answer, lexicon.has(lexicon.id(word), ANSWER))
             assertEquals("$where comparison word length", gridWord.length, word.length)
             val (after, event) = run.submit(engine, word, run.at)
-            assertEquals(where, BloomEvent(trace, basePoints, false), event)
             assertEquals("$where score gain", basePoints, after.score - run.score)
             assertEquals("$where flow gain", baseFlowGain, after.flow - run.flow, EPS)
             assertEquals("$where HP gain relative to $gridWord", factor, (after.hp - run.hp) / gridGain(), EPS)
+            assertEquals(where, BloomEvent(Trace.Bonus, basePoints, false), event)
         }
     }
 

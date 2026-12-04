@@ -45,11 +45,11 @@ class F20Test {
     }
 
     @Test
-    fun sexistInsultIsNotAListedBonus() {
-        val level = engine.endless(Tier.EXPERT, 14)
+    fun sexistInsultIsBonusOnly() {
         // Cambridge labels BINT offensive.
-        val trace = engine.classify(level, "bint", emptySet())
-        assertTrue("Expert #15 ${level.root}: BINT is $trace", trace == Trace.None || trace == Trace.Hidden)
+        val level = Level(Tier.EXPERT, "bint", "", emptyList(), emptyList(), emptyList(), 0.0, 0, 0)
+        assertTrue("BINT must be listed as a bonus", engine.classify(level, "bint", emptySet()) == Trace.Bonus)
+        assertTrue("BINT must stay out of Expert grids", !d1Builder("en").allows(Tier.EXPERT, "bint", root = false))
     }
 
 }

@@ -53,7 +53,7 @@ class F55SessionOracleTest {
     private val code = ShareCode.encode(board.words.flatMap(Placed::cells).toSet(), seed = 55)
     private val custom = "custom:$code"
     private val progress = GameProgress(board.words.first().cells().toSet() + Cell(1, 0),
-        hinted = setOf(Cell(1, 0)), bonus = listOf("EAST"), hidden = listOf("ARSE"),
+        hinted = setOf(Cell(1, 0)), bonus = listOf("EAST", "ARSE"),
         inputDate = today, dailyEligible = true)
     private val savedMillis = 73_000L
 
@@ -130,8 +130,8 @@ class F55SessionOracleTest {
             assertEquals("Restart keeps the exact board definition", payload, prefs.getString("level:$key", null))
             val reset = store.progress(key, board)
             assertEquals("Restart clears found cells", board.reveal.toSet(), reset.revealed)
-            assertTrue("Restart clears hints, visible bonus words, and hidden bonus words",
-                reset.hinted.isEmpty() && reset.bonus.isEmpty() && reset.hidden.isEmpty())
+            assertTrue("Restart clears hints and both bonus words",
+                reset.hinted.isEmpty() && reset.bonus.isEmpty())
             activity.moveToState(Lifecycle.State.CREATED)
             val elapsed = store.elapsed(key)
             assertTrue("Restart resets elapsed time, actual $elapsed ms",

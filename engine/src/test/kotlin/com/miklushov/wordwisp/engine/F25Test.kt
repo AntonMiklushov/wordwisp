@@ -32,16 +32,17 @@ class F25Test {
         assertEquals("Missing everyday answers", emptyList<String>(), words.filterNot { lexicon.has(lexicon.id(it), ANSWER) })
     }
 
-    @Test fun innocentRootOverlapsAreNotHidden() {
+    @Test fun previouslyAcceptedInnocentRootOverlapsAreListed() {
         val words = ("ссадина ссадины ссадил ссажен ссылка ссылкой ссылки ссылать ссуда ссуды ссудить ссужать " +
             "поссум поссума поссумы опоссум опоссумы скипидар педикюр педикюра педикюре педикюры хачапури " +
             "хохолок хохолка дауншифт себорея себореи себе саговник страхуй страхуем штрихуй штрихуя " +
             "психуй психует психуешь сплохуй ссунул ссасывай").split(' ')
         assertEquals(40, words.size)
         val verdicts = words.associateWith(::traceOnMatchingWheel)
-        println("Innocent root overlaps: ${verdicts.entries.groupBy { it.value }}")
-        assertEquals("Innocent spellings marked as profanity", emptyList<String>(),
-            verdicts.filterValues { it == Trace.Hidden }.keys.toList())
+        val accepted = releaseTraces("ru").intersect(words.toSet())
+        assertTrue("Expected previously accepted innocent spellings", accepted.isNotEmpty())
+        assertEquals("Previously accepted innocent spellings without a listing", emptyList<String>(),
+            accepted.filter { verdicts[it] != Trace.Bonus })
     }
 
     @Test fun realNounsCanBeListedBonuses() {
@@ -50,7 +51,7 @@ class F25Test {
             words.associateWith(::traceOnMatchingWheel).filterValues { it != Trace.Bonus })
     }
 
-    @Test fun vulgarKherIsNotAListedBonus() {
+    @Test fun vulgarKherIsAListedBonus() {
         val word = "хер"
         val day = (0 until 3650).first {
             val level = engine.daily(it)
@@ -58,7 +59,7 @@ class F25Test {
         }
         val level = engine.daily(day)
         val actual = engine.classify(level, word, emptySet())
-        assertTrue("Daily #${day + 1} wheel ${level.wheel}: $word -> $actual", actual == Trace.Hidden || actual == Trace.None)
+        assertEquals("Daily #${day + 1} wheel ${level.wheel}: $word", Trace.Bonus, actual)
     }
 
     @Test fun vulgarKherIsNotGridEligible() {

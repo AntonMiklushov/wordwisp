@@ -141,20 +141,22 @@ class BloomRunTest {
     }
 
     @Test
-    fun hiddenWordUsesBonusScoringAndRestoration() {
+    fun crudeWordUsesBonusScoringAndThirtyPercentRestoration() {
         val words = listOf(Placed("stone", 0, 0, 0), Placed("rose", -1, 2, 1))
         val answers = words.map { it.word }
-        // Appending an A makes the hidden word spellable on this stage-four wheel.
+        // Appending an A makes the crude word spellable on this stage-four wheel.
         val stage = BloomStage(4, BloomKind.GROW, "ehnorst" + "a", words,
             answers, emptyList(), listOf("ehnorsta"), answers, ops = 0, tried = 0)
         val run = freshRun().copy(stage = stage, hp = 0.5, flow = 0.4)
         val (after, event) = run.submit(engine, "arse", start)
-        assertEquals(BloomEvent(Trace.Hidden, 25, false), event)
         assertEquals(25, after.score)
+        assertEquals(25, event.points)
+        assertFalse(event.cleared)
         assertEquals(setOf("arse"), after.found)
         assertEquals(run.solved, after.solved)
         assertEquals(0.5 + BloomRules.restore(4, factor = 0.3, stage = 4), after.hp, tolerance)
         assertEquals(0.4525, after.flow, tolerance)
+        assertEquals(Trace.Bonus, event.trace)
     }
 
     @Test

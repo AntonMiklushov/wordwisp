@@ -25,13 +25,16 @@ class F24Test {
         assertTrue("Obscure, proper-name, or slang readings are required: $rareRequired", rareRequired.isEmpty())
     }
 
-    @Test fun shippedDailyProfanityStaysOutOfTheBonusList() {
-        val cases = listOf(614 to "сраный", 2127 to "срань")
-        val visible = cases.mapNotNull { (day, word) ->
-            val level = engine.daily(day)
-            val trace = engine.classify(level, word, emptySet())
-            if (trace == Trace.None || trace == Trace.Hidden) null else "Daily $day (${level.wheel}): $word=$trace"
+    @Test fun shippedDailyProfanityIsListedAsBonus() {
+        val days = DailyAssetBuilder(asset("ru/dailies.bin"), russian = true).count
+        val archive = (0 until days).map(engine::daily)
+        val wrong = listOf("сраный", "срань").mapNotNull { word ->
+            val matching = archive.firstOrNull { level ->
+                canSpell(word, level.wheel) && level.words.none { it.word == word }
+            } ?: Level(Tier.HARD, word, "", emptyList(), emptyList(), emptyList(), 0.0, 0, 0)
+            val trace = engine.classify(matching, word, emptySet())
+            "$word on ${matching.wheel}: $trace".takeIf { trace != Trace.Bonus }
         }
-        assertTrue("Obscene words are player-visible: $visible", visible.isEmpty())
+        assertTrue("Expected crude bonuses: $wrong", wrong.isEmpty())
     }
 }

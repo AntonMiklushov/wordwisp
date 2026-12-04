@@ -12,14 +12,12 @@ class D1WordsTest {
         val failures = listOf("en", "ru").flatMap { language ->
             val engine = d1Engine(language)
             val builder = d1Builder(language)
-            val old = baseline(language)
             val crude = crude(language)
             assertTrue("$language future Chaotic words are excluded in D1", crude.containsAll(gridWords("chaos-$language.txt")))
             demoted(language).flatMap { word ->
                 buildList {
                     val trace = trace(engine, word)
-                    val expected = if (word in crude && old[word] != true) Trace.Hidden else Trace.Bonus
-                    if (trace != expected) add("$word trace=$trace, expected $expected")
+                    if (trace != Trace.Bonus) add("$word trace=$trace, expected ${Trace.Bonus}")
                     if (Tier.entries.any { builder.allows(it, word, root = false) || builder.allows(it, word, root = true) })
                         add("$word still eligible on a grid")
                 }
@@ -61,29 +59,20 @@ class D1WordsTest {
     @Test fun previousAcceptedAndListedTracesRemainPlayable() {
         for (language in listOf("en", "ru")) {
             val engine = d1Engine(language)
-            val old = baseline(language)
-            val failures = old.entries.filter { (word, listed) ->
-                val actual = trace(engine, word)
-                actual == Trace.None || (listed && actual != Trace.Bonus)
-            }
+            val failures = (releaseTraces(language) - insults(language)).filter { trace(engine, it) != Trace.Bonus }
             assertTrue("$language lost acceptance/listing for ${failures.size}, e.g. ${failures.take(15)}", failures.isEmpty())
         }
     }
 
-    @Test fun groupInsultsKeepTheirTraceStatusAndCannotBeGridCandidates() {
+    @Test fun neverWordsStayOffGridsAndGroupInsultsAreRejected() {
         val failures = listOf("en", "ru").flatMap { language ->
             val engine = d1Engine(language)
             val builder = d1Builder(language)
-            val old = baseline(language)
+            val rejected = insults(language)
             never(language).flatMap { word ->
-                val previous = when (old[word]) {
-                    true -> Trace.Bonus
-                    false -> Trace.Hidden
-                    null -> Trace.None
-                }
                 val current = trace(engine, word)
                 buildList {
-                    if (current != previous) add("$word: $previous -> $current")
+                    if (word in rejected && current != Trace.None) add("$word: $current")
                     if (Tier.entries.any { builder.allows(it, word, root = true) || builder.allows(it, word, root = false) })
                         add("$word still grid eligible")
                 }
@@ -95,8 +84,9 @@ class D1WordsTest {
     @Test fun mainMarksExactlyThe065AnswerSets() {
         val failures = mutableListOf<String>()
         for ((language, count) in listOf("en" to 33383, "ru" to 10591)) {
-            val old = releaseAnswers(language)
-            assertEquals("$language release answer fixture", count, old.size)
+            val release = releaseAnswers(language)
+            assertEquals("$language release answer fixture", count, release.size)
+            val old = release - insults(language)
             val lex = Lexicon(d1Asset(language, "lexicon.bin"))
             val current = lex.words.withIndex().filter { (id, word) ->
                 val flags = lex.flags[id].toInt() and 255
@@ -119,13 +109,14 @@ class D1WordsTest {
     private fun releaseAnswers(language: String): Set<String> =
         GZIPInputStream(checkNotNull(javaClass.getResourceAsStream("/d1/0.6.5-$language-answers.txt.gz")))
             .bufferedReader().useLines { it.toSet() }
-
-    private fun baseline(language: String): Map<String, Boolean> =
-        GZIPInputStream(checkNotNull(javaClass.getResourceAsStream("/d1/0.6.5-$language-traces.tsv.gz")))
-            .bufferedReader().useLines { lines -> lines.associate { it.drop(1) to (it.first() == '+') } }
 }
 
-private val d1Repo = generateSequence(File(".").canonicalFile) { it.parentFile }
+/** Every word that 0.6.5 accepts in a trace, listed or not. */
+internal fun releaseTraces(language: String): Set<String> =
+    GZIPInputStream(checkNotNull(D1WordsTest::class.java.getResourceAsStream("/d1/0.6.5-$language-traces.tsv.gz")))
+        .bufferedReader().useLines { lines -> lines.map { it.drop(1) }.toSet() }
+
+internal val d1Repo = generateSequence(File(".").canonicalFile) { it.parentFile }
     .first { it.resolve("tools/data").isDirectory }
 
 internal fun d1Asset(language: String, name: String) = asset(if (language == "en") name else "ru/$name")
@@ -142,7 +133,7 @@ internal fun never(language: String) = gridWords("never-$language.txt")
 private fun demoted(language: String) =
     (crude(language) + if (language == "en") forms() else emptySet()) - never(language)
 
-private fun gridWords(name: String): Set<String> =
+internal fun gridWords(name: String): Set<String> =
     d1Repo.resolve("tools/data/grid/$name").bufferedReader().use { readWords(it, name) }
 
 private fun keepWords(language: String): Set<String> {

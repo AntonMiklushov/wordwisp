@@ -172,7 +172,7 @@ class GoldenCoreTest {
         val level = Level(Tier.HARD, "shitake", "shitake", emptyList(), emptyList(), emptyList(), 0.0, 0, 0)
         assertEquals(Trace.Bonus, engine.classify(level, "this", emptySet()))
         assertEquals(Trace.Bonus, engine.classify(level.copy(wheel = "thee"), "thee", emptySet()))
-        assertEquals(Trace.Hidden, engine.classify(level, "shit", emptySet()))
+        assertEquals(Trace.Bonus, engine.classify(level, "shit", emptySet()))
         assertEquals(Trace.None, engine.classify(level.copy(wheel = "retardx"), "retard", emptySet()))
         assertEquals(Trace.None, engine.classify(level.copy(wheel = "hit"), "hits", emptySet()))
         // All letters are present, but a second e is unavailable.
@@ -212,7 +212,7 @@ internal fun shippedEngine() = Engine(asset("lexicon.bin"), asset("certified.bin
 // :tools writes big-endian assets. Each begins with four ASCII magic bytes, then u8 generator
 // version and u8 dictionary version. WWLX: u24 count, then lexicographic rows
 // [u8 common prefix length, u8 suffix length, ASCII suffix, u24 rank, u8 SCOWL, u8 flags
-// (ANSWER=1, BONUS=2, HIDDEN=4, GROWABLE=8, RARE=16, MAIN=32)]. WWCR: for each Tier in enum order, u16 count
+// (ANSWER=1, BONUS=2, GROWABLE=8, RARE=16, MAIN=32)]. WWCR: for each Tier in enum order, u16 count
 // then u24 zero-based WWLX row IDs. Daily has its own format version.
 internal fun DataInputStream.expectHeader(magic: String) {
     val bytes = ByteArray(4)
@@ -250,7 +250,7 @@ internal val shippedLexicon: Map<String, OracleEntry> by lazy {
             val scowl = input.readUnsignedByte()
             val flags = input.readUnsignedByte()
             checkD1Flags(word, flags)
-            OracleEntry(word, rank, scowl, "ABHGRM".filterIndexed { bit, _ -> flags and (1 shl bit) != 0 })
+            OracleEntry(word, rank, scowl, "AB_GRM".filterIndexed { bit, _ -> flags and (1 shl bit) != 0 })
         }
         assertEquals("lexicon EOF", -1, input.read())
         entries.associateBy { it.word }
@@ -273,7 +273,6 @@ internal fun checkTraces(engine: Engine, level: Level, context: String) {
         val expected = when {
             index != null -> Trace.Grid(index)
             'B' in entry.flags -> Trace.Bonus
-            'H' in entry.flags -> Trace.Hidden
             else -> Trace.None
         }
         assertEquals("$context §12.9 trace $word", expected, engine.classify(level, word, emptySet()))
