@@ -23,6 +23,8 @@ internal const val ANSWER = 1
 internal const val BONUS = 2
 internal const val HIDDEN = 4
 internal const val GROWABLE = 8
+internal const val RARE = 16
+internal const val MAIN = 32
 internal const val RUSSIAN_PRIMARY_ONLY = 127
 
 internal enum class Alphabet(val letters: CharRange) {
@@ -95,7 +97,7 @@ internal class Lexicon(asset: ByteArray) {
             logs[i] = logRank(rank[i])
             scowl[i] = input.readByte()
             flags[i] = input.readByte()
-            require(flags[i].toInt() in 1..15)
+            require(flags[i].toInt() in 1..63)
             previous = word
             word
         }
