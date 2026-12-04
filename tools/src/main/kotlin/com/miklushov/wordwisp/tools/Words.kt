@@ -101,7 +101,9 @@ internal fun buildWords(data: File, audit: File): List<Row> {
     }
     val forms = data.resolve("inflections.tsv").readLines().mapTo(HashSet()) { it.substringBefore('\t') }
     val rows = applyLists(source, data, "en", forms)
-    val grow = growable(rows)
+    // A 0.6.5 answer that is now only a form may still make its letters a growable wheel.
+    val keyOnly = forms - gridList(data, "never-en") - gridList(data, "crude-en")
+    val grow = growable(rows, keyOnly = keyOnly)
     val report = buildString {
         appendLine("Vocabulary: ${vocabulary.size}, ranked: ${rank.size}")
         appendLine("Words: ${rows.size}, answers: ${rows.count { it.flags and ANSWER != 0 }}, " +
@@ -115,7 +117,7 @@ internal fun buildWords(data: File, audit: File): List<Row> {
     }
     audit.resolve("build_report.txt").writeText(report)
     print(report.lineSequence().take(3).joinToString("\n", postfix = "\n"))
-    return markGrowable(rows, grow)
+    return markGrowable(rows, grow, keyOnly)
 }
 
 private fun filterBases(data: File, vocabulary: Set<String>): MutableMap<String, Filter> {
@@ -174,21 +176,28 @@ internal fun applyLists(rows: List<Row>, data: File, language: String, forms: Se
 
 internal fun letterKey(word: String): String = word.toCharArray().apply { sort() }.concatToString()
 
-// Bloom places answers, but no word that only the rare list made one.
-private fun isGrowing(flags: Int) = flags and ANSWER != 0 && (flags and RARE == 0 || flags and MAIN != 0)
+// Bloom places answers, but no word that only the rare list made one. [keyOnly] words are never
+// placed; those that were source answers still spell growable wheels.
+private fun Row.isGrowing(keyOnly: Set<String>) =
+    flags and ANSWER != 0 && (flags and RARE == 0 || flags and MAIN != 0) || flags and MAIN != 0 && word in keyOnly
 
-internal fun markGrowable(rows: List<Row>, grow: Set<String>): List<Row> =
+internal fun markGrowable(rows: List<Row>, grow: Set<String>, keyOnly: Set<String> = emptySet()): List<Row> =
     rows.map { row ->
-        if (isGrowing(row.flags) && letterKey(row.word) in grow) row.copy(flags = row.flags or GROWABLE) else row
+        if (row.isGrowing(keyOnly) && letterKey(row.word) in grow) row.copy(flags = row.flags or GROWABLE) else row
     }
 
-internal fun growable(rows: List<Row>, alphabet: CharRange = 'a'..'z'): Set<String> {
+internal fun growable(
+    rows: List<Row>, alphabet: CharRange = 'a'..'z', keyOnly: Set<String> = emptySet(),
+): Set<String> {
     val russian = alphabet.first == 'а'
     val caps = if (russian) intArrayOf(17_000, 25_000, 32_000, 40_000, 40_000)
         else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
     val keys = Array(9) { HashSet<String>() }
-    for ((word, rank, _, flags) in rows) {
-        if (word.length >= 4 && isGrowing(flags) && rank <= caps[word.length - 4]) keys[word.length].add(letterKey(word))
+    for (row in rows) {
+        val word = row.word
+        if (word.length >= 4 && row.isGrowing(keyOnly) && row.rank <= caps[word.length - 4]) {
+            keys[word.length].add(letterKey(word))
+        }
     }
     fun shorter(key: String) = key.indices.map { key.removeRange(it, it + 1) }
     fun neighbors(key: String, pool: Set<String>) = buildSet {
