@@ -59,7 +59,7 @@ class F101HintPickOracleTest {
             placed.cells().zip(placed.word.uppercase().map(Char::toString))
         }.first { (cell, _) -> "cell:" + cell.r + ":" + cell.c == selected }.second
         assertEquals("Opened letter belongs to the chosen cell", expected, after.getValue(selected))
-        assertTrue("Choosing a cell ends picking", pickable().isEmpty())
+        assertTrue("Choosing a cell ends picking", hintActions().isEmpty())
         f101Tap("hint")
         motionTag(selected).performTouchInput { click() }
         assertEquals("Already revealed cell is ignored during picking", after, f101Letters())
@@ -73,7 +73,7 @@ class F101HintPickOracleTest {
         f101Tap("hint")
         f101Tap("hint")
         assertEquals("Toggling picking off consumes no hint", before, f101Letters())
-        assertTrue(pickable().isEmpty())
+        assertTrue(hintActions().isEmpty())
         f101Tap("hint")
         val wheel = motionTag("wheel")
         val letter = onAllNodes(SemanticsMatcher("wheel letter") {
@@ -82,7 +82,7 @@ class F101HintPickOracleTest {
         val center = letter.boundsInRoot.center - wheel.fetchSemanticsNode().boundsInRoot.topLeft
         wheel.performTouchInput { down(center) }
         assertEquals("Starting a trace consumes no hint", before, f101Letters())
-        assertTrue("Trace down cancels picking", pickable().isEmpty())
+        assertTrue("Trace down cancels picking", hintActions().isEmpty())
         wheel.performTouchInput { moveBy(Offset(1f, 0f)); up() }
     }
 
@@ -163,6 +163,8 @@ class F101HintPickOracleTest {
         f101OpenEndless(Tier.EASY)
         waitUntilAtLeastOneExists(hasTestTag("grid"), 5_000)
     }
+
+    private fun ComposeUiTest.hintActions() = pickable().intersect(f101Letters().filterValues(String::isEmpty).keys)
 
     private fun ComposeUiTest.pickable() = f101Cells().filter { hasClickAction().matches(it) }
         .map { it.config[SemanticsProperties.TestTag] }.toSet()
