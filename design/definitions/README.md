@@ -2,8 +2,9 @@
 
 `en.tsv.gz` and `ru.tsv.gz` hold the short definitions of solved words. Lines are `word<TAB>source<TAB>text`, sorted by
 word: `S` Simple English Wiktionary, `O` Open English WordNet, `E` English Wiktionary, `R` Russian Wiktionary. A line
-`form<TAB>=<TAB>base` is a link: show the base with its text. `overrides.tsv` holds the texts written by Wordwisp
-contributors; such a line carries the source code `E` or `R` in the data.
+`form<TAB>=<TAB>base` is a link: show the base with its text. `W` marks a text written
+for Wordwisp: it comes from `overrides.tsv` (also when a form line quotes it) and not from any source. `W` texts are
+licensed GPL-3.0 like the app.
 
 ## Rebuild
 
@@ -53,8 +54,8 @@ form (participle, gerund, case form) is never used.
 - Changes: selected one sense per word and shortened long texts.
   Cross-references were resolved and field and register labels were removed.
   Override texts were added.
-- `en.tsv.gz` mixes CC BY 4.0 and CC BY-SA 4.0 lines; as a whole it is distributed under CC BY-SA 4.0.
-- `ru.tsv.gz` is distributed under CC BY-SA 4.0.
+- `en.tsv.gz` mixes CC BY 4.0 and CC BY-SA 4.0 lines; apart from its `W` lines (GPL-3.0) it is distributed as a whole under CC BY-SA 4.0.
+- `ru.tsv.gz` is distributed under CC BY-SA 4.0, apart from its `W` lines (GPL-3.0).
 
 ## Princeton WordNet licence
 

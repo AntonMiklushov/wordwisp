@@ -1337,8 +1337,8 @@ Word definitions (design/definitions)
 The definition texts are a modified projection of the sources below.
 Changes: selected one sense per word, shortened long texts.
 Cross-references were resolved and field and register labels were removed.
-A few texts were written by Wordwisp contributors.
 The source column of each line (S, O, E, R) names its source.
+Lines marked W were written for Wordwisp by its contributors (GPL-3.0, like the app).
 
 Simple English Wiktionary contributors (S), dump of 2026-10-02, extracted
 2026-11-02 via Kaikki and Wiktextract.
