@@ -214,7 +214,7 @@ class F21PlayerTest {
             }
         }
         waitUntilAtLeastOneExists(hasText("Решено · 12:34"), timeoutMillis = 5_000, useUnmergedTree = true)
-        onNodeWithText("пн · Лёгкий", useUnmergedTree = true).assertExists()
+        onNodeWithText("понедельник", useUnmergedTree = true).assertExists()
         inspect("home-screen")
         click("settings")
         inspect("settings-screen")

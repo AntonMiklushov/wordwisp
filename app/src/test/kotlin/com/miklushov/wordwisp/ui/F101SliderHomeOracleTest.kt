@@ -120,7 +120,7 @@ class F101SliderHomeOracleTest {
             waitForIdle()
         }
         for ((index, hue) in listOf(165, 250, 315, 45).withIndex()) {
-            if (motionTagExists("difficulty")) f101SelectTier(Tier.entries[index])
+            f101SelectTier(Tier.entries[index])
             checkHue("Home", hue)
             for ((tag, screen) in listOf(
                 "daily" to "Daily board", "archive" to "Archive", "stats" to "Stats",
@@ -411,7 +411,7 @@ internal fun ComposeUiTest.f101SelectTier(tier: Tier) {
 
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.f101EndlessTag(tier: Tier): String {
-    if (!motionTagExists("difficulty")) return "tier:"+tier.name
+    waitUntil("waiting for Home", 10_000) { motionTagExists("difficulty") }
     f101SelectTier(tier)
     return "mode:endless"
 }
@@ -470,6 +470,6 @@ internal fun ComposeUiTest.f101Target(tag: String, slider: Boolean = false, scro
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.f101Route(tag: String): String = when {
     tag.startsWith("tier:") -> f101EndlessTag(Tier.valueOf(tag.substringAfter(':')))
-    tag == "mode:custom" && motionTagExists("difficulty") -> "custom"
+    tag == "mode:custom" -> "custom"
     else -> tag
 }

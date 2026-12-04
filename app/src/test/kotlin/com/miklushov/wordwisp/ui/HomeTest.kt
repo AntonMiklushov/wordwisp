@@ -64,9 +64,7 @@ import org.robolectric.annotation.Implements
 
 private val monday = LocalDate.of(2026, 11, 30)
 private val today = monday.plusDays(2)
-private val tiers = Tier.entries.map { "tier:${it.name}" }
-private fun ComposeUiTest.homeControls() = listOf("daily", "mode:bloom", f101Route("mode:custom"), "archive", "stats", "settings") +
-    if (motionTagExists("difficulty")) listOf("mode:endless") else tiers
+private val homeControls = listOf("daily", "mode:endless", "mode:bloom", "custom", "archive", "stats", "settings")
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -78,7 +76,7 @@ class HomeTest {
     )
     fun menuPressesRespectFeedbackSettings() = withApp { app ->
         val failures = mutableListOf<String>()
-        val routes = homeControls().map { listOf(it) } + listOf(
+        val routes = homeControls.map { listOf(it) } + listOf(
             listOf("archive", "archive:1"),
             listOf("archive", "home"), listOf("stats", "home"), listOf("settings", "home"),
             listOf("settings", "setting:tapMode"), listOf("settings", "setting:sound"),
@@ -136,18 +134,16 @@ class HomeTest {
         if (states?.size != expected.size || states.zip(expected).any { (state, status) ->
                 state == null || !Regex("\\b$status\\b").containsMatchIn(state)
             }) failures += "Daily week states expected $expected, got $states"
-        for (name in homeControls() + "streak") {
+        for (name in homeControls + "streak") {
             if (find(name) == null) failures += "Home tag $name is missing"
         }
 
-        if (motionTagExists("difficulty")) {
-            for ((offset, tier) in Tier.entries.withIndex()) {
-                f101SelectTier(tier)
-                val level = offset + 3
-                val labels = find("mode:endless")?.subtree().orEmpty().flatMap { it.text() }
-                if (labels.none { Regex("\\b$level\\b").containsMatchIn(it) }) {
-                    failures += "Endless should show next $tier level $level: $labels"
-                }
+        for ((offset, tier) in Tier.entries.withIndex()) {
+            f101SelectTier(tier)
+            val level = offset + 3
+            val labels = find("mode:endless")?.subtree().orEmpty().flatMap { it.text() }
+            if (labels.none { Regex("\\b$level\\b").containsMatchIn(it) }) {
+                failures += "Endless should show next $tier level $level: $labels"
             }
         }
         val bloom = find("mode:bloom")?.subtree().orEmpty().flatMap { it.text() }
@@ -159,8 +155,7 @@ class HomeTest {
         for ((width, height) in listOf(360 to 640, 390 to 844, 412 to 460, 844 to 390, 712 to 820, 1180 to 820)) {
             withApp(width, height) {
                 onRoot().assertWidthIsEqualTo(width.dp).assertHeightIsEqualTo(height.dp)
-                val controls = homeControls()
-                for (name in controls) {
+                for (name in homeControls) {
                     reach(name)
                     val minimum = with(density) { 48.dp.toPx() }
                     val node = tag(name).fetchSemanticsNode()
@@ -170,7 +165,7 @@ class HomeTest {
                     assertTrue("${width}x$height $name: reachable touch bounds $target are smaller than 48 dp",
                         target.width >= minimum && target.height >= minimum)
                     val neighbors = onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes()
-                    for (other in neighbors.filter { it.id != node.id && it.name in controls }) {
+                    for (other in neighbors.filter { it.id != node.id && it.name in homeControls }) {
                         val bounds = other.touchBoundsInRoot
                         assertTrue("${width}x$height $name $target overlaps ${other.name} $bounds",
                             bounds.width <= 0 || bounds.height <= 0 || !target.overlaps(bounds))

@@ -319,7 +319,7 @@ class AppShellTest {
     }
 
     private fun ComposeUiTest.assertHome() {
-        val tags = listOf("daily", "streak", "archive", "stats", "settings") + if (motionTagExists("difficulty")) listOf("difficulty", "mode:endless") else Tier.entries.map { "tier:${it.name}" }
+        val tags = listOf("daily", "streak", "archive", "stats", "settings") + listOf("difficulty", "mode:endless")
         for (name in tags) {
             if (!tag(name).isDisplayed()) tag(name).performScrollTo()
             tag(name).assertIsDisplayed()

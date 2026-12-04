@@ -23,6 +23,7 @@ import com.miklushov.wordwisp.Stamp
 import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.engine.BloomKind
 import com.miklushov.wordwisp.engine.BloomRun
+import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.launchDate
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
@@ -134,13 +135,14 @@ class F16PlayerTest {
                 check(prefs.edit().putString(LANGUAGE_KEY, "en").commit())
                 ProgressStore(prefs).saveSettings(GameSettings(sound = false, haptics = false))
                 setContent { App(engine, prefs, today = { launchDate }) }
-                val clipped = listOf("Easy", "Medium", "Hard", "Expert").mapNotNull { tier ->
+                val clipped = listOf("Easy", "Medium", "Hard", "Expert").mapIndexedNotNull { index, tier ->
+                    f101SelectTier(Tier.entries[index])
                     val layouts = mutableListOf<TextLayoutResult>()
                     onNodeWithText(tier, useUnmergedTree = true)
                         .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
                     layouts.single().takeIf { it.hasVisualOverflow }?.let { "$tier in ${it.size.width}px" }
                 }
-                assertTrue("Endless tier names clip at 360×640 and 200% text size: $clipped", clipped.isEmpty())
+                assertTrue("Difficulty names clip at 360×640 and 200% text size: $clipped", clipped.isEmpty())
             }
         } finally {
             RuntimeEnvironment.setFontScale(original)
