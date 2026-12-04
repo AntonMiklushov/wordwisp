@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -87,7 +88,8 @@ internal fun GameMenuSheet(
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .44f))
                 .clickable(interactionSource = null, indication = null, onClick = { dismiss() })
                 .clearAndSetSemantics {})
-            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().graphicsLayer {
+            val widest = if (LocalConfiguration.current.screenHeightDp < 480) 720.dp else 480.dp
+            Column(Modifier.widthIn(max = widest).fillMaxWidth().graphicsLayer {
                 if (slide) translationY = size.height * (1f - progress.value)
             }.background(p.bg, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .pointerInput(Unit) { detectTapGestures {} }

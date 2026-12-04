@@ -233,7 +233,7 @@ internal fun App(
                     Label(copy, 14, palette.ink, multiline = true)
                 }
                 else -> if (engine == null) Loading(engineResult, R.string.puzzle_unavailable)
-                else key(screen, store) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
+                else key(screen, language) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
             }
             if (entering) Box(Modifier.matchParentSize().pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -1041,10 +1041,13 @@ private fun Crossword(
     val gridDescription = stringResource(R.string.crossword_grid)
     val tapped by rememberUpdatedState(cellTapped)
     val view by rememberUpdatedState(camera)
-    Box(Modifier.offset(topLeft.x.dp, topLeft.y.dp).size(grid.width, grid.height).testTag("grid")
-        .semantics { contentDescription = gridDescription }
+    // The tap area reaches past the grid, so that an edge cell also takes a tap beside it.
+    val reach = 24.dp
+    if (picking) Box(Modifier.offset(topLeft.x.dp - reach, topLeft.y.dp - reach)
+        .size(grid.width + reach * 2, grid.height + reach * 2)
         .pointerInput(cells, topLeft, revealed) {
-            detectTapGestures { tap ->
+            detectTapGestures { position ->
+                val tap = position - Offset(reach.toPx(), reach.toPx())
                 val side = view.side.dp.toPx()
                 // How far the tap is outside each cell's square.
                 fun outside(cell: Cell): Float {
@@ -1057,7 +1060,9 @@ private fun Crossword(
                     .minByOrNull(::outside)?.takeIf { side < 48.dp.toPx() && outside(it) <= side / 2 }
                 if (cell != null) tapped(cell)
             }
-        }) {
+        })
+    Box(Modifier.offset(topLeft.x.dp, topLeft.y.dp).size(grid.width, grid.height).testTag("grid")
+        .semantics { contentDescription = gridDescription }) {
         for ((cell, letter, live) in visible) key(cell, !live && cell in cells) {
             val retained = cell in growth?.kept.orEmpty()
             val fadeAt = growth?.fadeAt
