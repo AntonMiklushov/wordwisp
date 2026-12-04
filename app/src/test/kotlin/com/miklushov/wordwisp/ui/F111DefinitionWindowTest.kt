@@ -1,0 +1,214 @@
+package com.miklushov.wordwisp.ui
+
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
+import com.miklushov.wordwisp.GameProgress
+import com.miklushov.wordwisp.ProgressStore
+import com.miklushov.wordwisp.engine.Cell
+import com.miklushov.wordwisp.engine.Level
+import com.miklushov.wordwisp.engine.Placed
+import com.miklushov.wordwisp.engine.Tier
+import com.miklushov.wordwisp.engine.Trace
+import com.miklushov.wordwisp.launchDate
+import com.miklushov.wordwisp.readEngine
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class F111DefinitionWindowTest {
+    private val stone = Placed("stone", 0, 0, 0)
+    private val tone = Placed("tone", 0, 1, 1)
+    private val net = Placed("net", 0, 3, 1)
+    private val level = Level(Tier.MEDIUM, "stone", "stone", listOf(stone, tone, net),
+        emptyList(), emptyList(), 0.0, 0, 0)
+
+    @Test fun crossingCardStaysClearOfBothWordsDuringRefit() =
+        bloomCrossing(F101Window(390, 1_400, 1f, "en"))
+
+    @Test fun crossingCardStaysClearOfBothWordsAtRestInSmallLargeTextWindow() =
+        bloomCrossing(F101Window(320, 568, 2f, "en"))
+
+    private fun bloomCrossing(window: F101Window) = f101Window(window) {
+        val retained = (stone.cells() + tone.cells()).toSet()
+        val next = level.copy(root = "stonea", wheel = "stonea",
+            words = level.words + Placed("east", 3, 1, 1), step = 1)
+        val current = mutableStateOf(level)
+        val progress = mutableStateOf(GameProgress(retained))
+        val width = mutableStateOf(window.width)
+        setContent {
+            Box(Modifier.width(width.value.dp)) {
+                PlayGame(current.value, Modifier.fillMaxSize(), progress, hud = {}) { word, _, respond ->
+                    assertEquals("NET", word.uppercase())
+                    respond(Trace.Grid(2))
+                }
+            }
+        }
+        val crossing = cell(tone.cells().first()).assertHasClickAction()
+        val card = motionTag("definition")
+        val initial = bounds(crossing).center
+        val rendered = mutableListOf<Triple<Rect, List<Rect>, Rect>>()
+        mainClock.autoAdvance = false
+        try {
+            motionTrace("net")
+            assertTrue(progress.value.revealed.containsAll(net.cells()))
+            runOnUiThread { current.value = next }
+            mainClock.advanceTimeUntil(1_500) { (bounds(crossing).center - initial).getDistance() > 3f }
+            crossing.performTouchInput { click() }
+            repeat(49) {
+                mainClock.advanceTimeByFrame()
+                if (card.isDisplayed()) rendered += Triple(bounds(card), retained.map { bounds(cell(it)) }, bounds(motionTag("wheel")))
+            }
+        } finally {
+            mainClock.autoAdvance = true
+        }
+        waitForDefinition("stone")
+        onNode(hasTestTag("definition-word") and hasText("tone"), useUnmergedTree = true).assertExists()
+        val rest = retained.map { bounds(cell(it)) }
+        val wheel = bounds(motionTag("wheel"))
+        val settled = bounds(card)
+        assertTrue("At rest card $settled overlaps word cells $rest or wheel $wheel", (rest + wheel).none(settled::overlaps))
+        val room = bounds(onRoot())
+        assertTrue("Card $settled must fit in $room", settled.left >= room.left && settled.right <= room.right &&
+            settled.top >= room.top && settled.bottom <= room.bottom)
+        if (window.font == 1f) {
+            val pathTop = (rendered.flatMap { it.second } + rest).minOf { it.top }
+            assertTrue("Fixture needs usable space above the whole path", pathTop - room.top >= 150f)
+            assertTrue("Fixture needs multiple moving frames with the card open", rendered.map { it.second }.distinct().size > 2)
+            for ((shown, cells, ring) in rendered) {
+                assertTrue("Card $shown overlaps moving cells $cells or wheel $ring", (cells + ring).none(shown::overlaps))
+            }
+        }
+        crossing.performTouchInput { click() }
+        card.assertDoesNotExist()
+        crossing.performTouchInput { click() }
+        waitForDefinition("stone")
+        val other = (net.cells().drop(1) + net.cells().first()).map { cell(it) }
+            .first { !bounds(card).contains(bounds(it).center) }
+        other.performTouchInput { click() }
+        waitForDefinition("net")
+        onNode(hasTestTag("definition-word") and hasText("tone"), useUnmergedTree = true).assertDoesNotExist()
+        runOnIdle { width.value -= 48 }
+        card.assertDoesNotExist()
+    }
+
+    @Test fun readableResultGridStaysAvailableAt200PercentText() =
+        f101Window(F101Window(390, 844, 2f, "en")) { prefs ->
+            val store = ProgressStore(prefs)
+            store.rememberLevel("endless:MEDIUM:0", level)
+            f101App(prefs)
+            f101Tap("mode:endless")
+            val before = bounds(cell(stone.cells().first()))
+            assertTrue("Fixture letters have room: $before", before.width >= 20 && before.height >= 20)
+            solve()
+            assertThumbActions()
+            val scrollBody = onNode(
+                hasAnyAncestor(hasTestTag("result")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+                useUnmergedTree = true,
+            )
+            val body = bounds(scrollBody)
+            assertTrue("A 132 dp grid has room in the result's scroll body $body",
+                body.height >= 132f && body.width >= 6 * 32f)
+            val resultCell = cell(stone.cells().first())
+            resultCell.assertExists("W5: the readable 5×4 grid is missing from the result body $body at 200% text")
+                .assertIsDisplayed().assertTextEquals("S")
+            assertEquals("definition", resultCell.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+            resultCell.performClick()
+            waitForDefinition("stone")
+        }
+
+    @Test fun resultGridPrimaryClickCoexistsWithBonusScrollAndNext() =
+        f101Window(F101Window(390, 568, 1f, "en")) { prefs ->
+            val route = "endless:MEDIUM:0"
+            val store = ProgressStore(prefs)
+            store.rememberLevel(route, level, route)
+            val bonus = ("ACT CAT ART RAT TAR ATE EAT TEA NET TEN SET SAT SEA SEE SEEN EAST SEAT EATS " +
+                "TAN ANT TANS ANTS OAT OATS TEAS TAS EON EONS ONE ONES NOT NOTE NOTES SENT TENS NEST " +
+                "SON SONS NOSE NOSES NOSEY NOISY SOON SOOT TOOL TOOLS STOOL STEAL STEALS LEAST LAST SALT").split(" ")
+            val solved = level.words.flatMap(Placed::cells).toSet()
+            store.finish(route, null, launchDate, GameProgress(solved, bonus = bonus), 1_000)
+            val engine = requireNotNull(activity).assets.readEngine("en")
+            setContent { App(engine, prefs, { launchDate }) }
+            waitUntilAtLeastOneExists(hasTestTag("result"), 5_000, useUnmergedTree = true)
+            assertThumbActions()
+            val next = motionTag("next")
+            val before = bounds(next)
+            val resultCell = cell(stone.cells().first()).assertIsDisplayed()
+            assertEquals("definition", resultCell.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+            resultCell.performClick()
+            waitForDefinition("stone")
+            motionTag("definition").performSemanticsAction(SemanticsActions.Dismiss) { assertTrue(it()) }
+            val scroll = motionTag("result-bonus").assertIsDisplayed()
+            fun offset() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            val originalOffset = offset()
+            scroll.performTouchInput { swipeUp() }
+            assertTrue("The result bonus content should scroll after using a solved cell", offset() > originalOffset)
+            assertEquals("Next stays pinned during scrolling", before, bounds(next))
+            next.performTouchInput { click() }
+            waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000, useUnmergedTree = true)
+        }
+
+    @Suppress("DEPRECATION")
+    @Test fun dismissFromFocusedResultCardReturnsAccessibilityFocusToCell() = f101Window { prefs ->
+        val host = requireNotNull(activity)
+        val service = shadowOf(requireNotNull(host.getSystemService(AccessibilityManager::class.java)))
+        service.setEnabled(true)
+        service.setTouchExplorationEnabled(true)
+        ProgressStore(prefs).rememberLevel("endless:MEDIUM:0", level)
+        f101App(prefs)
+        f101Tap("mode:endless")
+        solve()
+        assertThumbActions()
+        val resultCell = cell(stone.cells().first()).assertIsDisplayed().fetchSemanticsNode()
+        assertEquals("definition", resultCell.config[SemanticsActions.OnClick].label)
+        val provider = runOnUiThread { checkNotNull((resultCell.root as ViewRootForTest).view.accessibilityNodeProvider) }
+        runOnUiThread {
+            assertTrue(provider.performAction(resultCell.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+            assertTrue(provider.performAction(resultCell.id, AccessibilityNodeInfo.ACTION_CLICK, null))
+        }
+        waitForDefinition("stone")
+        val card = motionTag("definition")
+        val opened = card.fetchSemanticsNode()
+        runOnUiThread {
+            assertTrue("TalkBack must be able to move focus into the card",
+                provider.performAction(opened.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+            assertTrue(provider.createAccessibilityNodeInfo(opened.id)?.isAccessibilityFocused == true)
+        }
+        card.performSemanticsAction(SemanticsActions.Dismiss) { assertTrue(it()) }
+        card.assertDoesNotExist()
+        assertTrue("W7: accessibility focus should return from the dismissed card to the result cell",
+            runOnUiThread { provider.createAccessibilityNodeInfo(resultCell.id)?.isAccessibilityFocused == true })
+    }
+
+    private fun ComposeUiTest.solve() {
+        level.words.forEach { motionTrace(it.word); waitForIdle() }
+        waitUntilAtLeastOneExists(hasTestTag("result"), 5_000, useUnmergedTree = true)
+    }
+
+    private fun ComposeUiTest.assertThumbActions() {
+        val page = bounds(motionTag("result"))
+        for (tag in listOf("home", "next")) {
+            val button = bounds(motionTag(tag).assertIsDisplayed().assertHasClickAction())
+            assertTrue("$tag is in the result thumb zone: $button in $page", button.center.y > page.bottom - page.height / 3)
+        }
+    }
+
+    private fun ComposeUiTest.cell(at: Cell) = motionTag("cell:${at.r}:${at.c}")
+    private fun bounds(node: SemanticsNodeInteraction): Rect = node.fetchSemanticsNode().boundsInRoot
+}

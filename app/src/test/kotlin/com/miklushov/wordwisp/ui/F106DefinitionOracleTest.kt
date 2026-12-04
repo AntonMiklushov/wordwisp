@@ -77,7 +77,11 @@ class F106DefinitionOracleTest {
         await("wheel")
         val words = BloomRun.start(engine, start, start).stage.words
         val first = words.first { word -> word.cells().any { cell -> words.count { cell in it.cells() } == 1 } }
-        find(first)
+        motionTrace(first.word)
+        // Bloom acknowledges a trace after the background evaluation and checkpoint.
+        waitUntilAtLeastOneExists(hasTestTag(tag(first.cells().first())) and hasText(first.word.first().uppercase()),
+            5_000, useUnmergedTree = true)
+        assertWordLetters(first)
         tapCell(first.cells().first { cell -> words.count { cell in it.cells() } == 1 })
         expectCard(first.word, "en")
         fun hp() = motionTag("hp").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
