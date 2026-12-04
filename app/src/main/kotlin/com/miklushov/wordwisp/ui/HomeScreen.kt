@@ -313,6 +313,26 @@ internal fun HomeGlyph(name: String, ink: Color, modifier: Modifier) = Canvas(mo
                 cubicTo(22f, 14.3f, 20.1f, 16.2f, 17.7f, 16.2f); cubicTo(15.8f, 16.2f, 14.5f, 15.2f, 12f, 12f)
                 close()
             }, ink, style = Stroke(2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            "home" -> drawPath(Path().apply {
+                moveTo(4f, 10.5f); lineTo(12f, 4f); lineTo(20f, 10.5f); lineTo(20f, 20f); lineTo(14.5f, 20f)
+                lineTo(14.5f, 14f); lineTo(9.5f, 14f); lineTo(9.5f, 20f); lineTo(4f, 20f); close()
+            }, ink, style = line)
+            "next" -> drawPath(Path().apply {
+                moveTo(4f, 12f); lineTo(20f, 12f); moveTo(13f, 5f); lineTo(20f, 12f); lineTo(13f, 19f)
+            }, ink, style = line)
+            "restart" -> {
+                drawArc(ink, -60f, 300f, false, Offset(5f, 5f), Size(14f, 14f), style = line)
+                drawPath(Path().apply { moveTo(5.5f, 3.5f); lineTo(5.5f, 8.5f); lineTo(10.5f, 8.5f) }, ink, style = line)
+            }
+            "share" -> {
+                val points = listOf(Offset(17f, 5.5f), Offset(7f, 12f), Offset(17f, 18.5f))
+                for (point in points) drawCircle(ink, 2.6f, point, style = line)
+                drawLine(ink, Offset(9.2f, 10.6f), Offset(14.8f, 6.9f), line.width)
+                drawLine(ink, Offset(9.2f, 13.4f), Offset(14.8f, 17.1f), line.width)
+            }
+            "source" -> drawPath(Path().apply {
+                moveTo(8f, 7f); lineTo(3f, 12f); lineTo(8f, 17f); moveTo(16f, 7f); lineTo(21f, 12f); lineTo(16f, 17f)
+            }, ink, style = line)
             "bloom" -> {
                 drawCircle(ink, 5.8f, Offset(7f, 15f))
                 drawCircle(ink, 4.7f, Offset(16.3f, 15.8f))

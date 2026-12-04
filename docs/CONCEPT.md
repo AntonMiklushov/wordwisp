@@ -531,8 +531,8 @@ Candidate metrics, to be tuned against levels the owner rates:
   share or enter a shape code.
 - **Game:** grid, current word, wheel, Shuffle, Hint (not in Daily or
   Bloom), bonus counter,
-  and a top-right menu. The menu opens a bottom sheet with Continue,
-  Start over, and Main menu. Back or tapping the dimmed area continues
+  and a top-right menu. The menu opens a bottom sheet with Main menu,
+  Start over, and Continue. Back or tapping the dimmed area continues
   play. Main menu returns Home and keeps the board. Start over clears
   found words, bonuses, hints, and time on the same puzzle. In Bloom it
   records the current run and starts a new one with a fresh seed.
@@ -542,8 +542,12 @@ Candidate metrics, to be tuned against levels the owner rates:
   shows no word count. A Daily has no hints: its tiles are bonus, time,
   and a streak tile that lands with one click. A silhouette of the solved grid fills in below when the
   window has room. Found bonus words sit in their own panel as chips that
-  wrap into rows; the in-game bonus list uses the same panel. Home
-  sits above the primary action in the bottom thumb zone. Daily and custom
+  wrap into rows; the in-game bonus list uses the same panel. Screen
+  actions are a row of tiles in the bottom thumb zone, here and in the game
+  menu: an icon above the label, Home first, secondary actions in the soft
+  accent, the main action wider, in the full accent, at the right end. The
+  row wraps into two when a label does not fit; short windows put icon and
+  label in one line. A lone Home is one low tile across the width. Daily and custom
   puzzles offer Share, Endless offers Next, and Bloom offers Play again.
   Daily (including the archive), Endless, and Custom results list the
   visible bonus words in the order the player found them, when present.

@@ -91,15 +91,16 @@ internal fun GameMenuSheet(
                 if (slide) translationY = size.height * (1f - progress.value)
             }.background(p.bg, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .pointerInput(Unit) { detectTapGestures {} }
-                .verticalScroll(rememberScrollState()).padding(16.dp),
-                Arrangement.spacedBy(8.dp)) {
-                Menu("menu-continue", stringResource(R.string.continue_game), p, accent = true, multiline = true) {
-                    dismiss(feedbackAlreadyPlayed = true)
+                .verticalScroll(rememberScrollState()).padding(16.dp)) {
+                ActionRow {
+                    ActionTile("menu-home", "home", stringResource(R.string.menu_home), p) { close(home) }
+                    ActionTile("menu-restart", "restart", stringResource(R.string.menu_restart), p) {
+                        close(restart, immediately = restartOnTap)
+                    }
+                    ActionTile("menu-continue", "next", stringResource(R.string.continue_game), p, main = true) {
+                        dismiss(feedbackAlreadyPlayed = true)
+                    }
                 }
-                Menu("menu-restart", stringResource(R.string.menu_restart), p, multiline = true) {
-                    close(restart, immediately = restartOnTap)
-                }
-                Menu("menu-home", stringResource(R.string.menu_home), p, multiline = true) { close(home) }
             }
         }
     }

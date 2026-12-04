@@ -206,8 +206,8 @@ internal fun App(
                 "archive" -> ArchiveScreen(store, date, palette, home) { open(it) }
                 "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
                 "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
-                "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home, actions = {
-                    Menu("source-code", stringResource(R.string.source_code), palette) {
+                "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home, tiles = {
+                    ActionTile("source-code", "source", stringResource(R.string.source_code), palette) {
                         try {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL)))
                         } catch (_: ActivityNotFoundException) {
@@ -367,7 +367,7 @@ private fun PuzzleScreen(
                 streakPop.animateTo(1.14f, tween(70))
                 streakPop.animateTo(1f, spring(.45f, 420f))
             }
-            Page("result", palette, stringResource(R.string.solved), home, scroll = scrollBody, actions = {
+            Page("result", palette, stringResource(R.string.solved), home, scroll = scrollBody, tiles = {
                 if (code != null) ShareMenu(palette, level.shareCode(code), code = true) else if (calendar) {
                     val squares = level.words.joinToString("") { word ->
                         if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
@@ -379,7 +379,7 @@ private fun PuzzleScreen(
                         pluralStringResource(R.plurals.share_streak, solved.streak, solved.streak))
                     ShareMenu(palette, stringResource(R.string.daily_share, dailyTitle(index), squares,
                         stringResource(R.string.count_out_of, total, total), tail.joinToString(" · ")))
-                } else if (tier != null) Menu("next", stringResource(R.string.next), palette, accent = true) {
+                } else if (tier != null) ActionTile("next", "next", stringResource(R.string.next), palette, main = true) {
                     store.advance(tier, index, route)
                     store.closeBoard()
                     navigate("endless:${tier.name}:${index + 1}")
@@ -450,10 +450,10 @@ internal fun Loading(message: Int, failure: Throwable? = null) {
 internal fun Long.minutesSeconds() = "${this / 60}:${(this % 60).toString().padStart(2, '0')}"
 
 @Composable
-internal fun ShareMenu(p: Palette, text: String, code: Boolean = false) {
+internal fun ShareMenu(p: Palette, text: String, code: Boolean = false, main: Boolean = true) {
     val context = LocalContext.current
-    Menu(if (code) "share-code" else "share", if (code) text else stringResource(R.string.share), p,
-        accent = true, description = text.takeUnless { code }, multiline = code) {
+    ActionTile(if (code) "share-code" else "share", "share", if (code) text else stringResource(R.string.share), p,
+        main = main, description = text.takeUnless { code }, wraps = code) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         context.startActivity(Intent.createChooser(send, null))
     }
@@ -464,6 +464,7 @@ internal fun Page(
     tag: String, p: Palette, title: String, home: (() -> Unit)? = null, modifier: Modifier = Modifier,
     scroll: Boolean = true,
     actions: @Composable ColumnScope.(compact: Boolean) -> Unit = {},
+    tiles: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.(compact: Boolean) -> Unit,
 ) = BoxWithConstraints(modifier.widthIn(max = 540.dp).fillMaxSize().testTag(tag)) {
     val compact = scroll && maxHeight < 240.dp
@@ -476,8 +477,11 @@ internal fun Page(
             if (compact) heading()
             content(compact)
         }
-        if (home != null) Menu("home", stringResource(R.string.home), p, onClick = home)
         actions(compact)
+        if (home != null) ActionRow(only = tiles == null) {
+            ActionTile("home", "home", stringResource(R.string.home), p, onClick = home)
+            tiles?.invoke()
+        }
     }
 }
 

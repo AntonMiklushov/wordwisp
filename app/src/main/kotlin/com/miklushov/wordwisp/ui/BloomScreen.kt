@@ -237,9 +237,9 @@ private fun BloomContent(
         Page("bloom-result", p, stringResource(R.string.bloom), dismiss, Modifier.graphicsLayer {
             alpha = (entrance.value * 3f).coerceAtMost(1f)
             translationY = 24.dp.toPx() * (1f - alpha)
-        }, actions = {
-            ShareMenu(p, stringResource(R.string.bloom_share, run.score, stage, words))
-            Menu("bloom-again", stringResource(R.string.bloom_again), p, accent = true, onClick = again)
+        }, tiles = {
+            ShareMenu(p, stringResource(R.string.bloom_share, run.score, stage, words), main = false)
+            ActionTile("bloom-again", "restart", stringResource(R.string.bloom_again), p, main = true, onClick = again)
         }) {
             val scores = remember(run) { store.bloomScores() }
             Label((run.score * entrance.value.phase(0, 0f)).roundToInt().toString(), 30, p.ink, Modifier.testTag("score"), bold = true)

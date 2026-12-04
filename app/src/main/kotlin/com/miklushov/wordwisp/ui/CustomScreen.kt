@@ -156,13 +156,15 @@ internal fun CustomScreen(
         codeError?.let { EditorMessage("code-error", it, palette) }
     }
     val generationActions: @Composable () -> Unit = {
-        Menu("generate", stringResource(if (busy) R.string.generating else R.string.generate), palette, accent = true,
-            enabled = !busy && shape.isNotEmpty() && errors.isEmpty(), alignment = Alignment.Center) {
-            fill(shape, Random.nextInt(1 shl 24))
-        }
-        filled?.let { (level, canonical) ->
-            ShareMenu(palette, level.shareCode(canonical))
-            Menu("play-custom", stringResource(R.string.play), palette, accent = true) { play(level, canonical) }
+        ActionRow {
+            ActionTile("generate", "custom", stringResource(if (busy) R.string.generating else R.string.generate), palette,
+                main = filled == null, enabled = !busy && shape.isNotEmpty() && errors.isEmpty()) {
+                fill(shape, Random.nextInt(1 shl 24))
+            }
+            filled?.let { (level, canonical) ->
+                ShareMenu(palette, level.shareCode(canonical), main = false)
+                ActionTile("play-custom", "next", stringResource(R.string.play), palette, main = true) { play(level, canonical) }
+            }
         }
     }
 
