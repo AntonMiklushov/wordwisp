@@ -65,8 +65,10 @@ internal class Bloom(private val lex: Lexicon) {
         for (minNew in minimums) {
             for ((mode, wheels) in chain) {
                 if (mode == DISSOLVE) firstFit?.let { return it.copy(ops = ops.count, tried = tried) }
-                for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels)
-                    .map { it to rng.unit() }.sortedBy { it.second }.take(NEXT_MAX).map { it.first }) {
+                // Wheels that an answer spells first: only there can a grid word use the whole wheel.
+                for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels).map { it to rng.unit() }
+                    .sortedWith(compareBy({ lex.byKey[it.first.first]?.any { id -> lex.has(id, GROWABLE) } != true },
+                        { it.second })).take(NEXT_MAX).map { it.first }) {
                     tried++
                     var board = prev.words
                     val gone = ArrayList<String>()

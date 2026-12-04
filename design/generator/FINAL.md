@@ -573,6 +573,7 @@ key):
   is never placed and stays a bonus word, so Bloom reads the flag from all
   words. Without this the 8-keys fall from 4,299 to 752 and wheels repeat.
   The sizes below are those of 0.6.5.
+- Next wheels that an answer spells are tried before form-only ones.
 - Sizes: 467 / 672 / 1,218 / 2,405 / 4,299 keys (v3, one neighbour: 483 /
   718 / 1,382 / 3,034 / 6,553). `bloom.py` asserts that the flags equal
   `growable()` recomputed. 51 growable keys are themselves
