@@ -5,12 +5,31 @@ import com.google.gson.JsonParser
 import java.io.DataInputStream
 import java.io.File
 import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GoldenCoreTest {
+    @Test
+    fun pythonContractVectorsAreUnchanged() {
+        val pins = mapOf(
+            "design/generator/final-proto/golden/vectors.json" to "113634fec81eef5deadebf9da5b481eebdec3d23f77abb6e853eff6c0859d775",
+            "design/generator/final-proto/golden/sharecode.json" to "318c8c686175d2109710169bffa7fce5fbbe5800f787c6b5917c84827e64b52e",
+            "design/russian/proto/golden/vectors.json" to "878232fda106b82061724e5b0e8af23446b12252ec744752e6fecead85794078",
+            "design/russian/proto/golden/sharecode.json" to "1d5b9f97abdd09b2bb9f6b32179d897d97f726ab5772d2cc963ef89b409c5d04",
+        )
+        for ((path, sha) in pins) {
+            val actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(repoRoot.resolve(path).readBytes()))
+            assertEquals(path, sha, actual)
+        }
+        for (key in listOf("rng", "mix", "perm_index", "log_rank", "log_th")) {
+            assertEquals("Both Python reference suites pin $key", golden("vectors").asJsonObject[key],
+                russianGolden("vectors").asJsonObject[key])
+        }
+    }
+
     @Test
     fun splitMix64Streams() {
         val rng = coreClass("Rng")
@@ -131,7 +150,8 @@ class GoldenCoreTest {
                 assertEquals("$context wheel", v["wheel"].asString, actual.wheel)
                 assertEquals("$context root", v["root"].asString, actual.root)
                 assertEquals("$context words", v["words"].asJsonArray.map { it.placed() }, actual.words)
-                assertEquals("$context reveal", v["reveal"].cellList(), actual.reveal)
+                assertEquals("$context golden reveal", emptyList<Cell>(), v["reveal"].cellList())
+                assertTrue("$context starts closed", actual.reveal.isEmpty())
                 assertEquals("$context autoFound", v["autoFound"].asJsonArray.map { it.asInt }, actual.autoFound)
                 assertEquals("$context difficulty bits", v["difficulty"].asDouble.toRawBits(), actual.difficulty.toRawBits())
                 assertEquals("$context step", v["step"].asInt, actual.step)
@@ -190,16 +210,21 @@ internal fun asset(name: String): ByteArray {
 internal fun shippedEngine() = Engine(asset("lexicon.bin"), asset("certified.bin"), asset("dailies.bin"))
 
 // :tools writes big-endian assets. Each begins with four ASCII magic bytes, then u8 generator
-// version and u8 dictionary version (both 1). WWLX: u24 count, then lexicographic rows
+// version and u8 dictionary version. WWLX: u24 count, then lexicographic rows
 // [u8 common prefix length, u8 suffix length, ASCII suffix, u24 rank, u8 SCOWL, u8 flags
-// (ANSWER=1, BONUS=2, HIDDEN=4, GROWABLE=8)]. WWCR: for each Tier in enum order, u16 count
-// then u24 zero-based WWLX row IDs. WWDL: header plus the engine's Daily payload.
+// (ANSWER=1, BONUS=2, HIDDEN=4, GROWABLE=8, RARE=16, MAIN=32)]. WWCR: for each Tier in enum order, u16 count
+// then u24 zero-based WWLX row IDs. Daily has its own format version.
 internal fun DataInputStream.expectHeader(magic: String) {
     val bytes = ByteArray(4)
     readFully(bytes)
     assertEquals("asset magic", magic, bytes.toString(Charsets.US_ASCII))
-    assertEquals("$magic generator version", 1, readUnsignedByte())
-    assertEquals("$magic dictionary version", 1, readUnsignedByte())
+    assertEquals("$magic generator version", 2, readUnsignedByte())
+    assertEquals("$magic dictionary version", 2, readUnsignedByte())
+}
+
+internal fun checkD1Flags(word: String, flags: Int) {
+    assertTrue("invalid flag bits on $word: $flags", flags in 1..63)
+    assertTrue("RARE word $word must also be an ANSWER", flags and 16 == 0 || flags and 1 != 0)
 }
 
 private fun DataInputStream.readU24(): Int = (readUnsignedByte() shl 16) or readUnsignedShort()
@@ -224,8 +249,8 @@ internal val shippedLexicon: Map<String, OracleEntry> by lazy {
             val rank = input.readU24()
             val scowl = input.readUnsignedByte()
             val flags = input.readUnsignedByte()
-            assertTrue("unknown flags on $word", flags in 1..15)
-            OracleEntry(word, rank, scowl, "ABHG".filterIndexed { bit, _ -> flags and (1 shl bit) != 0 })
+            checkD1Flags(word, flags)
+            OracleEntry(word, rank, scowl, "ABHGRM".filterIndexed { bit, _ -> flags and (1 shl bit) != 0 })
         }
         assertEquals("lexicon EOF", -1, input.read())
         entries.associateBy { it.word }

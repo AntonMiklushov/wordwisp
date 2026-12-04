@@ -2,6 +2,7 @@ package com.miklushov.wordwisp.engine
 
 import com.google.gson.JsonParser
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.File
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
@@ -26,12 +27,16 @@ class RussianTest {
                 assertEquals("$where wheel", wheel, level.wheel)
                 assertEquals("$where root", v["root"].asString, level.root)
                 assertEquals("$where words", v["words"].asJsonArray.map { it.placed() }, level.words)
-                assertEquals("$where reveal", v["reveal"].cellList(), level.reveal)
+                assertEquals("$where golden reveal", emptyList<Cell>(), v["reveal"].cellList())
+                assertTrue("$where starts closed", level.reveal.isEmpty())
                 assertEquals("$where autoFound", v["autoFound"].asJsonArray.map { it.asInt }, level.autoFound)
                 assertEquals("$where difficulty bits", v["difficulty"].asDouble.toRawBits(), level.difficulty.toRawBits())
                 assertEquals("$where fallback step", v["step"].asInt, level.step)
                 assertEquals("$where operations", v["ops"].asInt, level.ops)
                 val grid = OracleGrid(level.words, where)
+                grid.checkRunsAndConnectivity()
+                grid.checkNoHangs()
+                assertTrue("$where wheel cannot spell a word", level.words.all { canSpell(it.word, level.wheel) })
                 assertEquals("$where grid", v["grid"].asJsonArray.map { it.asString },
                     List(grid.height) { r -> CharArray(grid.width) { c -> grid.letters[Cell(r, c)] ?: '.' }.concatToString() })
             }
@@ -46,8 +51,14 @@ class RussianTest {
                 roots.forEach { requireRussianGolden("certified", it) }
             }
         }
-        val lexicon = Lexicon(asset("ru/lexicon.bin"))
-        val roots = readCertified(asset("ru/certified.bin"), lexicon)
+        val lexiconBytes = asset("ru/lexicon.bin")
+        val certifiedBytes = asset("ru/certified.bin")
+        DataInputStream(lexiconBytes.inputStream()).use { it.expectHeader("WWLR") }
+        DataInputStream(certifiedBytes.inputStream()).use { it.expectHeader("WWCR") }
+        val lexicon = Lexicon(lexiconBytes)
+        for ((id, word) in lexicon.words.withIndex()) checkD1Flags(word, lexicon.flags[id].toInt() and 255)
+        val roots = readCertified(certifiedBytes, lexicon)
+        assertEquals("Russian certified opening counts", List(Tier.entries.size) { 40 }, roots.map { it.openingCount })
         for (tier in Tier.entries) {
             assertEquals("$tier certified root order", expected[tier.ordinal], roots[tier.ordinal].roots.map { lexicon.words[it] })
         }
@@ -82,6 +93,12 @@ class RussianTest {
                 assertEquals("$where operations", expected.ops, actual.ops)
                 assertEquals("$where tried", expected.tried, actual.tried)
                 assertEquals("$where stage number", expected.stage, actual.stage)
+                val grid = OracleGrid(actual.words, where)
+                grid.checkRunsAndConnectivity()
+                grid.checkNoHangs()
+                assertTrue("$where box", grid.width <= 10 && grid.height <= 8)
+                assertTrue("$where unspellable new word", actual.added.all { canSpell(it, actual.wheel) })
+                assertTrue("$where repeated word", actual.added.none { it in previous?.used.orEmpty() })
                 previous = actual
             }
         }
@@ -99,7 +116,8 @@ class RussianTest {
             val filled = expected["ok"].asBoolean
             if (filled) requireRussianGolden("custom", expected["root"].asString)
             val actual = russianEngine.custom(shape, seed)
-            assertEquals("$where share code", expected["code"].asString, ShareCode.encode(shape, seed))
+            val code = expected["code"].asString
+            assertEquals("$where share code", code, ShareCode.encode(shape, seed, ShareCode.decode(code).language))
             if (filled) {
                 assertTrue("$where expected Filled, got $actual", actual is CustomResult.Filled)
                 val level = (actual as CustomResult.Filled).level
@@ -111,7 +129,11 @@ class RussianTest {
                 assertEquals("$where slot words", expected["words"].asJsonArray.map { it.asString }, level.words.map { it.word })
                 val slots = expected["slots"].asJsonArray.map { it.asJsonArray.let { slot -> slot[0].asInt to slot[1].cellList() } }
                 assertEquals("$where slots", slots, level.words.map { it.dir to it.cells() })
-                assertEquals("$where filled cells", shape, OracleGrid(level.words, where).letters.keys)
+                val grid = OracleGrid(level.words, where)
+                grid.checkRunsAndConnectivity()
+                assertEquals("$where filled cells", shape, grid.letters.keys)
+                assertTrue("$where unspellable slot", level.words.all { canSpell(it.word, level.wheel) })
+                assertTrue("$where starts closed", level.reveal.isEmpty())
             } else {
                 assertTrue("$where expected NoFill, got $actual", actual is CustomResult.NoFill)
                 assertEquals("$where constrained region", expected["region"].cellList().toSet(),
@@ -121,6 +143,7 @@ class RussianTest {
     }
 
     @Test fun r2GridAnswersAreCommonFoldedNounLemmas() {
+        val rare = gems("ru")
         for ((tier, levels) in endlessSample) {
             // Director ruling: grid caps follow the measured hybrid table in design/russian/hybrid.md.
             val rankCap = when (tier) {
@@ -135,7 +158,7 @@ class RussianTest {
                 assertTrue("$where empty grid", level.words.isNotEmpty())
                 for ((word) in level.words) {
                     assertTrue("$where non-folded or non-Cyrillic grid answer '$word'", russianWord.matches(word))
-                    assertTrue("$where '$word' is not a Russian noun lemma ranked within $rankCap", (nounRanks[word] ?: 0) in 1..rankCap)
+                    assertTrue("$where '$word' is not a Russian noun lemma ranked within $rankCap", if (word in rare && tier >= Tier.HARD) true else (nounRanks[word] ?: 0) in 1..rankCap)
                 }
             }
         }
@@ -153,16 +176,18 @@ class RussianTest {
         assertTrue("Spellable mat was classified as $mat", mat == Trace.Hidden || mat == Trace.None)
     }
 
-    @Test fun r4EndlessDelivers200DistinctWheelsPerTierWithinTheRanges() {
+    @Test fun r4EndlessDeliversDistinctWheelsPerTierWithinTheRanges() {
         for ((tier, levels) in endlessSample) {
             val keys = mutableSetOf<String>()
+            val count = if (tier == Tier.EXPERT) minOf(200, russianExpertPoolSize) else 200
+            if (tier == Tier.EXPERT) assertTrue("Russian Expert pool", count >= 150)
             for ((index, level) in levels.withIndex()) {
                 val where = "$tier[$index]"
                 assertEquals("$where tier", tier, level.tier)
                 checkTierRanges(where, level)
-                assertTrue("$where repeated wheel '${level.wheel}'", keys.add(letterKey(level.wheel)))
+                if (index < count) assertTrue("$where repeated wheel '${level.wheel}'", keys.add(letterKey(level.wheel)))
             }
-            assertEquals("$tier delivered levels", 200, keys.size)
+            assertEquals("$tier delivered distinct wheels", count, keys.size)
         }
     }
 
@@ -170,6 +195,7 @@ class RussianTest {
         val seen = mutableMapOf<String, Int>()
         for (day in 0 until 60) {
             val level = russianEngine.daily(day)
+            assertEquals("Daily $day tier", Tier.MEDIUM, level.tier)
             checkTierRanges("Daily $day", level)
             assertTrue("Daily $day non-folded or non-Cyrillic wheel '${level.wheel}'", russianWord.matches(level.wheel))
             val earlier = seen.put(letterKey(level.wheel), day)
@@ -209,17 +235,16 @@ class RussianTest {
         "design/russian/proto/golden/$name.json contains non-Russian fixture '$word'", russianWord.matches(word),
     )
 
-    // Owner ruling 2026-12-01: Bloom, certified, Custom and Endless snapshot the shipped preview engine.
-    // They no longer have golden.py parity: its certified lists differ and its Endless probe can fail.
-    private fun russianGolden(name: String) = repo.resolve("design/russian/proto/golden/$name.json")
-        .reader(Charsets.UTF_8).use { JsonParser.parseReader(it) }
-
     companion object {
         private val repo = generateSequence(File(".").canonicalFile) { it.parentFile }
             .first { it.resolve("design/russian/README.md").isFile }
         private val russianWord = Regex("[а-я]+")
         private val russianEngine by lazy { Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"), asset("ru/dailies.bin")) }
         private val endlessSample by lazy { Tier.entries.associateWith { tier -> List(200) { russianEngine.endless(tier, it) } } }
+        private val russianExpertPoolSize by lazy {
+            val lexicon = Lexicon(asset("ru/lexicon.bin"))
+            readCertified(asset("ru/certified.bin"), lexicon)[Tier.EXPERT.ordinal].roots.size
+        }
         private val nounRanks by lazy {
             val file = repo.resolve("design/russian/answers.tsv")
             assertTrue("Build the pinned Russian noun list per design/russian/README.md: missing ${file.name}", file.isFile)
@@ -227,3 +252,8 @@ class RussianTest {
         }
     }
 }
+
+// Layout outputs are Kotlin regression pins; vectors and sharecode remain Python references.
+internal fun russianGolden(name: String) = generateSequence(File(".").canonicalFile) { it.parentFile }
+    .map { it.resolve("design/russian/proto/golden/$name.json") }.first(File::isFile)
+    .reader(Charsets.UTF_8).use { JsonParser.parseReader(it) }

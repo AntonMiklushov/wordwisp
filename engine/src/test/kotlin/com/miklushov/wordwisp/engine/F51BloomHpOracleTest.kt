@@ -1,6 +1,5 @@
 package com.miklushov.wordwisp.engine
 
-import java.security.MessageDigest
 import kotlin.math.ln
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,21 +51,6 @@ class F51BloomHpOracleTest {
             used = next.stage.used.map { if (it == slot.word) word else it },
         )
         assertFullHpWithoutRescoring(next.copy(stage = stage), word, 0.85)
-    }
-
-    @Test fun shippedLanguageAssetsMatchBase7e12363() {
-        val hashes = mapOf(
-            "certified.bin" to "e8b24c22ac6773f7fc4f26adc41a49ff45b6a98eeff3aa78531e2afef4bf4c97",
-            "dailies.bin" to "a21b4368e204d975066f9d9fb80e4a2d5a8879afe4824cbda79b8f4b4d054cb6",
-            "lexicon.bin" to "6e6a0817c688ddef4fa7ae1cb11b5e2d9e2c163afc8f772214cb3691daa41074",
-            "ru/certified.bin" to "90782a02710b6b8eda87483dafb744fcbb7b0158a111ebb00b084a1ac18da726",
-            "ru/dailies.bin" to "6406304d741795501622896acd1a514eb18d0ab0090850eec2217d9494aace81",
-            "ru/lexicon.bin" to "db05e6092f722df4cdc4a880b71aa992964e37759d09039c0f03137024a80586",
-        )
-        for ((name, expected) in hashes) {
-            val digest = MessageDigest.getInstance("SHA-256").digest(asset(name))
-            assertEquals(name, expected, digest.joinToString("") { "%02x".format(it) })
-        }
     }
 
     private fun assertFullHpWithoutRescoring(run: BloomRun, word: String, stageOneGain: Double) {

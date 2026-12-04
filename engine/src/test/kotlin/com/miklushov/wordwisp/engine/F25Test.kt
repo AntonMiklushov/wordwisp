@@ -17,8 +17,9 @@ class F25Test {
         val marked = ("ама ага чело ост дева зало рада теза яга рута ант инк копа ленок барит вира вица пава рен кош " +
             "иуда амид кото сонм ирод ака хазарин власовец тонг зоря кус мара сортир сапр треба тора мета мсье " +
             "темь шпак арак шарап арап рема рапа хара рало путина эст купа корн").split(' ').toSet()
+        val rare = gems("ru")
         val hits = levels.flatMap { (name, level) ->
-            level.words.map { it.word }.filter { it in marked }.map { "$name $it (${engine.wordRank(it)})" }
+            level.words.map { it.word }.filter { it in marked && !(level.tier >= Tier.HARD && it in rare) }.map { "$name $it (${engine.wordRank(it)})" }
         }
         assertTrue("Marked or obscure grid answers (${hits.size})\n${hits.joinToString("\n")}", hits.isEmpty())
     }

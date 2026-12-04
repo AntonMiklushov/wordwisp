@@ -15,8 +15,8 @@ import org.junit.Test
 class DailyArchiveTest {
     @Test
     fun appendsWithoutChangingExistingRecordsOrUsingTheAppLexicon() {
-        val first = level(Tier.EASY, "cater")
-        val second = level(Tier.EASY, "stare")
+        val first = level(Tier.MEDIUM, "cater")
+        val second = level(Tier.MEDIUM, "stare")
         val third = level(Tier.MEDIUM, "traces")
         val initial = DailyAssetBuilder().append(listOf(first, second))
         val builder = DailyAssetBuilder(initial)
@@ -35,7 +35,7 @@ class DailyArchiveTest {
 
     @Test
     fun changingAnExportCannotChangeAPublishedDayInTheNextAppend() {
-        val first = level(Tier.EASY, "cater")
+        val first = level(Tier.MEDIUM, "cater")
         val initial = DailyAssetBuilder().append(listOf(first))
         val published = record(initial, 0)
         val builder = DailyAssetBuilder(initial)
@@ -43,7 +43,7 @@ class DailyArchiveTest {
         val firstRecord = 8 + 3 * (builder.count + 1)
         exported[firstRecord + 3] = 16
 
-        val extended = builder.append(listOf(level(Tier.EASY, "stare")))
+        val extended = builder.append(listOf(level(Tier.MEDIUM, "stare")))
         assertArrayEquals("published day 0", published, record(extended, 0))
     }
 

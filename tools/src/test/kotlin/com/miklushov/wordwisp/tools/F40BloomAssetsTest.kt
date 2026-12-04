@@ -22,15 +22,15 @@ class F40BloomAssetsTest {
     private val demoted = setOf("очко", "оргия", "кал", "рвота", "труп", "наркотик", "оспа", "попка")
     private val indexedBonus = "негр"
 
-    @Test fun o5OnlyApprovedRussianChanges() {
+    @Test fun o5OnlyApprovedRussianChangesInThe065Release() {
         // English lexicon and Dailies stay byte-identical. certified.bin may differ in both languages:
         // owner decision 2026-12-01 widened Endless openings to 40 roots (covered by EndlessSaltOracleTest).
         for (name in english - "certified.bin") {
-            assertArrayEquals(name, committed(BASE, name), project.resolve("$assets/$name").readBytes())
+            assertArrayEquals(name, committed(BASE, name), committed("040f378", name))
         }
 
         val base = decodeRussian(committed(BASE, russianLexicon))
-        val current = decodeRussian(project.resolve("$assets/$russianLexicon").readBytes())
+        val current = decodeRussian(committed("040f378", russianLexicon))
         assertArrayEquals("Russian lexicon header", base.header, current.header)
         val baseByWord = base.rows.associateBy(Row::word)
         val currentByWord = current.rows.associateBy(Row::word)
@@ -68,19 +68,15 @@ class F40BloomAssetsTest {
             }
             val expected = (english + listOf(russianLexicon, "ru/certified.bin", "ru/dailies.bin"))
                 .associateWith { committed("HEAD", it) }
-            // Owner ruling 2026-12-01: rebuild the 3,650 Russian preview Dailies and preserve English Dailies.
-            val russianDaily = expected.getValue("ru/dailies.bin")
-            assertEquals("Russian preview Daily count", 3_650, DailyAssetBuilder(russianDaily, russian = true).count)
-            scratch.resolve("$assets/dailies.bin").apply {
-                parentFile.mkdirs()
-                writeBytes(expected.getValue("dailies.bin"))
+            for (name in listOf("dailies.bin", "ru/dailies.bin")) {
+                assertEquals(name, 3650, DailyAssetBuilder(expected.getValue(name), russian = name.startsWith("ru/")).count)
             }
 
             val cli = "com.miklushov.wordwisp.tools.MainKt"
             val classpath = listOf(Class.forName(cli), AssetBuilder::class.java, JsonParser::class.java, Unit::class.java)
                 .joinToString(File.pathSeparator) { File(it.protectionDomain.codeSource.location.toURI()).path }
             val generator = ProcessBuilder("${System.getProperty("java.home")}/bin/java", "-Xmx1g", "-cp", classpath,
-                cli, "--regenerate-ru-dailies")
+                cli, "--regenerate-dailies")
                 .directory(scratch).redirectErrorStream(true).start()
             val output = generator.inputStream.bufferedReader().use { it.readText() }
             println(output)

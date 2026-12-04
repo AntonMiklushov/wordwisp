@@ -1,0 +1,46 @@
+{
+  "bloomDate": "2026-12-02",
+  "code": "U2GV9X200038VG",
+  "englishCode": "24V9X200038H0",
+  "prefs": {
+    "endless-salt": 104,
+    "game-language": "ru",
+    "haptics": false,
+    "ru:active-board": "bloom",
+    "ru:bloom-run": "[104,[1,\"START\",\"имрт\",[[\"ритм\",0,0,0],[\"тир\",-1,1,1]],[\"ритм\",\"тир\"],[],[\"имрт\"],[\"ритм\",\"тир\"],30,1],1796256000000,1,0.10500000000000001,1796256000000,30,[\"ритм\"],[0],1,\"ритм\",0.10500000000000001,null,1796256000000,100,[],42,false]",
+    "ru:bloom-top": "[[275,\"2026-12-02\"]]",
+    "ru:daily:clean": [
+      "0",
+      "1"
+    ],
+    "ru:daily:completed": [
+      "0",
+      "1"
+    ],
+    "ru:daily:played": [
+      "0",
+      "1",
+      "2"
+    ],
+    "ru:elapsed:custom:U2GV9X200038VG": 3000,
+    "ru:elapsed:daily:2": 3000,
+    "ru:elapsed:endless:MEDIUM:7": 3000,
+    "ru:index:EASY": 3,
+    "ru:index:EXPERT": 17,
+    "ru:index:HARD": 11,
+    "ru:index:MEDIUM": 7,
+    "ru:level:custom:U2GV9X200038VG": "[\"HARD\",\"ротсп\",\"спорт\",[[\"рост\",1,0,0],[\"пост\",0,1,1]],[],[],2.8750000000000004,0,17310]",
+    "ru:level:daily:2": "[\"MEDIUM\",\"апмонт\",\"тампон\",[[\"тампон\",2,0,0],[\"атом\",2,1,1],[\"пот\",4,0,0],[\"тон\",1,4,1],[\"том\",0,2,1],[\"нота\",0,0,0]],[65],[],6,0,120322]",
+    "ru:level:endless:MEDIUM:7": "[\"MEDIUM\",\"зеднаб\",\"бездна\",[[\"бездна\",1,0,0],[\"еда\",0,3,1],[\"беда\",0,1,1],[\"зад\",3,0,0],[\"наезд\",0,5,1],[\"езда\",4,3,0]],[69],[],6,0,240283]",
+    "ru:progress:custom:U2GV9X200038VG": "{\"revealed\":[16,17,18,19,1],\"hinted\":[1],\"bonus\":[],\"hidden\":[],\"dailyEligible\":false}",
+    "ru:progress:daily:0": "{\"revealed\":[17,51,48,49,50,52,1,33,16,18,35,67],\"hinted\":[],\"bonus\":[],\"hidden\":[],\"dailyEligible\":false}",
+    "ru:progress:daily:1": "{\"revealed\":[17,49,16,18,19,20,3,35,33,65,48,50],\"hinted\":[],\"bonus\":[],\"hidden\":[],\"dailyEligible\":false}",
+    "ru:progress:daily:2": "{\"revealed\":[65,32,33,34,35,36,37],\"hinted\":[],\"bonus\":[],\"hidden\":[],\"dailyEligible\":false}",
+    "ru:progress:endless:MEDIUM:7": "{\"revealed\":[69,16,17,18,19,20,21],\"hinted\":[],\"bonus\":[],\"hidden\":[],\"dailyEligible\":false}",
+    "ru:result:daily:0": "[12,1]",
+    "ru:result:daily:1": "[13,2]",
+    "sound": false,
+    "tapMode": true,
+    "theme": "dark"
+  }
+}

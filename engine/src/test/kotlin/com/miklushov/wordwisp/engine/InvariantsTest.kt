@@ -1,6 +1,5 @@
 package com.miklushov.wordwisp.engine
 
-import java.io.DataInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
@@ -28,12 +27,10 @@ class InvariantsTest {
     @Test
     fun dailyLevelsMeetTheTierInvariants() {
         val engine = shippedEngine()
-        // Calendar index zero is Monday under the asset contract.
-        val weekdays = listOf(Tier.EASY, Tier.EASY, Tier.MEDIUM, Tier.MEDIUM, Tier.HARD, Tier.HARD, Tier.EXPERT)
         for (day in 0..59) {
             val context = "Daily[$day]"
             val level = engine.daily(day)
-            assertEquals("$context weekday tier", weekdays[day % 7], level.tier)
+            assertEquals("$context tier", Tier.MEDIUM, level.tier)
             checkLevel(engine, level, context)
         }
     }
@@ -67,10 +64,10 @@ class InvariantsTest {
         val dailies = asset("dailies.bin")
         val lexicon = asset("lexicon.bin")
         val certified = asset("certified.bin")
-        DataInputStream(dailies.inputStream()).expectHeader("WWDL")
+        assertEquals("Daily magic", "WWDL", dailies.copyOf(4).toString(Charsets.US_ASCII))
         assertNotNull(Engine(lexicon, certified, dailies).daily(0))
         for (versionOffset in listOf(4, 5)) {
-            val corrupt = dailies.copyOf().apply { this[versionOffset] = 2 }
+            val corrupt = dailies.copyOf().apply { this[versionOffset] = (this[versionOffset].toInt() xor 128).toByte() }
             assertThrows("Daily version at byte $versionOffset", IllegalArgumentException::class.java) {
                 Engine(lexicon, certified, corrupt).daily(0)
             }
@@ -83,20 +80,23 @@ private fun Level.snapshot(): Level = copy(words = words.toList(), reveal = reve
 private data class TierCaps(
     val wheel: IntRange, val effective: IntRange, val minLength: Int, val rank: Int, val scowl: Int,
     val rootRank: Int, val loops: Int, val full: Int, val family: Int, val duplicatePairs: Int,
-    val short: Int, val revealPercent: Int, val opBudget: Int,
+    val short: Int, val opBudget: Int,
 )
 
 private val caps = mapOf(
-    Tier.EASY to TierCaps(5..5, 4..7, 3, 12_000, 35, 12_000, 1, 0, 1, 1, 4, 15, 90_000),
-    Tier.MEDIUM to TierCaps(6..6, 6..9, 3, 15_000, 35, 8_000, 1, 0, 1, 1, 3, 5, 120_000),
-    Tier.HARD to TierCaps(6..7, 8..11, 3, 25_000, 50, 12_000, 2, 2, 2, 1, 3, 0, 450_000),
-    Tier.EXPERT to TierCaps(7..8, 10..14, 4, 40_000, 50, 20_000, 2, 3, 2, 0, 0, 0, 600_000),
+    Tier.EASY to TierCaps(5..5, 4..7, 3, 12_000, 35, 12_000, 1, 0, 1, 1, 4, 90_000),
+    Tier.MEDIUM to TierCaps(6..6, 6..9, 3, 15_000, 35, 8_000, 1, 0, 1, 1, 3, 120_000),
+    Tier.HARD to TierCaps(6..7, 8..11, 3, 25_000, 50, 12_000, 2, 2, 2, 1, 3, 450_000),
+    Tier.EXPERT to TierCaps(7..8, 10..14, 4, 40_000, 50, 20_000, 2, 3, 2, 0, 0, 600_000),
 )
+
+private val englishRare by lazy { gems("en") }
 
 private fun checkLevel(engine: Engine, level: Level, context: String) {
     val tier = caps.getValue(level.tier)
     val expert = level.tier == Tier.EXPERT
     val dense = level.tier == Tier.HARD || expert
+    val rare = englishRare
     val grid = OracleGrid(level.words, context)
     val words = level.words.map { it.word }
     fun check(rule: Int, detail: String, holds: Boolean) = assertTrue("$context §12.$rule $detail", holds)
@@ -113,7 +113,7 @@ private fun checkLevel(engine: Engine, level: Level, context: String) {
         val rankCap = if (word == level.root) tier.rootRank else tier.rank
         val scowlCap = if (word.length == 3) 35 else tier.scowl
         check(4, "answer caps for $word", entry != null && 'A' in entry.flags &&
-            entry.rank in 1..rankCap && entry.scowl <= scowlCap)
+            (if (word in rare) dense else entry.rank in 1..rankCap && entry.scowl <= scowlCap))
         check(4, "minimum length / glue for $word", word.length >= tier.minLength ||
             (word.length == 3 && index in grid.fullyCrossed))
     }
@@ -146,10 +146,7 @@ private fun checkLevel(engine: Engine, level: Level, context: String) {
     check(7, "near-duplicate pairs $duplicatePairs", duplicatePairs <= tier.duplicatePairs)
     check(7, "chosen three-letter words $short", short <= tier.short)
 
-    val revealCount = (tier.revealPercent * grid.letters.size + 50) / 100
-    check(8, "reveal count $revealCount", level.reveal.size == revealCount)
-    check(8, "reveals must be distinct crossings",
-        level.reveal.toSet().size == level.reveal.size && level.reveal.all { it in grid.crossings })
+    check(8, "no initial letters", level.reveal.isEmpty())
     checkTraces(engine, level, context)
     check(11, "fallback step ${level.step}", level.step in 0..3)
     check(12, "chain ops ${level.ops}", level.ops in 0..4 * (tier.opBudget + 5_000))

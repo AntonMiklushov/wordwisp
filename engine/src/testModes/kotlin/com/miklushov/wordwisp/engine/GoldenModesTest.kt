@@ -63,16 +63,23 @@ class GoldenModesTest {
 
     @Test
     fun shareCodesEncodeDecodeAndRejectCorruptions() {
-        val cases = golden("sharecode").asJsonObject
+        checkShareCodeVectors(golden("sharecode").asJsonObject, "en")
+        checkShareCodeVectors(russianGolden("sharecode").asJsonObject, "ru")
+    }
+
+    private fun checkShareCodeVectors(cases: JsonObject, language: String) {
         val alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
         for (fixture in cases["pairs"].asJsonArray) {
             val v = fixture.asJsonObject
             val code = v["code"].asString
             val cells = v["cells"].cellList().toSet()
-            assertEquals("encode $code", code, ShareCode.encode(cells, v["seed"].asInt))
+            val expected = v["decoded"].asJsonObject
+            val explicit = Decoded(cells, v["seed"].asInt, expected["gen_version"].asInt,
+                expected["dict_version"].asInt, language)
+            assertEquals("encode pinned version $code", code, ShareCode.encode(explicit))
 
             val decoded = ShareCode.decode(code)
-            val expected = v["decoded"].asJsonObject
+            assertEquals("$code language", language, decoded.language)
             assertEquals("$code cells", expected["cells"].cellList().toSet(), decoded.cells.toSet())
             assertEquals("$code seed", expected["seed"].asInt, decoded.seed)
             assertEquals("$code generator version", expected["gen_version"].asInt, decoded.genVersion)

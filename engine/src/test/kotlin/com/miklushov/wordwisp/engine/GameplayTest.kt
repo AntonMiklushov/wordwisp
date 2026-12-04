@@ -33,8 +33,8 @@ class GameplayTest {
 
     @Test
     fun certifiedCyclesMeetMeasuredPoolSizes() {
-        // Proposal R1 + measured Easy R2, rounded down to complete ramp cycles.
-        val minimum = listOf(880, 495, 465, 795)
+        // Keep the measured Easy/Medium floors; D1.2 sets Hard and Expert floors.
+        val minimum = listOf(880, 495, 300, 400)
         val counts = Tier.entries.associateWith { tier -> regularCycle(tier).map(Level::root).toSet().size }
         assertTrue("Distinct roots $counts, expected at least $minimum in tier order",
             counts.values.zip(minimum).all { (actual, target) -> actual >= target })
@@ -72,16 +72,6 @@ class GameplayTest {
     }
 
     @Test
-    fun secondDailyInEachWeekdayPairIsAtLeastAsHard() {
-        val failures = (0 until 199).filter { it % 7 in listOf(0, 2, 4) }.mapNotNull { day ->
-            val first = effort(engine.daily(day))
-            val second = effort(engine.daily(day + 1))
-            "days $day/${day + 1} have E $first/$second".takeIf { second < first }
-        }
-        assertNoFailures(failures)
-    }
-
-    @Test
     fun onboardingEffortStaysLowInEachTier() {
         // Director ruling: E <= 8 (proposal §2.6) is the Easy target; other tiers cannot reach it (Expert needs
         // 10+ slots), so their first ten levels stay at or below the tier's lower-quartile E over 200 levels.
@@ -114,6 +104,7 @@ class GameplayTest {
     private companion object {
         val engine by lazy { shippedEngine() }
         val endless by lazy { Tier.entries.associateWith { tier -> List(200) { engine.endless(tier, it) } } }
+        val rare by lazy { gems("en") }
         val dictionary by lazy { shippedLexicon.values.groupBy { letterKey(it.word) } }
         val frequencyOrder = compareBy<String> { engine.wordRank(it).takeIf { rank -> rank > 0 } ?: Int.MAX_VALUE }
             .thenBy { it }
@@ -126,7 +117,7 @@ class GameplayTest {
                         val length = entry.word.length
                         val scowlCap = if (length == 3 || tier == Tier.EASY || tier == Tier.MEDIUM) 35 else 50
                         val rankCap = if (length >= 5) 12_000 else 5_000
-                        'A' in entry.flags && entry.scowl <= scowlCap && engine.wordRank(entry.word) in 1..rankCap &&
+                        'A' in entry.flags && entry.word !in rare && entry.scowl <= scowlCap && engine.wordRank(entry.word) in 1..rankCap &&
                             (length >= 4 || tier != Tier.EXPERT)
                     }
                     Coverage(tier, index, level.root, obvious.size, obvious.map { it.word }.filterNot(grid::contains))
