@@ -9,8 +9,7 @@ class D1ModesTest {
         val failures = mutableListOf<String>()
         for (language in listOf("en", "ru")) {
             val engine = d1Engine(language)
-            val forbidden = crude(language) + never(language) + gems(language) +
-                if (language == "en") forms() else emptySet()
+            val excluded = excludedWords(language)
             val fills = (0 until 120).flatMap { seed ->
                 val line = (0 until 3 + seed % 6).map { Cell(0, it) }.toSet()
                 val cross = line + (1..3).map { Cell(it, line.size / 2) }
@@ -19,32 +18,45 @@ class D1ModesTest {
             }
             assertTrue("$language only ${fills.size} Custom boards produced", fills.size >= 100)
             for ((level) in fills) {
-                val illegal = (level.words.map(Placed::word) + level.root).filter { it in forbidden }
+                val illegal = (level.words.map(Placed::word) + level.root).filter(excluded)
                 if (illegal.isNotEmpty() || level.reveal.isNotEmpty()) failures += "$language Custom ${level.root}: $illegal, reveal=${level.reveal}"
             }
         }
-        assertTrue("Custom failures (${failures.size}): ${failures.take(15)}", failures.isEmpty())
+        assertTrue("Custom failures (${failures.size}): ${failures}", failures.isEmpty())
     }
 
     @Test fun bloomStartGrowthAndSwapDoNotPlaceExcludedWords() {
         val failures = mutableListOf<String>()
         for (language in listOf("en", "ru")) {
             val engine = d1Engine(language)
-            val forbidden = crude(language) + never(language) + gems(language) +
-                if (language == "en") forms() else emptySet()
+            val excluded = excludedWords(language)
             val paths = mutableSetOf<BloomKind>()
             for (seed in 0L until 16) {
                 var stage = engine.bloomStart(seed)
                 repeat(20) {
                     paths += stage.kind
-                    val illegal = stage.words.map(Placed::word).filter { it in forbidden }
+                    val illegal = stage.words.map(Placed::word).filter(excluded)
                     if (illegal.isNotEmpty()) failures += "$language seed $seed stage ${stage.stage} ${stage.kind}: $illegal"
                     if (it < 19) stage = engine.bloomNext(seed, stage)
                 }
             }
             assertTrue("$language Bloom paths $paths", setOf(BloomKind.START, BloomKind.GROW, BloomKind.SWAP8).all { it in paths })
         }
-        assertTrue("Bloom exclusions (${failures.size}): ${failures.take(15)}", failures.isEmpty())
+        assertTrue("Bloom exclusions (${failures.size}): ${failures}", failures.isEmpty())
+    }
+
+    private fun excludedWords(language: String): (String) -> Boolean {
+        val forbidden = crude(language) + never(language) + gridWords("insult-$language.txt") +
+            if (language == "en") forms() else emptySet()
+        val rare = gridWords("rare-$language.txt")
+        val lex = Lexicon(d1Asset(language, "lexicon.bin"))
+        return { word ->
+            val id = lex.id(word)
+            val listedRare = word in rare
+            val flaggedRare = lex.has(id, RARE)
+            val releaseAnswer = listedRare && flaggedRare && lex.has(id, MAIN) && lex.answerRank(id) > 0
+            word in forbidden || ((listedRare || flaggedRare) && !releaseAnswer)
+        }
     }
 
     @Test fun lastResortBloomBoardCannotUseDemotedOrGroupInsultWords() {

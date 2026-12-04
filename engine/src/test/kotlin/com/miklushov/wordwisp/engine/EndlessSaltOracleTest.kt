@@ -19,7 +19,8 @@ class EndlessSaltOracleTest {
         assertEquals("Duplicate opening roots", pool.openingCount, opening.size)
         val efforts = ladder.openingEfforts(tier)
         val effortRange = tier.rules.effective.first.toDouble()..efforts.max().toDouble()
-        val obvious = ladder.obviousAnswers(tier)
+        val obvious = ladder.obviousAnswers(tier) -
+            if (tier <= Tier.MEDIUM) gems(ladder.language) else emptySet()
         val requiredByRoot = mutableMapOf<String, List<String>>()
         val rng = Rng(20261201L)
         val where = "${ladder.language} $tier"

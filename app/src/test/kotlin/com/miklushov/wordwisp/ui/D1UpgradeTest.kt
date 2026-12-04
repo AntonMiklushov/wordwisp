@@ -169,7 +169,7 @@ class D1UpgradeTest {
             if (fresh.dictVersion != expectedDict) problems += "$language dictionary is ${fresh.dictVersion}, expected $expectedDict"
             prefs.edit().clear().putString(LANGUAGE_KEY, language).putBoolean("sound", false).commit()
             ActivityScenario.launch(MainActivity::class.java).use {
-                tap("mode:custom")
+                tap(f101Route("mode:custom"))
                 await("code-input")
                 tag("code-input").performTextReplacement(code)
                 tap("import")

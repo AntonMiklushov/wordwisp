@@ -63,8 +63,8 @@ class BloomV2Test {
         assertEquals("Four-letter bonus HP gain", 0.425, afterBonus.hp - 0.2, tolerance)
     }
 
-    @Test fun bloomV2KeepsThePrereleaseGeneratorVersion() {
-        assertEquals(1, GEN_VERSION)
+    @Test fun bloomV2UsesGeneratorVersionTwo() {
+        assertEquals(2, GEN_VERSION)
     }
 
     @Test fun englishStagesMeetTheBloomV2Targets() = checkStages(shippedEngine())
