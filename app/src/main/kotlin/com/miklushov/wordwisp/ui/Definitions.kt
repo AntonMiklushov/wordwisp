@@ -1,6 +1,9 @@
 package com.miklushov.wordwisp.ui
 
 import android.content.res.AssetManager
+import android.view.View
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -16,7 +19,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -78,6 +83,16 @@ private suspend fun <T> offMain(read: () -> T): T = coroutineScope {
     result.await()
 }
 
+/** The node under TalkBack's focus. Compose has no public handle for it, so the provider is asked node by node. */
+private fun View.accessibilityFocus(): Int? {
+    if (context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled != true) return null
+    val provider = accessibilityNodeProvider ?: return null
+    fun find(node: SemanticsNode): Int? =
+        node.id.takeIf { provider.createAccessibilityNodeInfo(it)?.isAccessibilityFocused == true }
+            ?: node.children.firstNotNullOfOrNull(::find)
+    return (this as? RootForTest)?.let { find(it.semanticsOwner.unmergedRootSemanticsNode) }
+}
+
 // Bounds are in the layer's pixels; `word` is what the card must leave visible, `from` where it still is at the tap.
 private data class Ask(val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>)
 
@@ -110,10 +125,14 @@ internal fun DefinitionLayer(
     val feedback = rememberFeedback()
     val currentQuiet by rememberUpdatedState(quiet)
     var card by remember { mutableStateOf(Rect.Zero) }
+    val view = LocalView.current
+    // Where TalkBack was when the card opened; closing the card by its own action goes back there.
+    var opener by remember { mutableStateOf<Int?>(null) }
     fun close() {
         if (!definitions.open) return
         feedback(Beat.Back, 0)
         definitions.close()
+        opener?.let { view.accessibilityNodeProvider?.performAction(it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
     }
     BoxWithConstraints(modifier.pointerInput(definitions) {
         awaitEachGesture {
@@ -139,6 +158,7 @@ internal fun DefinitionLayer(
         val moves = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
         LaunchedEffect(ask) {
             if (ask != null) {
+                opener = view.accessibilityFocus()
                 // The card opens with its words at once; the texts follow when the file is read.
                 motion.snapTo(0f)
                 shown = ask to ask.words.map { Definition(it.lowercase(), null, read = false) }
@@ -174,7 +194,8 @@ private fun Placed(ask: Ask, placed: (Rect) -> Unit, content: @Composable () -> 
             Rect(left, top, other.left, bottom), Rect(other.right, top, right, bottom),
         ).filter { it.width > 0 && it.height > 0 }
         // The approved picture leaves about 0.4 of a cell between the word and the card.
-        fun areas(word: List<Rect>) = (word.map { it.inflate(it.width * .4f) } + listOfNotNull(ask.keep))
+        val cell = ask.word.firstOrNull()?.width ?: 0f
+        fun areas(word: List<Rect>, gap: Float = cell * .4f) = (word.map { it.inflate(gap) } + listOfNotNull(ask.keep))
             .fold(listOf(window)) { free, taken -> free.flatMap { it.minus(taken) } }
         fun usable(area: Rect) = area.width >= 160.dp.toPx() && area.height >= enough
         fun box(cells: List<Rect>) = cells.reduce { a, b ->
@@ -187,8 +208,9 @@ private fun Placed(ask: Ask, placed: (Rect) -> Unit, content: @Composable () -> 
         val area = if (word == null) areas(emptyList()).maxByOrNull { it.width * it.height } ?: window else {
             // The cells move in a straight line, so the box around both ends holds their whole path.
             val path = box(ask.word + ask.from)
-            val clear = if (path == word) null else areas(listOf(path)).let { free ->
-                below(free, path) ?: free.filter(::usable).maxByOrNull(::size)
+            // The gap is a wish, a clear path is a must.
+            val clear = if (path == word) null else listOf(cell * .4f, 0f).firstNotNullOfOrNull { gap ->
+                areas(listOf(path), gap).let { free -> below(free, path) ?: free.filter(::usable).maxByOrNull(::size) }
             }
             clear ?: areas(listOf(word)).let { free ->
                 below(free, word)
@@ -197,14 +219,18 @@ private fun Placed(ask: Ask, placed: (Rect) -> Unit, content: @Composable () -> 
             } ?: window
         }
         val width = minOf(wanted, area.width).roundToInt()
-        val card = measurables.single().measure(Constraints(width, width, 0, area.height.roundToInt()))
+        // The text arrives after the card, so its top must not depend on its height.
+        // shortcut: a card not below its word keeps 140 dp per word and scrolls past it.
+        val under = word != null && area.top >= word.center.y
+        val most = if (under) area.height else minOf(area.height, enough * ask.words.size)
+        val card = measurables.single().measure(Constraints(width, width, 0, most.roundToInt()))
         // Centred on the screen, as in the approved picture, unless the free area is beside the word.
         val x = (window.center.x - width / 2f).coerceIn(area.left, maxOf(area.left, area.right - width))
         val y = when {
-            word == null -> area.center.y - card.height / 2f
-            area.top >= word.center.y -> area.top
-            area.bottom <= word.center.y -> area.bottom - card.height
-            else -> (word.center.y - card.height / 2f).coerceIn(area.top, maxOf(area.top, area.bottom - card.height))
+            word == null -> area.center.y - most / 2
+            under -> area.top
+            area.bottom <= word.center.y -> area.bottom - most
+            else -> (word.center.y - most / 2).coerceIn(area.top, maxOf(area.top, area.bottom - most))
         }
         placed(Rect(x, y, x + card.width, y + card.height))
         layout(constraints.maxWidth, constraints.maxHeight) { card.place(x.roundToInt(), y.roundToInt()) }

@@ -364,8 +364,8 @@ private fun PuzzleScreen(
         }, contentAlignment = Alignment.TopCenter) {
             val total = level.words.size
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val scrollBody = progress.bonus.isEmpty() || maxHeight < 320.dp * scale
             val roomy = maxHeight >= 480.dp * scale
+            val scrollBody = progress.bonus.isEmpty() || !roomy
             // A taller grid keeps its letters readable where the window allows it.
             val gridHeight = if (maxHeight >= 640.dp * scale) 200.dp else 132.dp
             val hints = progress.hinted.size
@@ -406,17 +406,23 @@ private fun PuzzleScreen(
                     ResultTile(R.string.result_time, solved.seconds.toInt()) { it.toLong().minutesSeconds() },
                     ResultTile(R.string.stats_streak, solved.streak, streakPop.asState()) { "$it" }.takeIf { kind == "daily" },
                 ), palette, entrance.asState())
-                if (roomy) SolvedGrid(level, gridHeight, palette, entrance.asState()) { words, grid, cells ->
-                    val outer = layer ?: return@SolvedGrid
-                    val origin = outer.localBoundingBoxOf(grid, false).topLeft
-                    feedback(definitions.show(words, cells.map { it.translate(origin) }), 0)
+                val solvedGrid: @Composable () -> Unit = {
+                    SolvedGrid(level, gridHeight, palette, entrance.asState()) { words, grid, cells ->
+                        layer?.let { outer ->
+                            val origin = outer.localBoundingBoxOf(grid, false).topLeft
+                            feedback(definitions.show(words, cells.map { it.translate(origin) }), 0)
+                        }
+                    }
                 }
+                if (roomy) solvedGrid()
                 if (progress.bonus.isNotEmpty()) BonusWords(progress.bonus, palette,
                     Modifier.fillMaxWidth().testTag("result-bonus")
                         .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
                     scroll = !scrollBody, wordTag = "result-bonus-word", language = level.language) {
                     definitions.show(listOf(it))
                 }
+                // A short window keeps the bonus words in sight; the grid is a scroll away.
+                if (!roomy) solvedGrid()
             }
         }
         }
@@ -938,7 +944,8 @@ internal fun PlayGame(
                 properties = PopupProperties(focusable = true)) {
                 BonusWords(progress.bonus, p, language = level.language, define = {
                     showBonus = false
-                    feedback(definitions.show(listOf(it), keep = playRect), 0)
+                    // The chip has sounded already.
+                    definitions.show(listOf(it), keep = playRect)
                 }, modifier = Modifier.widthIn(min = 160.dp, max = 340.dp).heightIn(max = height * .7f)
                     .graphicsLayer {
                         alpha = bonusShown.value
