@@ -174,7 +174,7 @@ internal fun BloomScreen(
         if (restarting) reply(checkNotNull(state.value).run.stage.stage, Trace.None)
         else queue.trySend(Input(clock(), word, reply))
     }
-    GameMenuSheet(rememberPalette(Tier.EXPERT.ordinal), menu, home, ::restart)
+    GameMenuSheet(rememberPalette(), menu, home, ::restart)
 }
 
 @Composable
@@ -185,7 +185,7 @@ private fun BloomContent(
 ) {
     val save = runState.value ?: return
     val run = save.run
-    val p = rememberPalette(Tier.EXPERT.ordinal)
+    val p = rememberPalette()
     val end = run.ended
     // A run that ends on screen fades its board out before the result appears.
     var settled by remember(run.seed) { mutableStateOf(end != null) }

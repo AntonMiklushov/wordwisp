@@ -86,7 +86,7 @@ internal fun CustomScreen(
     }
     val errors = remember(engine, shape) { engine.shapeErrors(shape) }
     val errorCells = remember(errors) { errors.flatMapTo(mutableSetOf()) { it.cells } }
-    val palette = rememberPalette(Tier.HARD.ordinal)
+    val palette = rememberPalette()
     val feedback by rememberUpdatedState(rememberFeedback())
     val play by rememberUpdatedState(onPlay)
     val scope = rememberCoroutineScope()

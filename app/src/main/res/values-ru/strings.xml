@@ -123,7 +123,6 @@
     <string name="result_hints">Подсказки</string>
     <string name="result_bonus">Бонусы</string>
     <string name="result_time">Время</string>
-    <string name="daily_tier">%1$s · %2$s</string>
     <plurals name="streak">
         <item quantity="one">Серия: %1$d день</item>
         <item quantity="few">Серия: %1$d дня</item>
@@ -160,4 +159,6 @@
     <string name="game_menu">Меню</string>
     <string name="menu_restart">Начать заново</string>
     <string name="menu_home">Главное меню</string>
+    <string name="home_level">уровень %1$d</string>
+    <string name="difficulty">Сложность</string>
 </resources>

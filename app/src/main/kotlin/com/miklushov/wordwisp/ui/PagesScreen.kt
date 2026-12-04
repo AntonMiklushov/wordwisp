@@ -31,7 +31,6 @@ import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.archiveSize
 import com.miklushov.wordwisp.dailyDate
-import com.miklushov.wordwisp.engine.Tier
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -40,7 +39,7 @@ private val tileTopPadding = 10.dp
 private val Palette.tileDetail get() = lerp(muted, ink, .25f)
 
 private data class Setting(
-    val tag: String, val label: Int, val tint: Tier, val checked: Boolean? = null,
+    val tag: String, val label: Int, val checked: Boolean? = null,
     val value: Int? = checked?.let { if (it) R.string.on else R.string.off },
     val onClick: () -> Unit,
 )
@@ -65,36 +64,35 @@ internal fun SettingsScreen(
             else -> R.string.theme_system
         }
         val controls = listOf(
-            Setting("tapMode", R.string.tap_mode, Tier.MEDIUM, settings.tapMode) {
+            Setting("tapMode", R.string.tap_mode, settings.tapMode) {
                 update(settings.copy(tapMode = !settings.tapMode))
             },
-            Setting("sound", R.string.sound, Tier.EASY, settings.sound) {
+            Setting("sound", R.string.sound, settings.sound) {
                 update(settings.copy(sound = !settings.sound))
             },
-            Setting("haptics", R.string.haptics, Tier.HARD, settings.haptics) {
+            Setting("haptics", R.string.haptics, settings.haptics) {
                 update(settings.copy(haptics = !settings.haptics))
             },
-            Setting("theme", R.string.theme, Tier.EXPERT, value = theme) {
+            Setting("theme", R.string.theme, value = theme) {
                 update(settings.copy(theme = when (settings.theme) {
                     "light" -> "dark"
                     "dark" -> "system"
                     else -> "light"
                 }))
             },
-            Setting("language", R.string.game_language, Tier.MEDIUM,
+            Setting("language", R.string.game_language,
                 value = if (language == "ru") R.string.russian else R.string.english) {
                 chooseLanguage(if (language == "ru") "en" else "ru")
             },
-            Setting("howto", R.string.how_to_play, Tier.EASY) { open("tutorial") },
+            Setting("howto", R.string.how_to_play) { open("tutorial") },
         )
         Column {
             PageTileRows(controls.size, columns) { i, modifier ->
                 val control = controls[i]
                 val on = control.checked
                 val value = control.value?.let { stringResource(it) }
-                val tint = rememberPalette(control.tint.ordinal)
-                val background by animateColorAsState(if (on == false) p.surface else tint.tileSurface(dark), tween(160))
-                val glyph by animateColorAsState(if (on == false) p.muted else tint.tileGlyph(dark), tween(160))
+                val background by animateColorAsState(if (on == false) p.surface else p.tileSurface(dark), tween(160))
+                val glyph by animateColorAsState(if (on == false) p.muted else p.tileGlyph(dark), tween(160))
                 val semantics = Modifier.semantics {
                     if (value != null) stateDescription = value
                     if (on != null) {
@@ -119,9 +117,8 @@ internal fun SettingsScreen(
             PageTileRows(2, columns) { i, modifier ->
                 val tag = if (i == 0) "about" else "licences"
                 val route = if (i == 0) "about" else "notices"
-                val tint = rememberPalette(if (i == 0) Tier.EXPERT.ordinal else Tier.MEDIUM.ordinal)
                 PageTile(modifier.height(80.dp + 34.dp * (scale - 1f)), tag, tag,
-                    tint.tileSurface(dark), tint.tileGlyph(dark), padding = 10, iconSize = 24,
+                    p.tileSurface(dark), p.tileGlyph(dark), padding = 10, iconSize = 24,
                     onClick = { open(route) }) {
                     Label(stringResource(if (i == 0) R.string.about else R.string.licences),
                         titleSize, p.ink, bold = true, multiline = true)
@@ -169,10 +166,13 @@ internal fun ArchiveScreen(
                     R.string.archive_started -> "started"
                     else -> "unplayed"
                 }
-                val tint = rememberPalette(if (solved) Tier.EASY.ordinal else Tier.MEDIUM.ordinal)
                 val active = solved || started
                 PageTile(tileHeight, "archive:${index + 1}", glyph,
-                    if (active) tint.tileSurface(dark) else p.surface, if (active) tint.tileGlyph(dark) else p.muted,
+                    when {
+                        solved -> lerp(p.surface, p.accent, if (dark) .24f else .75f)
+                        active -> p.tileSurface(dark)
+                        else -> p.surface
+                    }, if (active) (if (solved) p.ink else p.tileGlyph(dark)) else p.muted,
                     padding = tilePadding, iconSize = 24, onClick = { open("archive:$index") }) {
                     Label(stringResource(R.string.level_number, index + 1), 18, p.ink, bold = true,
                         autoSize = TextAutoSize.StepBased(13.sp, 18.sp, .5.sp))
@@ -188,11 +188,11 @@ internal fun ArchiveScreen(
 internal class ResultTile(val caption: Int, val value: Int, val pop: State<Float>? = null, val format: (Int) -> String)
 
 @Composable
-internal fun ResultTiles(tiles: List<ResultTile>, p: Palette, tint: Palette, entrance: State<Float>) {
+internal fun ResultTiles(tiles: List<ResultTile>, p: Palette, entrance: State<Float>) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val columns = if (maxWidth < 76.dp * scale * tiles.size) 2 else tiles.size
-        val fill = tint.tileSurface(LocalGameSettings.current.dark())
+        val fill = p.tileSurface(LocalGameSettings.current.dark())
         PageTileRows(tiles.size, columns) { i, modifier ->
             val tile = tiles[i]
             Column(modifier.graphicsLayer { tile.pop?.let { uniformScale(it.value) } }

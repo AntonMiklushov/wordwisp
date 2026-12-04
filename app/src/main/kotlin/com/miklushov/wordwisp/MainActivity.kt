@@ -79,6 +79,7 @@ internal fun AssetManager.readEngine(language: String): Engine {
 }
 
 internal const val LANGUAGE_KEY = "game-language"
+private const val DIFFICULTY_KEY = "difficulty"
 internal const val PROGRESS_PREFS = "wordwisp"
 internal const val ENDLESS_SALT_KEY = "endless-salt"
 private const val SESSION_GENERATION = "session-generation"
@@ -264,6 +265,11 @@ internal class ProgressStore(
 
     fun settings() = GameSettings(prefs.getBoolean("tapMode", false), prefs.getBoolean("sound", true),
         prefs.getBoolean("haptics", true), prefs.getString("theme", "system") ?: "system")
+
+    fun difficulty() = Tier.entries.firstOrNull { it.name == prefs.getString(DIFFICULTY_KEY, null) } ?: Tier.MEDIUM
+
+    // One value for the device: both languages share it.
+    fun saveDifficulty(tier: Tier) = prefs.edit().putString(DIFFICULTY_KEY, tier.name).apply()
 
     fun saveSettings(settings: GameSettings) = prefs.edit().putBoolean("tapMode", settings.tapMode)
         .putBoolean("sound", settings.sound).putBoolean("haptics", settings.haptics)

@@ -28,8 +28,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
+import java.time.format.TextStyle as DateTextStyle
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.dailyIndex
 import com.miklushov.wordwisp.launchDate
@@ -48,7 +57,8 @@ private data class DailyPreview(val cells: Set<Cell>, val filled: Set<Cell>, val
 
 @Composable
 internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, palette: Palette,
-                        solved: (Int) -> Boolean, open: (String) -> Unit) {
+                        solved: (Int) -> Boolean, difficulty: Tier, slider: Animatable<Float, AnimationVector1D>,
+                        choose: (Tier) -> Unit, open: (String) -> Unit) {
     val day = date.dailyIndex()
     val route = if (date < launchDate) "preview:0" else "daily:$day"
     val daily by key(engine, store, date) {
@@ -70,26 +80,32 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
     }
     val best = remember(store) { store.bloomScores().firstOrNull()?.score }
     val dark = LocalGameSettings.current.dark()
-    val tier = when (day % 7) {
-        0, 1 -> Tier.EASY
-        2, 3 -> Tier.MEDIUM
-        4, 5 -> Tier.HARD
-        else -> Tier.EXPERT
-    }
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(entrance) { entrance.animateTo(1f, tween(240, easing = LinearEasing)) }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("home-screen"), contentAlignment = Alignment.TopCenter) {
         val wide = maxWidth >= 600.dp
         val hero: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier.testTag("daily-card").tileEnter(entrance, 0f)) {
-                DailyCard(day, tier, daily?.getOrNull(), wide, dark, solved) { open("daily") }
+                DailyCard(day, daily?.getOrNull(), if (wide) minOf(236.dp, this@BoxWithConstraints.maxHeight * .35f) else 164.dp, palette, dark, solved) { open("daily") }
             }
         }
-        val tiles: @Composable (Modifier) -> Unit = { modifier ->
-            HomeTiles(store, best, palette, dark, wide, entrance, modifier, open)
+        val modes: @Composable (Modifier) -> Unit = { modifier ->
+            val index = store.endlessIndex(difficulty)
+            Column(modifier, Arrangement.spacedBy(16.dp)) {
+                Row(Modifier.height(IntrinsicSize.Max).tileEnter(entrance, .1f), Arrangement.spacedBy(12.dp)) {
+                    ModeTile("endless", R.string.endless, stringResource(R.string.home_level, index + 1), palette, dark,
+                        Modifier.weight(1f)) { open("endless:${difficulty.name}:$index") }
+                    ModeTile("bloom", R.string.bloom, best?.let { stringResource(R.string.home_best, it) }, palette, dark,
+                        Modifier.weight(1f)) { open("bloom") }
+                }
+                DifficultySlider(difficulty, slider, palette, dark, Modifier.tileEnter(entrance, .22f), choose)
+            }
+        }
+        val utilities: @Composable () -> Unit = {
+            Utilities(palette, Modifier.tileEnter(entrance, .34f), open)
         }
         Column(Modifier.widthIn(max = 1080.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = if (wide) 32.dp else 22.dp, vertical = if (wide) 38.dp else 12.dp),
+            .heightIn(min = this@BoxWithConstraints.maxHeight).padding(horizontal = if (wide) 32.dp else 22.dp, vertical = if (wide) 38.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             HomeRow(Modifier.heightIn(min = 48.dp)) {
                 Row(Modifier.padding(end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -103,10 +119,15 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
             }
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 hero(Modifier.weight(1f))
-                tiles(Modifier.weight(1f))
+                Column(Modifier.weight(1f), Arrangement.spacedBy(16.dp)) {
+                    modes(Modifier.fillMaxWidth())
+                    utilities()
+                }
             } else {
                 hero(Modifier.fillMaxWidth())
-                tiles(Modifier.fillMaxWidth())
+                modes(Modifier.fillMaxWidth())
+                Spacer(Modifier.weight(1f))
+                utilities()
             }
         }
     }
@@ -148,18 +169,17 @@ private fun HomeRow(modifier: Modifier = Modifier, arrangement: Arrangement.Hori
 }
 
 @Composable
-private fun DailyCard(day: Int, tier: Tier, data: DailyPreview?, wide: Boolean, dark: Boolean,
+private fun DailyCard(day: Int, data: DailyPreview?, preview: Dp, p: Palette, dark: Boolean,
                       solved: (Int) -> Boolean, play: () -> Unit) {
-    val p = rememberPalette(tier.ordinal)
     val ink = if (dark) p.ink else p.onAccent
     val surface = if (dark) lerp(p.surface, p.accent, .19f) else p.accent
     Column(Modifier.fillMaxWidth().menuClick("daily", onClick = play)
         .background(surface, RoundedCornerShape(28.dp)).padding(20.dp)) {
         Label(stringResource(R.string.daily_number, day + 1), 34, ink, bold = true, multiline = true)
-        Label(stringResource(R.string.daily_tier, weekday(day), tier.title()), 15, ink.copy(alpha = .87f), multiline = true)
+        Label(weekday(day, DateTextStyle.FULL_STANDALONE), 15, ink.copy(alpha = .87f), multiline = true)
         val opacity by animateFloatAsState(if (data == null) 0f else 1f, tween(145))
         val previewDescription = stringResource(R.string.daily_preview)
-        Canvas(Modifier.fillMaxWidth().height(if (wide) 236.dp else 164.dp).testTag("daily-preview")
+        Canvas(Modifier.fillMaxWidth().height(preview).testTag("daily-preview")
             .semantics { contentDescription = previewDescription }.graphicsLayer { alpha = opacity }) {
             drawGridPreview(data?.cells.orEmpty(), ink, 35.dp.toPx(), .61f) { cell, _ ->
                 if (cell in data?.filled.orEmpty()) 1f else 0f
@@ -225,60 +245,54 @@ internal fun DrawScope.drawGridPreview(
 }
 
 @Composable
-private fun HomeTiles(store: ProgressStore, best: Int?, p: Palette, dark: Boolean, wide: Boolean,
-                      entrance: Animatable<Float, *>, modifier: Modifier, open: (String) -> Unit) {
-    val gap = 12.dp
-    Column(modifier, Arrangement.spacedBy(gap)) {
-        Column(Modifier.fillMaxWidth().tileEnter(entrance, .1f).background(p.surface, homeTileShape)
-            .padding(14.dp), Arrangement.spacedBy(10.dp)) {
-            Label(stringResource(R.string.endless), 20, p.ink, Modifier.padding(start = 2.dp), bold = true, multiline = true)
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val spacing = 6.dp
-                val chipWidth = with(LocalDensity.current) { 12.sp.toDp() } * 4.5f + 10.dp
-                val columns = if (maxWidth >= chipWidth * 4 + spacing * 3) 4 else 2
-                FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(spacing), Arrangement.spacedBy(spacing),
-                    maxItemsInEachRow = columns) {
-                    for (tier in Tier.entries) {
-                        val index = store.endlessIndex(tier)
-                        val tint = rememberPalette(tier.ordinal)
-                        val background = if (dark) lerp(tint.surface, tint.accent, .16f) else lerp(tint.surface, tint.accent, .5f)
-                        val ink = if (dark) tint.ink else tint.onAccent
-                        Column(Modifier.weight(1f).menuClick("tier:${tier.name}") { open("endless:${tier.name}:$index") }
-                            .background(background, RoundedCornerShape(12.dp)).padding(5.dp),
-                            Arrangement.Center, Alignment.CenterHorizontally) {
-                            Label(tier.title(), 12, ink, bold = true, autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
-                            Label(stringResource(R.string.level_number, index + 1), 12, ink.copy(alpha = .85f), autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
+private fun ModeTile(name: String, label: Int, detail: String?, p: Palette, dark: Boolean, modifier: Modifier,
+                     open: () -> Unit) {
+    Column(modifier.fillMaxHeight().heightIn(min = 168.dp).menuClick("mode:$name", onClick = open)
+        .background(p.tileSurface(dark), RoundedCornerShape(26.dp)).padding(horizontal = 14.dp, vertical = 16.dp),
+        Arrangement.SpaceBetween) {
+        HomeGlyph(name, p.tileGlyph(dark), Modifier.size(60.dp))
+        Column(Modifier.padding(top = 8.dp)) {
+            Label(stringResource(label), 20, p.ink, bold = true, multiline = true, autoSize = WholeWords(20))
+            if (detail != null) Label(detail, 13, p.muted, multiline = true, autoSize = WholeWords(13))
+        }
+    }
+}
+
+@Composable
+private fun Utilities(p: Palette, modifier: Modifier, open: (String) -> Unit) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 260.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) 4 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (row in listOf("custom" to R.string.custom_grid, "archive" to R.string.archive,
+                "stats" to R.string.stats, "settings" to R.string.settings).chunked(columns)) {
+                Row(Modifier.fillMaxWidth()) {
+                    for ((name, label) in row) {
+                        Column(Modifier.weight(1f).menuClick(name) { open(name) },
+                            Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+                            Box(Modifier.size(50.dp).background(p.surface, CircleShape), contentAlignment = Alignment.Center) {
+                                HomeGlyph(name, p.ink, Modifier.size(24.dp))
+                            }
+                            Label(stringResource(label), 12, p.ink, bold = true, multiline = true,
+                                autoSize = WholeWords(12), textAlign = TextAlign.Center)
                         }
                     }
                 }
             }
         }
-        Row(Modifier.tileEnter(entrance, .22f), Arrangement.spacedBy(gap)) {
-            for ((name, label) in listOf("bloom" to R.string.bloom, "custom" to R.string.custom_grid)) {
-                val bloom = name == "bloom"
-                val tint = rememberPalette(if (bloom) Tier.HARD.ordinal else Tier.EXPERT.ordinal)
-                Column(Modifier.weight(1f).heightIn(min = if (wide) 126.dp else 96.dp)
-                    .menuClick("mode:$name") { open(name) }.background(tint.tileSurface(dark), homeTileShape).padding(13.dp),
-                    Arrangement.spacedBy(4.dp)) {
-                    HomeGlyph(name, tint.tileGlyph(dark), Modifier.size(31.dp))
-                    HomeRow {
-                        Label(stringResource(label), 16, p.ink, bold = true, multiline = true)
-                        if (bloom && best != null) Label(stringResource(R.string.home_best, best), 11, p.ink, multiline = true)
-                    }
-                }
-            }
+    }
+}
+
+/** The largest size, up to [max], at which no line breaks inside a word. */
+internal data class WholeWords(val max: Int) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        for (size in max downTo 7) {
+            val layout = performLayout(constraints, text, size.sp)
+            if (!layout.hasVisualOverflow && (1 until layout.lineCount).none { line ->
+                    val at = layout.getLineStart(line)
+                    text[at - 1].isLetterOrDigit() && text[at].isLetterOrDigit()
+                }) return size.sp
         }
-        HomeRow(Modifier.tileEnter(entrance, .34f), Arrangement.SpaceEvenly) {
-            for ((name, label) in listOf("archive" to R.string.archive, "stats" to R.string.stats, "settings" to R.string.settings)) {
-                Column(Modifier.menuClick(name) { open(name) }.padding(horizontal = 8.dp),
-                    Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally) {
-                    Box(Modifier.size(48.dp).background(p.surface, CircleShape), contentAlignment = Alignment.Center) {
-                        HomeGlyph(name, p.ink, Modifier.size(24.dp))
-                    }
-                    Label(stringResource(label), 12, p.ink, bold = true, multiline = true)
-                }
-            }
-        }
+        return 6.sp
     }
 }
 
@@ -289,14 +303,16 @@ internal fun HomeGlyph(name: String, ink: Color, modifier: Modifier) = Canvas(mo
         val line = Stroke(1.65f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val center = Offset(12f, 12f)
         when (name) {
-            "mark" -> {
-                val arc = Path().apply { moveTo(3.5f, 15.5f); cubicTo(6f, 6f, 15f, 3f, 20.5f, 10.5f) }
-                drawPath(arc, ink, style = Stroke(2.6f, cap = StrokeCap.Round))
-                drawCircle(ink, 3.2f, Offset(4f, 14.8f))
-                drawCircle(ink, 4f, Offset(10.6f, 7.4f))
-                drawCircle(ink, 3f, Offset(17.2f, 7.5f))
-                drawCircle(ink, 2.45f, Offset(20.5f, 10.5f))
-            }
+            // Five round drops joined by necks into one W.
+            "mark" -> drawPath(wordmarkPath, ink)
+            "endless" -> drawPath(Path().apply {
+                moveTo(12f, 12f)
+                cubicTo(9.5f, 8.8f, 8.2f, 7.8f, 6.3f, 7.8f); cubicTo(3.9f, 7.8f, 2f, 9.7f, 2f, 12f)
+                cubicTo(2f, 14.3f, 3.9f, 16.2f, 6.3f, 16.2f); cubicTo(8.2f, 16.2f, 9.5f, 15.2f, 12f, 12f)
+                cubicTo(14.5f, 8.8f, 15.8f, 7.8f, 17.7f, 7.8f); cubicTo(20.1f, 7.8f, 22f, 9.7f, 22f, 12f)
+                cubicTo(22f, 14.3f, 20.1f, 16.2f, 17.7f, 16.2f); cubicTo(15.8f, 16.2f, 14.5f, 15.2f, 12f, 12f)
+                close()
+            }, ink, style = Stroke(2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             "bloom" -> {
                 drawCircle(ink, 5.8f, Offset(7f, 15f))
                 drawCircle(ink, 4.7f, Offset(16.3f, 15.8f))
@@ -383,4 +399,33 @@ internal fun HomeGlyph(name: String, ink: Color, modifier: Modifier) = Canvas(mo
             }
         }
     }
+}
+
+// Drop centres and radius in the 24 unit glyph box.
+private val wordmarkPath: Path by lazy {
+    val drops = listOf(Offset(3.2f, 6f), Offset(7.4f, 18f), Offset(12f, 9f), Offset(16.6f, 18f), Offset(20.8f, 6f))
+    val radius = 3f
+    var shape = Path()
+    for ((from, to) in drops.zipWithNext()) {
+        val axis = (to - from) / (to - from).getDistance()
+        val side = Offset(-axis.y, axis.x)
+        val middle = (from + to) / 2f
+        fun point(base: Offset, across: Float, along: Float = 0f) = base + side * across + axis * along
+        val neck = Path().apply {
+            fun move(p: Offset) = moveTo(p.x, p.y)
+            fun curve(a: Offset, b: Offset, c: Offset) = cubicTo(a.x, a.y, b.x, b.y, c.x, c.y)
+            move(point(from, radius * .95f, radius * .3f))
+            curve(point(from, radius * .6f, radius * 1.2f), point(middle, radius * .6f, -radius), point(middle, radius * .6f))
+            curve(point(middle, radius * .6f, radius), point(to, radius * .6f, -radius * 1.2f), point(to, radius * .95f, -radius * .3f))
+            val back = point(to, -radius * .95f, -radius * .3f)
+            lineTo(back.x, back.y)
+            curve(point(to, -radius * .6f, -radius * 1.2f), point(middle, -radius * .6f, radius), point(middle, -radius * .6f))
+            curve(point(middle, -radius * .6f, -radius), point(from, -radius * .6f, radius * 1.2f), point(from, -radius * .95f, radius * .3f))
+            close()
+        }
+        for (piece in listOf(neck, Path().apply { addOval(Rect(from, radius)) }, Path().apply { addOval(Rect(to, radius)) })) {
+            shape = Path.combine(PathOperation.Union, shape, piece)
+        }
+    }
+    shape
 }

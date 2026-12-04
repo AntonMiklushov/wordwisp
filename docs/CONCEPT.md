@@ -68,7 +68,8 @@ Controls besides tracing:
 
 ### Endless
 
-- The player picks a tier: Easy, Medium, Hard, or Expert.
+- The player picks a tier on the Home difficulty slider: Easy, Medium, Hard,
+  or Expert. Medium is the default.
 - Each install has its own unbounded ladder for each tier and language.
   A saved random seed varies root order and layouts and carries over with
   device transfer. The number counts games in that tier, starting at 1.
@@ -355,8 +356,8 @@ asset.
 - **Shapes only.** Circles, rounded squares, and strokes with round caps.
   Flat color with no gradients, textures, or images. Shadows are avoided.
 - **Generated pastel palette.** One neutral background and ink, plus one
-  soft accent hue per tier and per weekday (mint, periwinkle, mauve,
-  peach). Colors come from an OKLCH generator with high lightness and low
+  soft accent hue per tier (mint, periwinkle, mauve, peach). The chosen
+  difficulty sets the hue of every screen; no screen mixes tier hues. Colors come from an OKLCH generator with high lightness and low
   chroma, never neon. Filled surfaces are pastel with dark ink on top. A
   slightly deeper tone of the same hue is used for strokes and small
   marks. Contrast stays AA in both themes. Light and dark themes are both
@@ -519,8 +520,13 @@ Candidate metrics, to be tuned against levels the owner rates:
 
 ## Screens
 
-- **Home:** daily card (number, weekday, streak), Endless with tier
-  picker, Bloom, Custom grid, Stats, Settings.
+- **Home:** the W mark of drops and the streak, the daily card (number,
+  weekday, silhouette, week), two equal tiles for Endless (level of the
+  chosen tier) and Bloom (best score), the difficulty slider, and a row of
+  round buttons: Custom grid, Archive, Stats, Settings. Wide windows put the
+  Daily in the left column. The slider is one saved value for both
+  languages; its thumb follows the finger, the hue follows the thumb, and a
+  release springs to the nearest stop.
 - **Grid editor:** draw a shape, see rule violations live, generate,
   share or enter a shape code.
 - **Game:** grid, current word, wheel, Shuffle, Hint (not in Daily or

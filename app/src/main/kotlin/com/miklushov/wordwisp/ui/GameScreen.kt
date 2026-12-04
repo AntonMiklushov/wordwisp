@@ -155,9 +155,12 @@ internal fun App(
             if (screen == "tutorial") closeTutorial() else home()
         }
     }
+    var difficulty by remember(prefs) { mutableStateOf(store.difficulty()) }
+    val slider = remember(prefs) { Animatable(difficulty.ordinal.toFloat()) }
+    val hue = remember(slider) { derivedStateOf { hueAt(slider.value) } }
     CompositionLocalProvider(LocalResources provides resources,
-        LocalGameSettings provides settings, LocalFeedback provides feedback) {
-        val palette = rememberPalette(Tier.MEDIUM.ordinal)
+        LocalGameSettings provides settings, LocalFeedback provides feedback, LocalHue provides hue) {
+        val palette = rememberPalette()
         val activity = LocalActivity.current
         val dark = settings.dark()
         SideEffect {
@@ -185,7 +188,8 @@ internal fun App(
                 "tutorial" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
                 else TutorialScreen(engine, palette, closeTutorial)
                 "home" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
-                else HomeScreen(engine, store, date, palette, solved = store::hasDailyResult) { destination ->
+                else HomeScreen(engine, store, date, palette, solved = store::hasDailyResult, difficulty = difficulty,
+                    slider = slider, choose = { store.saveDifficulty(it); difficulty = it }) { destination ->
                     if (destination == "daily") {
                         val launch = today()
                         open(if (launch < launchDate) "preview:0" else "daily:${launch.dailyIndex()}")
@@ -381,7 +385,6 @@ private fun PuzzleScreen(
                     navigate("endless:${tier.name}:${index + 1}")
                 }
             }) {
-                val tint = rememberPalette(level.tier.ordinal)
                 Label(subtitle, 17, palette.muted, multiline = true)
                 // Every result has all its words, so the tiles show what varies.
                 ResultTiles(listOfNotNull(
@@ -389,10 +392,10 @@ private fun PuzzleScreen(
                     ResultTile(R.string.result_bonus, progress.bonusCount) { "+$it" },
                     ResultTile(R.string.result_time, solved.seconds.toInt()) { it.toLong().minutesSeconds() },
                     ResultTile(R.string.stats_streak, solved.streak, streakPop.asState()) { "$it" }.takeIf { kind == "daily" },
-                ), palette, tint, entrance.asState())
+                ), palette, entrance.asState())
                 if (roomy) {
                     val shape = remember(level) { level.words.flatMapTo(mutableSetOf(), Placed::cells) }
-                    val ink = tint.tileGlyph(LocalGameSettings.current.dark())
+                    val ink = palette.tileGlyph(LocalGameSettings.current.dark())
                     Canvas(Modifier.fillMaxWidth().height(132.dp)) {
                         drawGridPreview(shape, ink, 26.dp.toPx()) { _, diagonal -> entrance.value.phase(diagonal, .03f) }
                     }
@@ -434,12 +437,12 @@ private fun Loading(result: Result<*>?, unavailable: Int) =
 
 @Composable
 internal fun Loading(message: Int, failure: Throwable? = null) {
-    val p = rememberPalette(Tier.MEDIUM.ordinal)
+    val p = rememberPalette()
     // A load that finishes quickly never shows the label.
     val shown = eventMotion(Unit, 0f, 1f, tween(180, delayMillis = 240), initial = 0f)
     Column(Modifier.fillMaxSize().background(p.bg).graphicsLayer { alpha = shown.value },
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Label(stringResource(message), 17, p.ink, if (message == R.string.loading) Modifier.testTag("loading") else Modifier)
+        Label(stringResource(message), 17, p.muted, if (message == R.string.loading) Modifier.testTag("loading") else Modifier)
         if (failure != null) Label(failure.javaClass.simpleName, 13, p.muted)
     }
 }
@@ -532,7 +535,7 @@ private fun LanguagePicker(p: Palette, choose: (String) -> Unit) {
 }
 
 @Composable
-internal fun weekday(index: Int) = dailyDate(index).dayOfWeek.getDisplayName(DateTextStyle.SHORT,
+internal fun weekday(index: Int, style: DateTextStyle = DateTextStyle.SHORT) = dailyDate(index).dayOfWeek.getDisplayName(style,
     LocalResources.current.configuration.locales[0])
 
 @Composable
@@ -1107,12 +1110,26 @@ internal data class Palette(
     } else lerp(ink, onAccent, fill)
 }
 
+// Expert's 45 degrees is written as 405, so that the slider reaches it through pink.
+private val tierHues = floatArrayOf(165f, 250f, 315f, 405f)
+
+/** The hue at a slider position from 0 (Easy) to 3 (Expert). */
+internal fun hueAt(position: Float): Float {
+    val at = position.coerceIn(0f, 3f)
+    val low = at.toInt().coerceAtMost(2)
+    return tierHues[low] + (tierHues[low + 1] - tierHues[low]) * (at - low)
+}
+
+internal val LocalHue = staticCompositionLocalOf<State<Float>?> { null }
+
 @Composable
-internal fun rememberPalette(tier: Int): Palette {
+internal fun rememberPalette(tier: Int = Tier.MEDIUM.ordinal): Palette {
+    // The app's difficulty decides the hue; a board shown on its own takes its level's tier.
+    val degrees = LocalHue.current?.value ?: tierHues[tier]
     // A theme switch blends the colors instead of snapping.
     val shade by animateFloatAsState(if (LocalGameSettings.current.dark()) 1f else 0f, tween(180))
-    return remember(tier, shade) {
-        val hue = listOf(165, 250, 315, 45)[tier] * PI / 180
+    return remember(degrees, shade) {
+        val hue = degrees * PI / 180
         fun color(l: Float, c: Float) =
             Color(l, c * cos(hue).toFloat(), c * sin(hue).toFloat(), colorSpace = ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
         val dark = listOf(color(.17f, .009f), color(.215f, .011f), color(.51f, .013f), color(.94f, .006f),

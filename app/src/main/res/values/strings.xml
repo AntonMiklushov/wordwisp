@@ -128,7 +128,6 @@
     <string name="result_hints">Hints</string>
     <string name="result_bonus">Bonus</string>
     <string name="result_time">Time</string>
-    <string name="daily_tier">%1$s · %2$s</string>
     <plurals name="streak">
         <item quantity="one">Streak %1$d</item>
         <item quantity="other">Streak %1$d</item>
@@ -156,4 +155,6 @@
     <string name="game_menu">Menu</string>
     <string name="menu_restart">Start over</string>
     <string name="menu_home">Main menu</string>
+    <string name="home_level">level %1$d</string>
+    <string name="difficulty">Difficulty</string>
 </resources>
