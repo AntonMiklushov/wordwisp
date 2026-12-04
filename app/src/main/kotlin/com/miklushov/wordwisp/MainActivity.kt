@@ -179,6 +179,31 @@ internal class ProgressStore(
             val board = prefs.all
             val edit = prefs.edit()
             if (language != null && board[LANGUAGE_KEY] != language) edit.putString(LANGUAGE_KEY, language)
+            // Boards saved by another generator version go; results and counters stay.
+            // The version is the last field of an encoded level; 0.6.5 wrote none.
+            fun stale(name: String, level: JSONArray.() -> JSONArray) =
+                runCatching { JSONArray(board[name] as String).level().optInt(9) != GEN_VERSION }.getOrDefault(false)
+            val old = mutableSetOf<String>()
+            for (name in board.keys) {
+                val code = if (name.startsWith("ru:")) "ru:" else ""
+                val key = name.removePrefix(code)
+                if (key == "custom-editor:fill" && stale(name) { getJSONArray(0) }) old += name
+                if (!key.startsWith("level:") || !stale(name) { this }) continue
+                val route = key.removePrefix("level:")
+                old += listOf(name, "${code}progress:$route", "${code}elapsed:$route")
+                if (route.startsWith("daily:")) continue
+                old += "${code}result:$route"
+                // A solved Endless level that Next had not left yet is counted as passed.
+                for (tier in Tier.entries) {
+                    val counter = "${code}index:${tier.name}"
+                    val index = prefs.getInt(counter, 0)
+                    if (route == "endless:${tier.name}:$index" && "${code}result:$route" in board) {
+                        edit.putInt(counter, index + 1)
+                        old += counter
+                    }
+                }
+            }
+            old.filterNot { "index:" in it }.forEach(edit::remove)
             val unfinished = board.keys.filter { name ->
                 val key = name.removePrefix("ru:")
                 val prefix = name.removeSuffix(key)
@@ -209,7 +234,7 @@ internal class ProgressStore(
             }
             val bloomChanges = bloomKeys + listOf(SESSION_GENERATION, "migrated")
             if (separate && !bloomEdit.commitOrRestore(bloomPrefs, bloom, bloomChanges)) return@synchronized
-            val boardChanges = unfinished + LANGUAGE_KEY + if (separate) legacy else bloomChanges
+            val boardChanges = unfinished + old + LANGUAGE_KEY + if (separate) legacy else bloomChanges
             edit.commitOrRestore(prefs, board, boardChanges)
         }
     }
@@ -337,7 +362,12 @@ internal class ProgressStore(
     }
 
     private fun savedProgress(key: String) = read("progress:$key", GameProgress::decode)
-    fun progress(key: String, level: Level) = savedProgress(key) ?: GameProgress(level.reveal.toSet())
+    fun progress(key: String, level: Level): GameProgress {
+        val saved = savedProgress(key) ?: GameProgress(level.reveal.toSet())
+        // A finished Daily is shown filled, also when its grid is newer than the saved letters.
+        return if (key.startsWith("daily:") && result(key) != null)
+            saved.copy(revealed = level.words.flatMapTo(HashSet()) { it.cells() }) else saved
+    }
     fun saveProgress(key: String, progress: GameProgress, route: String, millis: Long) = inSession {
         prefs.edit().putString(prefKey("progress:$key"), progress.encode()).putString(prefKey("active-board"), route)
             .putLong(prefKey("elapsed:$key"), millis).apply()
@@ -606,7 +636,7 @@ private fun json(vararg values: Any?) = JSONArray(values.asList())
 internal fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1), getString(2), getJSONArray(3).placedWords(),
     getJSONArray(4).cells(), getJSONArray(5).ints(), getDouble(6), getInt(7), getInt(8))
 internal fun Level.encode() = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),
-    JSONArray(autoFound), difficulty, step, ops).toString()
+    JSONArray(autoFound), difficulty, step, ops, GEN_VERSION).toString()
 
 private fun BloomSave.pack() = with(run) {
     json(seed, stage.pack(), startedAt, hp, flow, at, score, JSONArray(found), JSONArray(solved),
