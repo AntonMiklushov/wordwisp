@@ -32,11 +32,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Until the file is read, an entry has its word and no text yet.
-private data class Definition(val heading: String, val text: String?, val read: Boolean = true)
+private data class Definition(val heading: String, val text: String?)
 
 /** Reads the sorted `word, source, text` lines only as far as the last wanted word; absent words are absent. */
 private fun AssetManager.lines(language: String, wanted: Set<String>): Map<String, Pair<String, String>> {
@@ -157,17 +155,16 @@ internal fun DefinitionLayer(
         val assets = LocalContext.current.assets
         val moves = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
         LaunchedEffect(ask) {
-            if (ask != null) {
-                opener = view.accessibilityFocus()
-                // The card opens with its words at once; the texts follow when the file is read.
-                motion.snapTo(0f)
-                shown = ask to ask.words.map { Definition(it.lowercase(), null, read = false) }
-                launch { withContext(FadeDuration) { motion.animateTo(1f, tween(160)) } }
-                shown = ask to offMain { assets.definitions(language, ask.words) }
-            } else {
-                withContext(FadeDuration) { motion.animateTo(0f, tween(130)) }
-                shown = null
-                card = Rect.Zero
+            // Asked before the read, while TalkBack is still where the tap was.
+            if (ask != null) opener = view.accessibilityFocus()
+            // The new card opens finished, so its text is read while the old one leaves.
+            val read = ask?.let { async { offMain { assets.definitions(language, it.words) } } }
+            if (shown != null) withContext(FadeDuration) { motion.animateTo(0f, tween(130)) }
+            shown = null
+            card = Rect.Zero
+            if (read != null) {
+                shown = ask to read.await()
+                withContext(FadeDuration) { motion.animateTo(1f, tween(160)) }
             }
         }
         shown?.let { (at, entries) ->
@@ -219,18 +216,14 @@ private fun Placed(ask: Ask, placed: (Rect) -> Unit, content: @Composable () -> 
             } ?: window
         }
         val width = minOf(wanted, area.width).roundToInt()
-        // The text arrives after the card, so its top must not depend on its height.
-        // shortcut: a card not below its word keeps 140 dp per word and scrolls past it.
-        val under = word != null && area.top >= word.center.y
-        val most = if (under) area.height else minOf(area.height, enough * ask.words.size)
-        val card = measurables.single().measure(Constraints(width, width, 0, most.roundToInt()))
+        val card = measurables.single().measure(Constraints(width, width, 0, area.height.roundToInt()))
         // Centred on the screen, as in the approved picture, unless the free area is beside the word.
         val x = (window.center.x - width / 2f).coerceIn(area.left, maxOf(area.left, area.right - width))
         val y = when {
-            word == null -> area.center.y - most / 2
-            under -> area.top
-            area.bottom <= word.center.y -> area.bottom - most
-            else -> (word.center.y - most / 2).coerceIn(area.top, maxOf(area.top, area.bottom - most))
+            word == null -> area.center.y - card.height / 2f
+            area.top >= word.center.y -> area.top
+            area.bottom <= word.center.y -> area.bottom - card.height
+            else -> (word.center.y - card.height / 2f).coerceIn(area.top, maxOf(area.top, area.bottom - card.height))
         }
         placed(Rect(x, y, x + card.width, y + card.height))
         layout(constraints.maxWidth, constraints.maxHeight) { card.place(x.roundToInt(), y.roundToInt()) }
@@ -254,11 +247,8 @@ private fun DefinitionCard(entries: List<Definition>, p: Palette, modifier: Modi
             entries.forEachIndexed { i, entry ->
                 if (i > 0) Spacer(Modifier.height(4.dp))
                 Label(entry.heading, 20, p.ink, Modifier.testTag("definition-word"), bold = true, multiline = true)
-                if (entry.read) {
-                    val fade = eventMotion(Unit, 0f, 1f, tween(120), initial = 0f)
-                    Label(entry.text ?: none, 16, if (entry.text == null) p.muted else p.ink,
-                        Modifier.testTag("definition-text").graphicsLayer { alpha = fade.value }, multiline = true)
-                }
+                Label(entry.text ?: none, 16, if (entry.text == null) p.muted else p.ink,
+                    Modifier.testTag("definition-text"), multiline = true)
             }
         }
     }
