@@ -37,9 +37,12 @@ private data class Definition(val heading: String, val text: String?, val read: 
 private fun AssetManager.lines(language: String, wanted: Set<String>): Map<String, Pair<String, String>> {
     val last = wanted.maxOrNull() ?: return emptyMap()
     val path = if (language == "ru") "ru/definitions.bin" else "definitions.bin"
-    return GZIPInputStream(open(path)).bufferedReader().useLines { lines ->
-        lines.map { it.split('\t', limit = 3) }.takeWhile { it[0] <= last }
-            .filter { it[0] in wanted }.associate { it[0] to (it[1] to it[2]) }
+    // The outer `use` closes the asset even when the gzip header cannot be read.
+    return open(path).use { file ->
+        GZIPInputStream(file).bufferedReader().useLines { lines ->
+            lines.map { it.split('\t', limit = 3) }.takeWhile { it[0] <= last }
+                .filter { it[0] in wanted }.associate { it[0] to (it[1] to it[2]) }
+        }
     }
 }
 
@@ -81,14 +84,22 @@ private data class Ask(val words: List<String>, val word: List<Rect>, val keep: 
 internal class Definitions {
     private var ask by mutableStateOf<Any?>(null)
     val open get() = ask != null
-    fun show(words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null) { ask = Ask(words, word, keep) }
+    // The card the current touch has just closed.
+    internal var dropped: Any? = null
+    /** Opens the card of [words], or closes it when it is the one open; returns the sound of that press. */
+    fun show(words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null): Beat {
+        val same = ((ask ?: dropped) as Ask?)?.words == words
+        dropped = null
+        ask = if (same) null else Ask(words, word, keep)
+        return if (same) Beat.Back else Beat.Select
+    }
     fun close() { ask = null }
     internal val current get() = ask
 }
 
 /**
  * The card over [content]. Any touch outside it closes it and still reaches what is under it;
- * [quiet] tells where that target gives its own feedback.
+ * [quiet] tells where that target gives its own feedback. A change of size closes it too.
  */
 @Composable
 internal fun DefinitionLayer(
@@ -107,11 +118,17 @@ internal fun DefinitionLayer(
     BoxWithConstraints(modifier.pointerInput(definitions) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (definitions.open && !card.contains(down.position)) {
-                if (currentQuiet(down.position)) definitions.close() else close()
-            }
+            if (card.contains(down.position)) return@awaitEachGesture
+            definitions.dropped = definitions.current
+            definitions.close()
+            do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
+            // A tap on a word has taken `dropped` by now and sounds for itself.
+            if (definitions.dropped != null && !currentQuiet(down.position)) feedback(Beat.Back, 0)
+            definitions.dropped = null
         }
     }) {
+        // The card was placed for this size.
+        LaunchedEffect(constraints) { definitions.close() }
         content()
         BackHandler(definitions.open, ::close)
         val ask = definitions.current as Ask?

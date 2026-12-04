@@ -408,9 +408,8 @@ private fun PuzzleScreen(
                 ), palette, entrance.asState())
                 if (roomy) SolvedGrid(level, gridHeight, palette, entrance.asState()) { words, grid, cells ->
                     val outer = layer ?: return@SolvedGrid
-                    feedback(Beat.Select, 0)
                     val origin = outer.localBoundingBoxOf(grid, false).topLeft
-                    definitions.show(words, cells.map { it.translate(origin) })
+                    feedback(definitions.show(words, cells.map { it.translate(origin) }), 0)
                 }
                 if (progress.bonus.isNotEmpty()) BonusWords(progress.bonus, palette,
                     Modifier.fillMaxWidth().testTag("result-bonus")
@@ -678,7 +677,6 @@ internal fun PlayGame(
         var picking by rememberSaveable { mutableStateOf(false) }
         val definitions = remember { Definitions() }
         var playBounds by remember { mutableStateOf(Rect.Zero) }
-        var solvedBounds by remember { mutableStateOf(emptyList<Rect>()) }
         var touching by remember { mutableStateOf(false) }
         LaunchedEffect(level.words, picking, completed, menu.mounted) { definitions.close() }
         var pulse by remember(level.words) { mutableStateOf(0 to emptyList<Cell>()) }
@@ -750,7 +748,7 @@ internal fun PlayGame(
         var origin by remember { mutableStateOf(Offset.Zero) }
         DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg)
             .onGloballyPositioned { origin = it.positionInWindow() },
-            quiet = { at -> playBounds.contains(at) || solvedBounds.any { it.contains(at) } }) {
+            quiet = { playBounds.contains(it) }) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight
@@ -841,10 +839,9 @@ internal fun PlayGame(
             val playRect = with(density) {
                 Rect(playX.toPx(), playY.toPx(), width.toPx(), (playY + play.height).toPx())
             }
-            SideEffect {
-                playBounds = playRect
-                solvedBounds = found.filled.map(::bounds)
-            }
+            SideEffect { playBounds = playRect }
+            // A fold or a moving camera would leave the card over the word or the wheel.
+            LaunchedEffect(camera, playRect) { definitions.close() }
             // A crossing shows every found word through it, and no other.
             fun define(cell: Cell) {
                 if (picking || finishing()) return
@@ -852,9 +849,8 @@ internal fun PlayGame(
                     level.words[it].word in found.names && cell in wordCells[it]
                 }
                 if (words.isEmpty()) return
-                feedback(Beat.Select, 0)
-                definitions.show(words.map { level.words[it].word },
-                    words.flatMap { wordCells[it] }.map(::bounds), playBounds)
+                feedback(definitions.show(words.map { level.words[it].word },
+                    words.flatMap { wordCells[it] }.map(::bounds), playBounds), 0)
             }
             Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
                 flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,
@@ -941,8 +937,7 @@ internal fun PlayGame(
                 properties = PopupProperties(focusable = true)) {
                 BonusWords(progress.bonus, p, language = level.language, define = {
                     showBonus = false
-                    feedback(Beat.Select, 0)
-                    definitions.show(listOf(it), keep = playRect)
+                    feedback(definitions.show(listOf(it), keep = playRect), 0)
                 }, modifier = Modifier.widthIn(min = 160.dp, max = 340.dp).heightIn(max = height * .7f)
                     .graphicsLayer {
                         alpha = bonusShown.value
