@@ -92,6 +92,7 @@ class F60SessionVerifyTest {
         }
         tap("mode:bloom")
         await("hp")
+        val outgoingHp = motionTag("hp").fetchSemanticsNode().id
         tap("game-menu")
         mainClock.autoAdvance = false
         try {
@@ -105,13 +106,19 @@ class F60SessionVerifyTest {
         } finally {
             mainClock.autoAdvance = true
         }
-        waitUntil(timeoutMillis = 10_000) {
-            motionTagExists(target) || motionTagExists("bloom-result")
+        if (target == "hp") {
+            waitUntil("A fresh Bloom run is saved and displayed", timeoutMillis = 10_000) {
+                val run = runBlocking { store.bloom() }?.run
+                run != null && run.seed != fixture.run.seed && run.ended == null &&
+                    onAllNodesWithTag("hp", useUnmergedTree = true).fetchSemanticsNodes().any { it.id != outgoingHp }
+            }
+            assertNotEquals(fixture.run.seed, runBlocking { store.bloom()?.run?.seed })
+        } else {
+            waitUntil(timeoutMillis = 10_000) {
+                motionTagExists(target) || motionTagExists("bloom-result")
+            }
         }
         motionTag(target).assertExists("The accepted $action should finish even if HP hits zero during its exit")
-        if (target == "hp") {
-            assertNotEquals(fixture.run.seed, runBlocking { store.bloom()?.run?.seed })
-        }
         assertEquals(listOf(BloomScore(175, today.toString())), store.bloomScores())
     }
 
