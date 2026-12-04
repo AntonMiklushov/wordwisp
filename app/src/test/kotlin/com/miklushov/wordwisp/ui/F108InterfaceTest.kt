@@ -2,8 +2,16 @@ package com.miklushov.wordwisp.ui
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Insets
 import android.graphics.Rect as AndroidRect
+import android.view.DisplayCutout
+import android.view.View
+import android.view.WindowInsets
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +23,10 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowInfoTrackerDecorator
@@ -206,10 +217,46 @@ class F108InterfaceTest {
             onNodeWithText("Bonus words", useUnmergedTree = true).assertIsDisplayed()
         }
 
-    @Test fun pickingLeavesOverlappingHintTouchable() =
-        tapOverlappingControl(F101Window(320, 140, 1f, "en"), expertEdgeLevel, "hint") {
+    @Test fun pickingLeavesOverlappingHintTouchableAtTallestMeasuredOverlap() =
+        tapInsetHint(F101Window(224, 287, 1f, "en"), Insets.of(48, 32, 48, 0))
+
+    @Test fun pickingLeavesOverlappingHintTouchableAtLargestMeasuredArea() =
+        tapInsetHint(F101Window(660, 227, 1f, "en"), Insets.of(0, 32, 0, 48))
+
+    private fun tapInsetHint(window: F101Window, inset: Insets) = f101Window(window) { prefs ->
+        val host = requireNotNull(activity)
+        val engine = host.assets.readEngine("en")
+        val store = ProgressStore(prefs)
+        val route = "endless:EXPERT:0"
+        store.rememberLevel(route, expertEdgeLevel, route)
+        lateinit var view: View
+        runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
+        setContent {
+            val currentView = LocalView.current
+            SideEffect { view = currentView }
+            App(engine, prefs, today = { launchDate.plusDays(5) })
+        }
+        waitUntilAtLeastOneExists(hasTestTag("game"), 5_000)
+        runOnUiThread {
+            val bars = WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
+            val windowInsets = WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, inset.top, 0, 0))
+                .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, inset.right, inset.bottom))
+                .setVisible(bars, true)
+            if (inset.left > 0) {
+                windowInsets.setDisplayCutout(DisplayCutout(Insets.of(inset.left, 0, 0, 0),
+                    AndroidRect(0, 110, inset.left, 170), null, null, null))
+            }
+            view.dispatchApplyWindowInsets(windowInsets.build())
+        }
+        assertEquals("Safe drawing in the ${window.width} x ${window.height} dp task",
+            Rect(inset.left.toFloat(), inset.top.toFloat(), (window.width - inset.right).toFloat(),
+                (window.height - inset.bottom).toFloat()),
+            motionTag("game").fetchSemanticsNode().boundsInRoot)
+        tapPickingIntersection("hint", { store.progress(route, expertEdgeLevel).hinted.isEmpty() }) {
             assertFalse("A second tap at the same Hint position should cancel picking", hintIsPicking())
         }
+    }
 
     private fun tapOverlappingControl(
         window: F101Window, level: Level, tag: String, reacted: ComposeUiTest.() -> Unit,
@@ -218,6 +265,12 @@ class F108InterfaceTest {
         setContent {
             PlayGame(level, Modifier.fillMaxSize(), progress, onHome = {}) { _, _, respond -> respond(Trace.None) }
         }
+        tapPickingIntersection(tag, { runOnIdle { progress.value.hinted.isEmpty() } }, reacted)
+    }
+
+    private fun ComposeUiTest.tapPickingIntersection(
+        tag: String, noLetterOpened: () -> Boolean, reacted: ComposeUiTest.() -> Unit,
+    ) {
         val control = motionTag(tag)
         val root = onRoot().fetchSemanticsNode().boundsInRoot
         val bounds = control.fetchSemanticsNode().touchBoundsInRoot
@@ -231,67 +284,156 @@ class F108InterfaceTest {
         assertTrue("The tap must still be in the intersection during picking",
             expandedGrid().contains(point) && control.fetchSemanticsNode().touchBoundsInRoot.contains(point))
         tap()
-        assertTrue("$tag at $point should not reveal a cell", runOnIdle { progress.value.hinted.isEmpty() })
+        assertTrue("$tag at $point should not reveal a cell", noLetterOpened())
         reacted()
     }
 
-    @Test fun measureWheelLetterClearanceFromTheWidenedGrid() {
-        val windows = f101Windows + listOf(F101Window(320, 520, 2f, "ru"), F101Window(390, 844, 1f, "en"),
-            F101Window(344, 882, 1f, "en"), F101Window(412, 460, 1f, "en"), F101Window(712, 820, 1f, "en")) +
-            listOf(130, 140, 145, 150, 155, 160, 165, 170, 175, 180, 185, 210, 240, 260, 300, 340, 460, 490, 510)
-                .map { F101Window(320, it, 1f, "en") } +
-            listOf(660, 672, 680, 688, 696, 704, 712).map { F101Window(it, 390, 1f, "en") }
+    @Test fun measurePickingOverlapInResizableTasksAndInsets() {
+        val controls = listOf("game-menu", "bonus words", "hint")
+        val nearest = mutableMapOf<String, Pair<Float, String>>()
+        val intersections = mutableMapOf<String, String>()
+        var tallestHint = 0
+        val largestHintFixtures = mutableSetOf<String>()
+        var largestHintArea = 0
+        var largestHintAreaFixture = ""
         val folded = listOf(
-            F101Window(640, 320, 1f, "en") to FoldingFeature.Orientation.VERTICAL,
-            F101Window(712, 820, 1f, "en") to FoldingFeature.Orientation.VERTICAL,
-            F101Window(712, 820, 1f, "en") to FoldingFeature.Orientation.HORIZONTAL,
-            F101Window(320, 300, 1f, "en") to FoldingFeature.Orientation.HORIZONTAL,
+            Triple(640, 320, FoldingFeature.Orientation.VERTICAL),
+            Triple(712, 820, FoldingFeature.Orientation.VERTICAL),
+            Triple(712, 820, FoldingFeature.Orientation.HORIZONTAL),
+            Triple(320, 300, FoldingFeature.Orientation.HORIZONTAL),
         )
-        var minimum = Float.POSITIVE_INFINITY
-        var closest = ""
-        for ((window, fold) in windows.distinct().map { it to null } + folded) f101Window(window) {
-            val level = mutableStateOf(edgeLevel)
-            if (fold != null) installFold(window, fold)
-            try {
-                val progress = mutableStateOf(GameProgress(emptySet()))
-                setContent {
-                    key(level.value) {
-                        PlayGame(level.value, Modifier.fillMaxSize(), progress, onHome = {}) { _, _, respond ->
-                            respond(Trace.None)
+        val relevantNodes = SemanticsMatcher("grid, wheel and game controls") {
+            val tag = it.config.getOrNull(SemanticsProperties.TestTag)
+            tag in controls || tag == "grid" || tag == "sweep-window"
+        }
+        fun ComposeUiTest.measure(
+            window: F101Window, board: Level, task: String, fold: FoldingFeature.Orientation? = null,
+        ) {
+            val nodes = onAllNodes(relevantNodes, useUnmergedTree = true).fetchSemanticsNodes()
+                .associateBy { it.config[SemanticsProperties.TestTag] }
+            nodes["sweep-window"]?.boundsInRoot?.let { bounds ->
+                with(density) {
+                    assertEquals(window.width.toFloat(), bounds.width.toDp().value, .01f)
+                    assertEquals(window.height.toFloat(), bounds.height.toDp().value, .01f)
+                }
+            }
+            val widened = nodes.getValue("grid").boundsInRoot.inflate(with(density) { 24.dp.toPx() })
+            for (kind in controls) {
+                val bounds = nodes.getValue(kind).touchBoundsInRoot
+                if (bounds.isEmpty) continue
+                val fixture = "${window.width}x${window.height} content in $task, ${window.font}x ${board.tier} ${fold ?: "flat"}"
+                val gap = with(density) {
+                    hypot(maxOf(0f, widened.left - bounds.right, bounds.left - widened.right),
+                        maxOf(0f, widened.top - bounds.bottom, bounds.top - widened.bottom)).toDp().value
+                }
+                if (gap < (nearest[kind]?.first ?: Float.POSITIVE_INFINITY)) nearest[kind] = gap to fixture
+                if (widened.overlaps(bounds)) {
+                    intersections.putIfAbsent(kind, fixture)
+                    if (kind == "hint") {
+                        if (window.height >= tallestHint) {
+                            if (window.height > tallestHint) largestHintFixtures.clear()
+                            tallestHint = window.height
+                            largestHintFixtures += "$fixture, overlap=${widened.intersect(bounds)}"
+                        }
+                        val area = window.width * window.height
+                        if (area > largestHintArea) {
+                            largestHintArea = area
+                            largestHintAreaFixture = fixture
                         }
                     }
                 }
-                for (board in listOf(edgeLevel, expertEdgeLevel)) {
-                    runOnIdle { level.value = board }
-                    val wheel = motionTag("wheel").fetchSemanticsNode().boundsInRoot
-                    val minimumWheel = with(density) { 48.dp.toPx() }
-                    // At or below the letter target size, the wheel's ring radius collapses to zero.
-                    if (wheel.width <= minimumWheel || wheel.height <= minimumWheel) continue
-                    motionTag("hint").performClick()
-                    assertTrue("Measure the wheel while picking", hintIsPicking())
-                    val widened = expandedGrid()
-                    val letters = onAllNodes(SemanticsMatcher("wheel letter") {
-                        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("letter:") == true
-                    }, useUnmergedTree = true).fetchSemanticsNodes()
-                    for (letter in letters) {
-                        val bounds = letter.touchBoundsInRoot
-                        val gap = with(density) {
-                            hypot(maxOf(0f, widened.left - bounds.right, bounds.left - widened.right),
-                                maxOf(0f, widened.top - bounds.bottom, bounds.top - widened.bottom)).toDp().value
-                        }
-                        if (gap < minimum) {
-                            minimum = gap
-                            closest = "${window.width}x${window.height} ${board.tier} ${fold ?: "flat"} " +
-                                letter.config[SemanticsProperties.TestTag]
-                        }
-                    }
-                }
-            } finally {
-                if (fold != null) WindowInfoTracker.reset()
             }
         }
-        assertTrue("Expected a measurement from a playable wheel", minimum.isFinite())
-        println("Minimum playable wheel-letter gap: $minimum dp in $closest")
+
+        val taskWidths = 220..720 step 20
+        val taskHeights = 220..900 step 20
+        // Same-edge insets are taken by maximum, like safeDrawing. Opposite edges consume both.
+        val insets = listOf(Insets.NONE, Insets.of(0, 24, 0, 16), Insets.of(0, 32, 0, 24),
+            Insets.of(0, 32, 0, 48), Insets.of(0, 48, 0, 48), Insets.of(0, 48, 0, 16),
+            Insets.of(0, 32, 0, 0), Insets.of(0, 48, 0, 0), Insets.of(0, 48, 48, 0),
+            Insets.of(24, 24, 0, 24), Insets.of(48, 48, 0, 48), Insets.of(48, 32, 48, 0))
+        val contentWidths = (124..219 step 20).toList() + taskWidths.toList() + 672
+        val contentHeights = (124..219).toList() + taskHeights.toList()
+        val sizes = linkedMapOf<Pair<Int, Int>, String>()
+        val samples = contentWidths.flatMap { width -> contentHeights.map { width to it } } +
+            (124..172 step 4).flatMap { width -> (220..320).map { width to it } }
+        for ((width, height) in samples) {
+            val inset = insets.firstOrNull {
+                width + it.left + it.right in 220..720 && height + it.top + it.bottom in 220..900
+            } ?: continue
+            val taskWidth = width + inset.left + inset.right
+            val taskHeight = height + inset.top + inset.bottom
+            sizes[width to height] = "${taskWidth}x$taskHeight task, insets $inset"
+        }
+        val boards = listOf(edgeLevel, expertEdgeLevel)
+        for (font in listOf(1f, 2f)) {
+            val host = F101Window(taskWidths.last, taskHeights.last, font, "en")
+            f101Window(host) {
+                val window = mutableStateOf(host)
+                val board = mutableStateOf(edgeLevel)
+                val progress = mutableStateOf(GameProgress(emptySet()))
+                setContent {
+                    Box(Modifier.fillMaxSize()) {
+                        val size = window.value
+                        Box(Modifier.size(size.width.dp, size.height.dp).testTag("sweep-window")) {
+                            key(board.value) {
+                                PlayGame(board.value, Modifier.fillMaxSize(), progress, onHome = {}) { _, _, respond ->
+                                    respond(Trace.None)
+                                }
+                            }
+                        }
+                    }
+                }
+                for (level in boards) {
+                    runOnIdle { board.value = level }
+                    motionTag("hint").performClick()
+                    assertTrue(hintIsPicking())
+                    for ((dimensions, task) in sizes) {
+                        val size = host.copy(width = dimensions.first, height = dimensions.second)
+                        runOnIdle { window.value = size }
+                        measure(size, level, task)
+                    }
+                }
+            }
+            for ((width, height, fold) in folded) for (inset in
+                listOf(Insets.NONE, Insets.of(0, 24, 0, 16), Insets.of(48, 48, 0, 48), Insets.of(0, 48, 48, 0))) {
+                val window = F101Window(width, height, font, "en")
+                f101Window(window) {
+                    val board = mutableStateOf(edgeLevel)
+                    val progress = mutableStateOf(GameProgress(emptySet()))
+                    installFold(window, fold)
+                    try {
+                        setContent {
+                            Box(Modifier.fillMaxSize().padding(start = inset.left.dp, top = inset.top.dp,
+                                end = inset.right.dp, bottom = inset.bottom.dp)) {
+                                key(board.value) {
+                                    PlayGame(board.value, Modifier.fillMaxSize(), progress, onHome = {}) { _, _, respond ->
+                                        respond(Trace.None)
+                                    }
+                                }
+                            }
+                        }
+                        for (level in boards) {
+                            runOnIdle { board.value = level }
+                            motionTag("hint").performClick()
+                            assertTrue(hintIsPicking())
+                            val content = window.copy(width = width - inset.left - inset.right,
+                                height = height - inset.top - inset.bottom)
+                            measure(content, level, "${width}x$height task, insets $inset", fold)
+                        }
+                    } finally {
+                        WindowInfoTracker.reset()
+                    }
+                }
+            }
+        }
+        for (control in controls) {
+            val (gap, fixture) = nearest.getValue(control)
+            println("$control minimum gap: $gap dp at $fixture, first intersection: ${intersections[control]}")
+        }
+        println("Measured ${sizes.size} distinct flat content sizes")
+        for (fixture in largestHintFixtures) println("Tallest Hint overlap: $fixture")
+        println("Largest Hint overlap by content area: $largestHintAreaFixture")
     }
 
     private fun ComposeUiTest.expandedGrid(): Rect =
