@@ -23,7 +23,7 @@ private val LocalTileLine = compositionLocalOf { false }
 
 private data class TileSlot(val weight: Float, val wraps: Boolean)
 
-/** Equal-height tiles in one row, or two when their labels do not fit; [only] marks a lone action. */
+/** Equal-height tiles in one row, wrapping when their labels do not fit; [only] marks a lone action. */
 @Composable
 internal fun ActionRow(modifier: Modifier = Modifier, only: Boolean = false, content: @Composable () -> Unit) {
     val line = only || LocalConfiguration.current.screenHeightDp < 480
@@ -34,23 +34,26 @@ internal fun ActionRow(modifier: Modifier = Modifier, only: Boolean = false, con
             val slots = measurables.map { it.layoutId as TileSlot }
             // A share code may wrap anywhere, so it asks for little room.
             val needs = measurables.mapIndexed { i, tile ->
-                if (slots[i].wraps) 120.dp.roundToPx() else tile.minIntrinsicWidth(Constraints.Infinity)
+                if (slots[i].wraps) 120.dp.roundToPx()
+                // A one-line tile needs room for its whole label, a tall one only for its longest word.
+                else if (line) tile.maxIntrinsicWidth(Constraints.Infinity) else tile.minIntrinsicWidth(Constraints.Infinity)
             }
-            fun fits(row: IntRange) = row.sumOf { needs[it] } + gap * (row.count() - 1) <= width
-            val all = measurables.indices
-            val rows = if (all.isEmpty() || fits(all)) listOf(all) else {
-                val split = (all.last downTo 1).firstOrNull { fits(0 until it) && fits(it..all.last) }
-                    ?: ((all.last + 2) / 2)
-                listOf(0 until split, split..all.last)
+            // A tile starts a new row when its whole words no longer fit beside the others.
+            val rows = mutableListOf<IntRange>()
+            for (i in measurables.indices) {
+                val row = rows.lastOrNull()
+                if (row != null && (row.first..i).sumOf { needs[it] } + gap * (i - row.first) <= width) {
+                    rows[rows.lastIndex] = row.first..i
+                } else rows += i..i
             }
             var height = 0
-            val placed = rows.filterNot(IntRange::isEmpty).map { row ->
+            val placed = rows.map { row ->
                 val room = width - gap * (row.count() - 1)
                 val weight = row.sumOf { slots[it].weight.toDouble() }.toFloat()
                 var widths = row.map { (room * slots[it].weight / weight).toInt() }
                 if (row.withIndex().any { (i, tile) -> widths[i] < needs[tile] }) {
                     val spare = room - row.sumOf { needs[it] }
-                    widths = row.map { if (spare >= 0) needs[it] + (spare * slots[it].weight / weight).toInt() else room / row.count() }
+                    widths = row.map { if (spare >= 0) needs[it] + (spare * slots[it].weight / weight).toInt() else room }
                 }
                 val tall = row.mapIndexed { i, tile -> measurables[tile].minIntrinsicHeight(widths[i]) }.max()
                 val tiles = row.mapIndexed { i, tile -> measurables[tile].measure(Constraints.fixed(widths[i], tall)) }

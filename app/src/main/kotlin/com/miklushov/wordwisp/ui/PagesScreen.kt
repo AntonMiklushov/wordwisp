@@ -36,7 +36,7 @@ import kotlin.math.roundToInt
 
 private val tileGap = 12.dp
 private val tileTopPadding = 10.dp
-private val Palette.tileDetail get() = lerp(muted, ink, .25f)
+internal val Palette.tileDetail get() = lerp(muted, ink, .25f)
 
 private data class Setting(
     val tag: String, val label: Int, val checked: Boolean? = null,
