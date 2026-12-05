@@ -66,10 +66,12 @@ internal fun PlayArea(
     val startDragHit by rememberUpdatedState(wheelDiscRadius(start = true) * unit)
     val capExposure by rememberUpdatedState((wheelDiscRadius(start = true) - fingerCapRadius) * unit)
     val center = Offset(wheelSize / 2, wheelSize / 2)
-    fun position(turn: Float) = center + radial(ring, 2 * PI * turn - PI / 2)
+    // Long-lived lambdas call position(), so it reads the geometry through state.
+    val currentCenter by rememberUpdatedState(center)
+    val currentRing by rememberUpdatedState(ring)
+    fun position(turn: Float) = currentCenter + radial(currentRing, 2 * PI * turn - PI / 2)
     val centers = remember(wheelSize, ring, pitches) { letters.indices.map { position(it.toFloat() / pitches) } }
     val currentCenters by rememberUpdatedState(centers)
-    val currentPosition by rememberUpdatedState(::position)
     var wheelOrigin by remember { mutableStateOf(Offset.Zero) }
 
     var selection by rememberSaveable { mutableStateOf(emptyList<Int>()) }
@@ -79,7 +81,7 @@ internal fun PlayArea(
     val fullStrand by remember { derivedStateOf { touching && selection.size > 1 } }
     val trails = remember {
         mutableStateMapOf<Trail, TrailLink>().apply {
-            selection.indices.forEach { put(Trail(letters, selection.take(it + 1)), TrailLink(centers)) }
+            selection.indices.forEach { put(Trail(letters, selection.take(it + 1)), TrailLink(pitches)) }
         }
     }
     val retaken = remember { mutableStateListOf<Pair<Trail, TrailLink>>() }
@@ -93,7 +95,7 @@ internal fun PlayArea(
             order.mapIndexed { slot, id ->
                 val turn = glyphs[id].turn.value
                 val delta = turn - slot.toFloat() / order.size
-                if (settled != null && abs(delta - round(delta)) < .0001f) settled[slot] else currentPosition(turn)
+                if (settled != null && abs(delta - round(delta)) < .0001f) settled[slot] else position(turn)
             }
         }
     }
@@ -102,7 +104,7 @@ internal fun PlayArea(
     fun hitAt(point: Offset, slots: List<Int>, radiusFor: (Int) -> Float = { sampleHit }): Int? {
         if (departing.any { glyph ->
             val radius = sampleHit * abs(glyph.scale.value)
-            radius > 0f && (currentPosition(glyph.turn.value) - point).getDistanceSquared() <= radius * radius
+            radius > 0f && (position(glyph.turn.value) - point).getDistanceSquared() <= radius * radius
         }) return null
         val positions = drawnCenters
         val slot = slots.minByOrNull { (positions[it] - point).getDistanceSquared() } ?: return null
@@ -149,7 +151,7 @@ internal fun PlayArea(
         else if (slot !in selection) {
             val slots = selection + slot
             val trail = Trail(letters, slots)
-            val link = TrailLink(currentCenters)
+            val link = TrailLink(letters.length)
             trails.put(trail, link)?.let { retaken.add(trail to it) }
             link.growing = scope.launch { link.reach.animateTo(1f, takeGrowth) }
             selection = slots
@@ -268,7 +270,7 @@ internal fun PlayArea(
                 for ((trail, link) in chain) {
                     val discReach = link.reach.value.coerceIn(0f, 1f)
                     val slots = trail.slots
-                    val positions = if (trail.letters == letters) drawnCenters else link.centers
+                    val positions = if (trail.letters == letters) drawnCenters else List(link.pitches) { position(it.toFloat() / link.pitches) }
                     val target = positions[slots.last()]
                     val parent = trail.parent
                     val previous = discs[parent]
@@ -606,7 +608,7 @@ private data class Trail(val letters: String, val slots: List<Int>) {
     val parent get() = if (slots.size > 1) copy(slots = slots.dropLast(1)) else null
 }
 
-private class TrailLink(val centers: List<Offset>) {
+private class TrailLink(val pitches: Int) {
     val reach = Animatable(.02f)
     var growing: Job? = null
     var retractFrom = 0f
