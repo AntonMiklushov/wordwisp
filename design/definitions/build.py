@@ -490,7 +490,7 @@ def russian(args, blocked, crude, slurs, overrides):
     return rows, required, order
 
 
-def write(path, rows, required, order, limit=900_000):
+def write(path, rows, required, order, limit):
     """The required lines, then as many of the others as fit, in the given order."""
     rest = sorted(rows.keys() - required, key=order)
 
@@ -546,8 +546,8 @@ def main():
     for word, text in listed(HERE / "overrides.tsv"):
         assert tidy(text) == text and not blocked(text), word
         overrides["en" if word.isascii() else "ru"][word] = text
-    write(args.out / "definitions.bin", *english(args, blocked, crude, slurs, overrides["en"]))
-    write(args.out / "ru/definitions.bin", *russian(args, blocked, crude, slurs, overrides["ru"]))
+    write(args.out / "definitions.bin", *english(args, blocked, crude, slurs, overrides["en"]), 900_000)
+    write(args.out / "ru/definitions.bin", *russian(args, blocked, crude, slurs, overrides["ru"]), 890_000)
 
 
 assert tidy("a small thing.") == "A small thing" and tidy("x " * 100) is None
