@@ -205,6 +205,13 @@ class F128WheelRingTest {
             val monitor = Ring(this, "bloom-$size")
             monitor.common(before.stage.wheel)
             motionTrace(last)
+            val heldTime = mainClock.currentTime
+            waitUntil("Bloom stage ${after.stage.stage} is saved", 15_000) {
+                // Let the submission and checkpoint complete without spending any animation frames.
+                runOnUiThread { mainClock.scheduler.runCurrent() }
+                runBlocking { store.bloom()?.run?.stage == after.stage }
+            }
+            check(mainClock.currentTime == heldTime) { "Bloom's clock advanced before the stage was saved" }
             monitor.until("Bloom stage clear") {
                 monitor.letters().map { it.first }.sorted() == after.stage.wheel.uppercase().toList().sorted()
             }
@@ -289,8 +296,6 @@ class F128WheelRingTest {
             repeat(180) {
                 frames(event, 1, wheelMayBeAbsent = wheelMayBeAbsent)
                 if (condition()) return
-                // Give the real background dispatcher time to publish before polling another frame.
-                Thread.sleep(4)
             }
             error("$name did not reach $event")
         }
