@@ -176,7 +176,8 @@ Points for a grid word:
   it either saturates or sits at ×1.0.
 - **Stage**: `1 + 0.1 × (stage − 1)`, so the score grows along with the
   pressure of the faster HP drain.
-- **Bonus words** score half, add half the flow, and score once per run.
+- **Bonus words** score half, add half the flow, and score once per run. One that a
+  later stage gives a grid slot stays listed until that slot is solved.
 - **Stage clear**: `round5(20 × stage × HP share)`.
 
 Examples: a common 4-letter word early on is about 25. A 5-letter word of

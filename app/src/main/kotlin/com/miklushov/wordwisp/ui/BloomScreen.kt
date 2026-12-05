@@ -212,7 +212,9 @@ private fun BloomContent(
             with(stage) { Level(Tier.EXPERT, wheel, wheel, words, emptyList(), emptyList(), 0.0, this.stage, ops) }
         }
         val progress = remember(stage, run.solved, run.found) {
-            val bonus = (run.found - stage.used.toSet() - save.retired).sorted()
+            // A word found before its slot appeared stays a bonus word until the slot is solved.
+            val open = stage.words.filterIndexed { index, _ -> index !in run.solved }.map { it.word }
+            val bonus = (run.found - (stage.used - open.toSet()).toSet() - save.retired).sorted()
             mutableStateOf(GameProgress(run.solved.flatMapTo(mutableSetOf()) { stage.words[it].cells() },
                 bonus = bonus.map { it.uppercase() }))
         }
