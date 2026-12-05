@@ -363,7 +363,8 @@ internal class ProgressStore(
             level(key) ?: engine.endless(tier, index, salt).also { rememberLevel(key, it) }
         }
     }
-    fun activeRoute() = read("active-board") { it }
+    // A route stored under another generator (a failed first start) counts as absent: Home.
+    fun activeRoute() = if (prefs.getInt(GENERATOR_KEY, 0) == GEN_VERSION) read("active-board") { it } else null
     fun openBoard(route: String) = inSession { prefs.edit().putString(prefKey("active-board"), route).apply() }
     fun closeBoard() = inSession { prefs.edit().remove(prefKey("active-board")).apply() }
 
