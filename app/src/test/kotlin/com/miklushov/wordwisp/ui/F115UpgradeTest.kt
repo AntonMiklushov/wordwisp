@@ -562,8 +562,23 @@ class F115UpgradeTest {
     @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
     fun bloomBonusStaysListedWhenItLaterGetsAGridSlot() = runAndroidComposeUiTest<ComponentActivity> {
         val engine = engines.getValue("en").value
-        var run = BloomRun.start(engine, 0, now.wall)
-        val (startingStage, bonus) = if (GEN_VERSION == 1) 2 to "vile" else 3 to "care"
+        val startingStage = if (GEN_VERSION == 1) 2 else 3
+        val (seed, bonus) = (0L until 1_000).asSequence().mapNotNull { seed ->
+            var stage = engine.bloomStart(seed)
+            repeat(startingStage - 1) { stage = engine.bloomNext(seed, stage) }
+            val next = engine.bloomNext(seed, stage)
+            val wheel = stage.wheel.groupingBy { it }.eachCount()
+            val added = next.words.filter { it.word in next.added }
+            val slot = added.firstOrNull { slot ->
+                val word = slot.word
+                val cells = slot.cells().toSet()
+                word.length == 4 && word !in stage.used && engine.accepts(word) &&
+                    word.groupingBy { it }.eachCount().all { (letter, count) -> count <= wheel.getOrDefault(letter, 0) } &&
+                    added.any { other -> other.cells().any { it !in cells } }
+            }
+            slot?.let { seed to it.word }
+        }.firstOrNull() ?: error("No playable stage-$startingStage bonus promotion in the first 1,000 seeds")
+        var run = BloomRun.start(engine, seed, now.wall)
         repeat(startingStage - 1) {
             val stage = run.stage
             for (slot in stage.words) {
@@ -577,7 +592,7 @@ class F115UpgradeTest {
         val (accepted, event) = run.submit(engine, bonus, now.wall)
         assertEquals("shipped fixture accepts $listed as a bonus", Trace.Bonus, event.trace)
         assertTrue(event.points > 0 && bonus in accepted.found)
-        assertTrue("same seed puts $listed on the next grid", bonus in engine.bloomNext(0, stage).added)
+        assertTrue("same seed puts $listed on the next grid", bonus in engine.bloomNext(seed, stage).added)
         val board = app.getSharedPreferences("f115-bonus", Context.MODE_PRIVATE)
         assertTrue(board.edit().clear().putString("game-language", "en")
             .putBoolean("tutorial-done", true).commit())
