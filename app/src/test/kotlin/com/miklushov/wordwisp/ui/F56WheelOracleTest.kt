@@ -480,17 +480,20 @@ class F56WheelPath : ShadowNativePath() {
         private val circles = linkedMapOf<Long, MutableList<Circle>>()
         private val contourTargets = mutableMapOf<Long, MutableList<Int?>>()
         private var captureSegments = false
+        private var latestSource = 0L
 
         fun reset(captureSegments: Boolean = false) {
+            latestSource = 0L
             circles.clear()
             contourTargets.clear()
             this.captureSegments = captureSegments
         }
-        fun latest(): List<Circle> = circles.values.lastOrNull().orEmpty().toList()
+        fun latest(): List<Circle> = circles[latestSource].orEmpty().toList()
 
         // Copy the native path before the wheel rewinds it on the next frame.
         fun latestPath(): Path? {
-            val source = circles.entries.lastOrNull()?.takeIf { it.value.isNotEmpty() }?.key ?: return null
+            val source = latestSource
+            if (circles[source].isNullOrEmpty()) return null
             return Path().also { copy ->
                 val destination = org.robolectric.util.ReflectionHelpers.callInstanceMethod<Long>(copy, "readOnlyNI")
                 PathNatives.nSet(destination, source)
@@ -500,7 +503,7 @@ class F56WheelPath : ShadowNativePath() {
         // A selection path is made of circle, segment and optional turn contours.
         // Only segment contours carry the destination circle index (-1 for the cap).
         fun latestBridges(outline: Path): Map<Int, Path> {
-            val targets = contourTargets.getValue(circles.keys.last())
+            val targets = contourTargets.getValue(latestSource)
             val measure = PathMeasure(outline, false)
             val bridges = mutableMapOf<Int, Path>()
             targets.forEachIndexed { index, target ->
@@ -548,6 +551,8 @@ class F56WheelPath : ShadowNativePath() {
             val stack = Thread.currentThread().stackTrace
             if (stack.any { it.className == "com.miklushov.wordwisp.ui.WheelKt" && it.methodName.startsWith("circlePath") }) {
                 val kind = if (stack.any { it.methodName.startsWith("tailShape") }) "tail" else "disc"
+                // A reused native address keeps its old position in the map.
+                latestSource = path
                 circles.getOrPut(path, ::mutableListOf).add(Circle(x, y, r, kind))
                 if (captureSegments) contourTargets.getOrPut(path, ::mutableListOf).add(null)
             }
