@@ -83,6 +83,10 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
         }
     }
     val result = remember(store, key) { store.result(key) }
+    // Every solve time the card of this day can show, so that its row can reserve the widest.
+    val times = remember(store, date) {
+        Tier.entries.mapNotNull { store.result(key.substringBefore(':') + ":" + dailyId(day, it))?.seconds?.minutesSeconds() }
+    }
     val status = when {
         result != null -> stringResource(R.string.solved_time, result.seconds.minutesSeconds())
         remember(store, key) { store.started(key) } -> stringResource(R.string.continue_game)
@@ -96,7 +100,7 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
         val wide = maxWidth >= 600.dp
         val hero: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier.testTag("daily-card").tileEnter(entrance, 0f)) {
-                DailyCard(day, key, daily, status, if (wide) minOf(236.dp, this@BoxWithConstraints.maxHeight * .35f) else 164.dp, palette, dark, solved) { open("daily") }
+                DailyCard(day, key, daily, status, times, if (wide) minOf(236.dp, this@BoxWithConstraints.maxHeight * .35f) else 164.dp, palette, dark, solved) { open("daily") }
             }
         }
         val modes: @Composable (Modifier) -> Unit = { modifier ->
@@ -180,7 +184,7 @@ private fun HomeRow(modifier: Modifier = Modifier, arrangement: Arrangement.Hori
 }
 
 @Composable
-private fun DailyCard(day: Int, key: String, data: DailyPreview?, status: String, preview: Dp, p: Palette, dark: Boolean,
+private fun DailyCard(day: Int, key: String, data: DailyPreview?, status: String, times: List<String>, preview: Dp, p: Palette, dark: Boolean,
                       solved: (Int) -> Boolean, play: () -> Unit) {
     val ink = if (dark) p.ink else p.onAccent
     val surface = if (dark) lerp(p.surface, p.accent, .19f) else p.accent
@@ -201,13 +205,15 @@ private fun DailyCard(day: Int, key: String, data: DailyPreview?, status: String
         // The row wraps for the widest status or not at all, so a tier change never moves the card.
         val measurer = rememberTextMeasurer()
         val pillStyle = TextStyle(fontFamily = lexend, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        val widest = listOf(stringResource(R.string.solved_time, "59:59"), stringResource(R.string.continue_game),
-            stringResource(R.string.play)).maxOf { measurer.measure(it, pillStyle).size.width } +
+        val widest = ((times + "59:59").map { stringResource(R.string.solved_time, it) } +
+            stringResource(R.string.continue_game) + stringResource(R.string.play))
+            .maxOf { measurer.measure(it, pillStyle).size.width } +
             with(LocalDensity.current) { 32.dp.roundToPx() }
         HomeRow(Modifier.heightIn(min = 48.dp), lastWidth = widest) {
             Row(Modifier.testTag("week"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(7) { offset ->
                     val index = day - day % 7 + offset
+                    val todaySolved = index == day && solved(index)
                     val state = when {
                         index == day -> R.string.today
                         index > day -> R.string.upcoming
@@ -215,7 +221,8 @@ private fun DailyCard(day: Int, key: String, data: DailyPreview?, status: String
                         else -> R.string.missed
                     }
                     val dayLabel = weekday(index)
-                    val dayStatus = stringResource(state)
+                    val dayStatus = if (todaySolved) stringResource(state) + ", " + stringResource(R.string.solved_state)
+                        else stringResource(state)
                     Canvas(Modifier.size(12.dp).semantics {
                         contentDescription = dayLabel
                         stateDescription = dayStatus
@@ -224,8 +231,10 @@ private fun DailyCard(day: Int, key: String, data: DailyPreview?, status: String
                         when (state) {
                             R.string.solved_state -> drawCircle(ink, radius * .73f)
                             R.string.today -> {
-                                drawCircle(ink, radius - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
-                                drawCircle(ink, radius * .33f)
+                                // Solved today: the solved dot's fill, inside a ring moved out to stay apart.
+                                val ring = if (todaySolved) 1.dp.toPx() else 1.5.dp.toPx()
+                                drawCircle(ink, radius - if (todaySolved) ring / 2 else 1.dp.toPx(), style = Stroke(ring))
+                                drawCircle(ink, radius * if (todaySolved) .73f else .33f)
                             }
                             R.string.missed -> drawCircle(ink.copy(alpha = .52f), radius * .62f, style = Stroke(1.dp.toPx()))
                             else -> drawCircle(ink.copy(alpha = .25f), radius * .63f)
