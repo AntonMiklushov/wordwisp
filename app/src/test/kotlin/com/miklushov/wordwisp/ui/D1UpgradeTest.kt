@@ -28,6 +28,7 @@ import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.Stamp
 import com.miklushov.wordwisp.bloomPreferences
 import com.miklushov.wordwisp.dailyDate
+import com.miklushov.wordwisp.level
 import com.miklushov.wordwisp.readEngine
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.GEN_VERSION
@@ -79,9 +80,13 @@ class D1UpgradeTest {
         val oldBloom = ProgressStore(prefs, "ru")
         assertNull("Fixture Bloom save is live", requireNotNull(runBlocking { oldBloom.bloom() }).run.ended)
         for (route in listOf(daily, endless, custom)) {
-            val saved = requireNotNull(store.level(route)) { "Fixture lacks $route" }
-            assertTrue("Fixture lacks $route progress", store.progress(route, saved).revealed.isNotEmpty())
-            assertEquals(3000L, store.elapsed(route))
+            val saved = JSONArray(requireNotNull(prefs.getString("ru:level:$route", null)) { "Fixture lacks $route" })
+            assertEquals("Released $route has no version field", 9, saved.length())
+            val progress = GameProgress.decode(requireNotNull(prefs.getString("ru:progress:$route", null)))
+            assertTrue("Fixture lacks $route progress", progress.revealed.isNotEmpty())
+            assertTrue("Fixture $route reveals are on the released board",
+                saved.level().words.flatMap(Placed::cells).containsAll(progress.revealed))
+            assertEquals(3000L, prefs.getLong("ru:elapsed:$route", 0))
         }
         fun kept() {
             assertEquals("ru", prefs.getString(LANGUAGE_KEY, null))

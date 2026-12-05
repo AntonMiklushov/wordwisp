@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.Stamp
+import com.miklushov.wordwisp.engine.GEN_VERSION
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -80,6 +81,7 @@ class F116UpgradeTest {
 
     private fun expected(before: Map<String, *>): Map<String, Any?> {
         val out = before.toMutableMap<String, Any?>()
+        out["generator"] = GEN_VERSION
         for ((p, base) in listOf("" to 3, "ru:" to 20)) {
             out["${p}index:EASY"] = base + 1
             out.keys.removeAll { k ->

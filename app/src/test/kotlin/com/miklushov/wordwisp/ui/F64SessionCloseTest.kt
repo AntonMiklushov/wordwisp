@@ -15,6 +15,7 @@ import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import com.miklushov.wordwisp.*
 import com.miklushov.wordwisp.engine.BloomRun
+import com.miklushov.wordwisp.engine.GEN_VERSION
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
 import java.time.ZoneId
@@ -285,7 +286,7 @@ class F64SessionCloseTest {
             runEmptyComposeUiTest {
                 returningPlayer("ru")
                 ProgressStore(boardPrefs, "ru", bloomPrefs).openBoard("daily:1")
-                Robolectric.buildActivity(MainActivity::class.java).setup(savedStateWithoutComposeRoute()).use { activity ->
+                restoreActivityWithSeededRoute().use { activity ->
                     assertEquals(240, activity.get().window.decorView.width)
                     assertEquals(2f, activity.get().resources.configuration.fontScale, .001f)
                     waitUntilAtLeastOneExists(hasTestTag("game-menu"), timeoutMillis = 5000)
@@ -309,6 +310,7 @@ class F64SessionCloseTest {
     private fun fixture() {
         check(SystemClock.setCurrentTimeMillis(wall))
         returningPlayer()
+        check(boardPrefs.edit().putInt("generator", GEN_VERSION).commit())
         val level = app.assets.readEngine("en").daily(0)
         val progress = GameProgress(level.words.flatMap(Placed::cells).toSet(), inputDate = launchDate, dailyEligible = true)
         store.saveProgress("daily:0", progress, "daily:0", 44_000)

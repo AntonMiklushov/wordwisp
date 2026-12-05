@@ -64,6 +64,11 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowSystemClock
 
 @OptIn(ExperimentalTestApi::class)
@@ -291,11 +296,11 @@ class F115UpgradeTest {
         waitUntil("visible $tag", 10_000) { motionTagExists(tag) }
 
     private fun ComposeUiTest.restoredScreen(): String {
-        val tags = listOf("home-screen", "archive-screen", "bloom-result", "stage", "wheel", "result")
+        val tags = listOf("home-screen", "settings-screen", "archive-screen", "bloom-result", "stage", "wheel", "result")
         var screen = ""
         waitUntil("restored activity reached a screen", 10_000) {
             screen = tags.firstOrNull { motionTagExists(it) }.orEmpty()
-            if (screen.isEmpty() && onAllNodes(hasText("Головоломка недоступна"), useUnmergedTree = true)
+            if (screen.isEmpty() && onAllNodes(hasText("Головоломка недоступна") or hasText("Puzzle unavailable"), useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()) screen = "puzzle unavailable"
             screen.isNotEmpty()
         }
@@ -319,6 +324,112 @@ class F115UpgradeTest {
         } finally {
             parcel.recycle()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi", shadows = [F115StartupCommitFailure::class])
+    fun failedUpgradeLaunchAndLanguageSwitchKeepOldRoutesClosed() = runEmptyComposeUiTest {
+        val board = app.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
+        val scores = app.bloomPreferences(board)
+        val failures = mutableListOf<String>()
+        for (language in languages) for (kind in listOf("daily", "endless", "custom", "bloom")) {
+            for (failBloom in listOf(true, false)) for (hasState in listOf(false, true)) {
+                val other = languages.single { it != language }
+                val file = if (failBloom) "Bloom" else "board"
+                val label = "$language/$kind/$file/savedState=$hasState"
+                fun route(code: String) = when (kind) {
+                    "daily" -> "daily:2"
+                    "endless" -> endless(code)
+                    "custom" -> routes(code)[2]
+                    else -> "bloom"
+                }
+                val state = if (hasState) savedStateWithoutComposeRoute() else null
+                val day = dailyDate(2).atTime(8, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                if (wallTimeMillis() < day) assertTrue(SystemClock.setCurrentTimeMillis(day))
+                prepare(board, scores, language, route(language))
+                assertTrue(board.edit().putString("${prefix(other)}active-board", route(other))
+                    .remove("ru:bloom-run").commit())
+                val legacyRun = if (kind == "bloom") {
+                    val packed = if (language == "ru") old.getJSONObject("prefs").getString("ru:bloom-run")
+                        else RELEASE_EN_BLOOM
+                    val payload = JSONArray(packed).put(13, wallTimeMillis()).put(16, JSONObject.NULL)
+                    assertTrue(scores.edit().putString("${prefix(language)}bloom-run", payload.toString()).commit())
+                    checkNotNull(runBlocking { ProgressStore(scores, language).bloom() }).run.also {
+                        assertTrue("$label live Bloom fixture has earnings", it.score > 0 && it.ended == null)
+                    }
+                } else null
+
+                val activity = Robolectric.buildActivity(MainActivity::class.java)
+                activity.use {
+                    F115StartupCommitFailure.arm(if (failBloom) scores else board)
+                    try {
+                        if (state == null) activity.create() else activity.create(state)
+                        assertEquals("$label first startup reached the injected commit", 1, F115StartupCommitFailure.hits)
+                        assertFalse("$label upgrade edit rolled back", board.contains("generator"))
+                        for (code in languages) {
+                            assertEquals("$label retained raw old route for $code", route(code),
+                                board.getString("${prefix(code)}active-board", null))
+                        }
+                    } finally {
+                        F115StartupCommitFailure.target = null
+                    }
+                    activity.start().resume().visible()
+                    fun returnHome() {
+                        runOnUiThread { activity.get().onBackPressedDispatcher.onBackPressed() }
+                        awaitTag("home-screen")
+                    }
+                    val first = restoredScreen()
+                    if (first != "home-screen") {
+                        failures += "$label first screen $first, expected Home"
+                        returnHome()
+                    }
+                    if (legacyRun != null) {
+                        val store = ProgressStore(board, language, scores)
+                        val retained = runBlocking { store.bloom() }?.run?.takeIf { it.ended == null }
+                        f101Tap("mode:bloom")
+                        awaitTag("stage")
+                        if (retained?.seed == legacyRun.seed) {
+                            val resumed = checkNotNull(runBlocking { store.bloom() }).run
+                            if (resumed.seed != legacyRun.seed || resumed.score != legacyRun.score) {
+                                failures += "$label explicit Bloom open lost the retained run"
+                            }
+                        }
+                        returnHome()
+                    }
+                    f101Tap("settings")
+                    awaitTag("settings-screen")
+                    f101Tap("setting:language")
+                    waitUntil("$label switched to $other", 10_000) { board.gameLanguage(scores) == other }
+                    waitForIdle()
+                    val afterSwitch = restoredScreen()
+                    if (afterSwitch !in listOf("home-screen", "settings-screen")) {
+                        failures += "$label language switch opened $afterSwitch"
+                    }
+                }
+
+                if (legacyRun != null) ShadowSystemClock.advanceBy(Duration.ofMinutes(6))
+                Robolectric.buildActivity(MainActivity::class.java).setup().use {
+                    val next = restoredScreen()
+                    if (next != "home-screen") failures += "$label retry screen $next, expected Home"
+                    else {
+                        f101Tap("archive")
+                        awaitTag("archive-screen")
+                    }
+                    if (legacyRun != null) {
+                        val store = ProgressStore(board, language, scores)
+                        val recorded = store.bloomScores().count { it.score == legacyRun.score }
+                        if (recorded != 1) failures += "$label retry recorded Bloom score ${legacyRun.score} $recorded times"
+                        assertNull("$label retry ended the former run", runBlocking { store.bloom() })
+                    }
+                    try {
+                        verifyKept(board, scores, other, additionalBloomScore = legacyRun?.let { language to it.score })
+                    } catch (failure: AssertionError) {
+                        failures += "$label retry kept data: ${failure.message}"
+                    }
+                }
+            }
+        }
+        assertTrue(failures.joinToString("; "), failures.isEmpty())
     }
 
     @Test fun solvedEndlessLevelCountsAsPassedExactlyOnceEvenAfterACommitRetry() {
@@ -674,7 +785,7 @@ class F115UpgradeTest {
 
     private fun verifyKept(
         board: SharedPreferences = prefs, scoresFile: SharedPreferences = bloom, selected: String = "ru",
-        beforeStart: Boolean = false,
+        beforeStart: Boolean = false, additionalBloomScore: Pair<String, Int>? = null,
     ) {
         assertEquals(selected, board.gameLanguage(scoresFile))
         for (language in languages) {
@@ -695,7 +806,10 @@ class F115UpgradeTest {
             val progress = store.progress("daily:$day", level)
             assertEquals(level.words.flatMap(Placed::cells).toSet(), progress.revealed)
             assertEquals(listOf(result.getString("shown"), result.getString("word")), progress.bonus)
-            assertEquals(listOf(BloomScore(if (language == "ru") 275 else 321, "2026-12-02")), scores)
+            val retainedScores = if (additionalBloomScore?.first == language) {
+                scores.filterNot { it.score == additionalBloomScore.second }
+            } else scores
+            assertEquals(listOf(BloomScore(if (language == "ru") 275 else 321, "2026-12-02")), retainedScores)
         }
     }
 
@@ -731,4 +845,37 @@ class F115UpgradeTest {
         }
 
     private class ProcessStopped : RuntimeException()
+
+    private companion object {
+        // Seed 104 after tracing THIS in the 0.6.5 English engine.
+        const val RELEASE_EN_BLOOM =
+            """[104,[1,"START","hist",[["this",0,0,0],["its",-1,0,1],["hit",-1,2,1]],["this","its","hit"],[],["hist"],["this","its","hit"],75,1],1796256000000,1,0.105,1796256000000,25,["this"],[0],1,"this",0.105,null,1796256000000,0,[],null,false]"""
+    }
+}
+
+@Implements(className = "android.app.SharedPreferencesImpl\$EditorImpl", isInAndroidSdk = false)
+class F115StartupCommitFailure {
+    @RealObject private lateinit var editor: SharedPreferences.Editor
+
+    @Implementation
+    protected fun commit(): Boolean {
+        val committed = Shadow.directlyOn<Boolean>(editor, EDITOR, "commit")
+        if (ReflectionHelpers.getField<SharedPreferences>(editor, "this\$0") !== target) return committed
+        check(committed) { "Commit fixture must publish the in-memory edit before returning false" }
+        target = null
+        hits++
+        return false
+    }
+
+    companion object {
+        private const val EDITOR = "android.app.SharedPreferencesImpl\$EditorImpl"
+        @Volatile var target: SharedPreferences? = null
+        var hits: Int = 0
+            private set
+
+        fun arm(file: SharedPreferences) {
+            hits = 0
+            target = file
+        }
+    }
 }
