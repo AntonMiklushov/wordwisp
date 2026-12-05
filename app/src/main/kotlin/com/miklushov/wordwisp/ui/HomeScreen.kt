@@ -36,6 +36,9 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
@@ -147,13 +150,14 @@ private fun Modifier.tileEnter(entrance: Animatable<Float, *>, delay: Float) = g
 
 @Composable
 private fun HomeRow(modifier: Modifier = Modifier, arrangement: Arrangement.Horizontal = Arrangement.SpaceBetween,
-                    content: @Composable () -> Unit) {
+                    lastWidth: Int = 0, content: @Composable () -> Unit) {
     Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
         val children = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
         val width = constraints.maxWidth
         val gap = 8.dp.roundToPx()
         val gaps = gap * children.lastIndex
-        val stacked = children.sumOf { it.width } + gaps > width
+        val reserved = maxOf(lastWidth - children.last().width, 0)
+        val stacked = children.sumOf { it.width } + reserved + gaps > width
         val height = constraints.constrainHeight(if (stacked) children.sumOf { it.height } + gaps
             else children.maxOf { it.height })
         layout(width, height) {
@@ -184,17 +188,23 @@ private fun DailyCard(day: Int, key: String, data: DailyPreview?, status: String
         .background(surface, RoundedCornerShape(28.dp)).padding(20.dp)) {
         Label(stringResource(R.string.daily_number, day + 1), 34, ink, bold = true, multiline = true)
         Label(weekday(day, DateTextStyle.FULL_STANDALONE), 15, ink.copy(alpha = .87f), multiline = true)
-        // Each puzzle's silhouette fades in, whether it was waited for or stored.
-        val opacity = remember(key) { Animatable(0f) }
-        LaunchedEffect(opacity, data != null) { if (data != null) opacity.animateTo(1f, tween(145)) }
+        // The old silhouette fades out while the new one fades in, whether it was waited for or stored.
         val previewDescription = stringResource(R.string.daily_preview)
-        Canvas(Modifier.fillMaxWidth().height(preview).testTag("daily-preview")
-            .semantics { contentDescription = previewDescription }.graphicsLayer { alpha = opacity.value }) {
-            drawGridPreview(data?.cells.orEmpty(), ink, 35.dp.toPx(), .61f) { cell, _ ->
-                if (cell in data?.filled.orEmpty()) 1f else 0f
+        Crossfade(data, Modifier.fillMaxWidth().height(preview).testTag("daily-preview")
+            .semantics { contentDescription = previewDescription }, tween(145)) { shown ->
+            Canvas(Modifier.fillMaxSize()) {
+                drawGridPreview(shown?.cells.orEmpty(), ink, 35.dp.toPx(), .61f) { cell, _ ->
+                    if (cell in shown?.filled.orEmpty()) 1f else 0f
+                }
             }
         }
-        HomeRow(Modifier.heightIn(min = 48.dp)) {
+        // The row wraps for the widest status or not at all, so a tier change never moves the card.
+        val measurer = rememberTextMeasurer()
+        val pillStyle = TextStyle(fontFamily = lexend, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        val widest = listOf(stringResource(R.string.solved_time, "59:59"), stringResource(R.string.continue_game),
+            stringResource(R.string.play)).maxOf { measurer.measure(it, pillStyle).size.width } +
+            with(LocalDensity.current) { 32.dp.roundToPx() }
+        HomeRow(Modifier.heightIn(min = 48.dp), lastWidth = widest) {
             Row(Modifier.testTag("week"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(7) { offset ->
                     val index = day - day % 7 + offset
