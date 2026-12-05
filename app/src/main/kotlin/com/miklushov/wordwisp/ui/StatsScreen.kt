@@ -56,7 +56,8 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
             store.history(today) to store.dailyActivity(first.dailyIndex()..today.dailyIndex())
         }
     }
-    Arriving(loaded?.getOrThrow()) { (history, activity) ->
+    Arriving(loaded?.getOrNull(), R.string.stats_unavailable.takeIf { loaded?.isFailure == true },
+        loaded?.exceptionOrNull()) { (history, activity) ->
         val (played, hintFreeByDay) = activity
         val (daily, times) = history
         val entrance = remember { Animatable(0f) }

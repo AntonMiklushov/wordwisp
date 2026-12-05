@@ -183,9 +183,8 @@ internal fun App(
         val entrance = remember(screen, language) { Animatable(if (navigated) 0f else 1f) }
         val entering by remember(entrance) { derivedStateOf { entrance.value < 1f } }
         LaunchedEffect(entrance) { entrance.animateTo(1f, tween(235, easing = LinearOutSlowInEasing)) }
-        val hidden = if (entering) Modifier.semantics { hideFromAccessibility() } else Modifier
-        Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding().then(hidden)
-            .onPreviewKeyEvent { entering }.graphicsLayer {
+        Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding().deaf(entering)
+            .graphicsLayer {
                 alpha = entrance.value
                 translationY = 12.dp.toPx() * (1f - alpha)
             }, contentAlignment = Alignment.TopCenter) {
@@ -239,11 +238,7 @@ internal fun App(
                     key(screen, language) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
                 }
             }
-            if (entering) Box(Modifier.matchParentSize().pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                }
-            })
+            if (entering) TouchShield()
         }
     }
 }
@@ -500,20 +495,39 @@ internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = n
         value = result
     }
 
+// Content still on its way in takes no input: no keys or accessibility actions, and no touches under the shield.
+private fun Modifier.deaf(on: Boolean) =
+    (if (on) semantics { hideFromAccessibility() } else this).onPreviewKeyEvent { on }
+
+@Composable
+private fun BoxScope.TouchShield() = Box(Modifier.matchParentSize().pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+    }
+})
+
 private data class Waiting(val message: Int, val failure: Throwable?)
 
 /**
  * The one handoff from loader to content. A null [value] shows the loader, or [unavailable] once loading failed;
- * what arrives later crossfades in. The loader reads only its own state, so it leaves as it looked.
+ * what arrives later crossfades in, and takes input once it is in. The loader reads only its own state, so it leaves
+ * as it looked.
  */
 @Composable
-internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Throwable? = null, content: @Composable (T) -> Unit) =
-    Crossfade(value ?: Waiting(unavailable ?: R.string.loading, failure), Modifier.fillMaxSize(), tween(180)) { shown ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            @Suppress("UNCHECKED_CAST")
-            if (shown is Waiting) Loading(shown.message, shown.failure) else content(shown as T)
+internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Throwable? = null, content: @Composable (T) -> Unit) {
+    val handoff = updateTransition<Any>(value ?: Waiting(unavailable ?: R.string.loading, failure), "handoff")
+    val busy = handoff.currentState != handoff.targetState
+    Box(Modifier.fillMaxSize().deaf(busy)) {
+        handoff.Crossfade(Modifier.fillMaxSize(), tween(180)) { shown ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                @Suppress("UNCHECKED_CAST")
+                if (shown is Waiting) Loading(shown.message, shown.failure, leaving = shown != handoff.targetState)
+                else content(shown as T)
+            }
         }
+        if (busy) TouchShield()
     }
+}
 
 @Composable
 private fun WithEngine(result: Result<Engine>?, unavailable: Int, content: @Composable (Engine) -> Unit) =
@@ -534,10 +548,11 @@ internal fun DisposableEffectScope.observe(
 }
 
 @Composable
-private fun Loading(message: Int, failure: Throwable? = null) {
+private fun Loading(message: Int, failure: Throwable?, leaving: Boolean) {
     val p = rememberPalette()
-    // A load that finishes quickly never shows the label.
-    val shown = eventMotion(Unit, 0f, 1f, tween(180, delayMillis = 240), initial = 0f)
+    // A load that finishes quickly never shows the label: a loader on its way out stops where it is.
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(leaving) { if (!leaving) shown.animateTo(1f, tween(180, delayMillis = 240)) }
     Column(Modifier.fillMaxSize().background(p.bg).graphicsLayer { alpha = shown.value },
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Label(stringResource(message), 17, p.muted, if (message == R.string.loading) Modifier.testTag("loading") else Modifier)
