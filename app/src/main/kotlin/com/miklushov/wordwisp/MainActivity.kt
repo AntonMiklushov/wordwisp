@@ -27,10 +27,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(GENERATOR_KEY, GEN_VERSION)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val prefs = getSharedPreferences(PROGRESS_PREFS, MODE_PRIVATE)
-        // State saved under another generator may point at a dropped board: start cold instead.
-        val state = savedInstanceState?.takeIf { prefs.getInt(GENERATOR_KEY, 0) == GEN_VERSION }
+        // State saved by another generator may point at a dropped board: start cold instead.
+        val state = savedInstanceState?.takeIf { it.getInt(GENERATOR_KEY) == GEN_VERSION }
         super.onCreate(state)
         enableEdgeToEdge()
         volumeControlStream = AudioManager.STREAM_MUSIC
