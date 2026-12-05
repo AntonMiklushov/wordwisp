@@ -38,6 +38,7 @@ import com.miklushov.wordwisp.Stamp
 import com.miklushov.wordwisp.bloomPreferences
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Cell
+import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.ShareCode
@@ -52,7 +53,13 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -123,6 +130,36 @@ class F108InterfaceTest {
         }
     }
 
+    @Test
+    @Config(shadows = [F108DailyPreviewShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
+    fun homeTileCanBeMeasuredAfterTheDailyPreviewArrives() =
+        f101Window(F101Window(320, 640, 2f, "en"), effectContext = F111ReadGate.ReadJob) { prefs ->
+            val host = requireNotNull(activity)
+            val engine = host.assets.readEngine("en")
+            val store = ProgressStore(prefs, "en", host.bloomPreferences(prefs))
+            seedBloom(store, BloomRun.start(engine, seed = 60L, now = 1000L), ended = true)
+            val result = GameProgress(engine.daily(5).words.flatMap(Placed::cells).toSet())
+            store.finish("daily:5", 5, launchDate.plusDays(5), result, 1_000)
+            val gate = F111ReadGate()
+            F108DailyPreviewShadow.gate = gate
+            try {
+                setContent { App(engine, prefs, { launchDate.plusDays(5) }) }
+                waitUntil("Daily preview load is held", 5_000) { gate.entered.count == 0L }
+                waitForIdle()
+                val tile = motionTag("mode:endless")
+                val complete = f101Target("mode:endless")
+                releaseRead(gate)
+                waitUntilExactlyOneExists(hasText("Solved · 0:01"), 5_000)
+                waitForIdle()
+                val shifted = tile.fetchSemanticsNode()
+                println("F108 Endless before Daily load $complete; after ${shifted.boundsInRoot}, measured ${shifted.size}")
+                f101Target("mode:endless")
+            } finally {
+                gate.release.countDown()
+                F108DailyPreviewShadow.gate = null
+            }
+        }
+
     @Test fun homeAndPageActionLabelsKeepWholeWordsAt320DpAnd200Percent() {
         val failures = mutableListOf<String>()
         for (language in listOf("en", "ru")) f101Window(F101Window(320, 640, 2f, language)) { prefs ->
@@ -139,6 +176,10 @@ class F108InterfaceTest {
             store.saveEditorShape(shape)
             store.saveEditorFill(level to ShareCode.encode(shape, seed = 1, language = language))
             f101App(prefs)
+            // The loaded Daily status can wrap and move every tile below the Daily card.
+            val dailyStatus = if (language == "ru") "Решено · 0:01" else "Solved · 0:01"
+            waitUntilExactlyOneExists(hasAnyAncestor(hasTestTag("daily")) and hasText(dailyStatus),
+                5_000, useUnmergedTree = true)
             fun measure(screen: String, tag: String, slider: Boolean = false, scroll: Boolean = true) {
                 try {
                     f101Target(tag, slider, scroll)
@@ -517,5 +558,22 @@ class F108InterfaceTest {
         val save = BloomSave(if (ended) scored.advance(at) else scored, Stamp(at, at, 42))
         assertNotNull(runBlocking { store.saveBloom(save, ended, null) })
         return save
+    }
+}
+
+
+@Implements(Engine::class, isInAndroidSdk = false)
+class F108DailyPreviewShadow {
+    @RealObject private lateinit var engine: Engine
+
+    @Implementation
+    protected fun daily(day: Int): Level {
+        gate?.hold()
+        return Shadow.directlyOn(engine, Engine::class.java, "daily",
+            ClassParameter.from(Int::class.javaPrimitiveType!!, day))
+    }
+
+    companion object {
+        @Volatile internal var gate: F111ReadGate? = null
     }
 }

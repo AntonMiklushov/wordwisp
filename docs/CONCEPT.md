@@ -584,6 +584,15 @@ Candidate metrics, to be tuned against levels the owner rates:
 - **About:** version, licence identifier and the [source code repository](https://github.com/AntonMiklushov/wordwisp).
   The Source code action opens the link in the browser.
 
+## Definitions
+
+A tap on a solved word, on a board or on the solved result grid, opens a
+small card with the word and a short definition in the board's language; a
+crossing shows each found word through it, never an unfound one. Listed
+bonus words with a definition open the same card. The card leaves the word
+and the wheel visible and closes on any tap, Back, a trace, a solve or the
+menu. The texts are bundled and read only on demand.
+
 ## Accessibility
 
 - Tap mode as an alternative to dragging.
@@ -653,5 +662,3 @@ that re-simulates submitted runs with `:engine`.
   development before submission.
 - Daily Bloom: one shared-seed Bloom run per day, compared through share
   text only.
-- Word definitions on tap. This needs an offline dictionary with a free
-  licence, such as WordNet, and adds size. Planned for later, not v1.

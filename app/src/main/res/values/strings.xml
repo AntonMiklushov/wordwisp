@@ -84,6 +84,9 @@
     <string name="found">Found</string>
     <string name="revealed">Revealed</string>
     <string name="empty">Empty</string>
+    <string name="definition">definition</string>
+    <string name="no_definition">No definition</string>
+    <string name="close_definition">Close definition</string>
     <string name="bonus_words">Bonus words</string>
     <string name="no_bonus_words">No bonus words yet</string>
     <string name="shuffle">Shuffle</string>

@@ -79,6 +79,9 @@
     <string name="found">Найдено</string>
     <string name="revealed">Открыто подсказкой</string>
     <string name="empty">Пусто</string>
+    <string name="definition">определение</string>
+    <string name="no_definition">Нет определения</string>
+    <string name="close_definition">Закрыть определение</string>
     <string name="bonus_words">Бонусные слова</string>
     <string name="no_bonus_words">Бонусных слов пока нет</string>
     <string name="shuffle">Перемешать</string>

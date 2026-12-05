@@ -183,7 +183,7 @@ class F42UiOracleTest {
         "archive" -> tag?.startsWith("archive:") == true
         "settings" -> tag?.startsWith("setting:") == true || tag in listOf("about", "licences")
         "custom" -> tag?.startsWith("ecell:") == true || tag == "code-input"
-        else -> false
+        else -> tag?.startsWith("cell:") == true && generateSequence(parent) { it.parent }.any { it.tag == "result" }
     }
 
     @Test

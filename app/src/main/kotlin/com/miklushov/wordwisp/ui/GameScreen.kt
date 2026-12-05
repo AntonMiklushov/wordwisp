@@ -8,6 +8,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.*
@@ -31,7 +33,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.pluralStringResource
@@ -356,14 +360,19 @@ private fun PuzzleScreen(
             else -> stringResource(R.string.daily, dailyTitle(index))
         }
         val solved = checkNotNull(result)
+        val definitions = remember { Definitions() }
+        var layer by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        DefinitionLayer(definitions, level.language, palette, Modifier.fillMaxSize().onGloballyPositioned { layer = it }) {
         BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
             alpha = resultMotion.value
             if (!reducedMotion) translationY = 36.dp.toPx() * (1f - resultMotion.value)
         }, contentAlignment = Alignment.TopCenter) {
             val total = level.words.size
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val scrollBody = progress.bonus.isEmpty() || maxHeight < 320.dp * scale
             val roomy = maxHeight >= 480.dp * scale
+            val scrollBody = progress.bonus.isEmpty() || !roomy
+            // A taller grid keeps its letters readable where the window allows it.
+            val gridHeight = if (maxHeight >= 640.dp * scale) 200.dp else 132.dp
             val hints = progress.hinted.size
             val entrance = remember { Animatable(0f) }
             LaunchedEffect(entrance) { entrance.animateTo(1f, tween(620, easing = LinearEasing)) }
@@ -402,17 +411,73 @@ private fun PuzzleScreen(
                     ResultTile(R.string.result_time, solved.seconds.toInt()) { it.toLong().minutesSeconds() },
                     ResultTile(R.string.stats_streak, solved.streak, streakPop.asState()) { "$it" }.takeIf { kind == "daily" },
                 ), palette, entrance.asState())
-                if (roomy) {
-                    val shape = remember(level) { level.words.flatMapTo(mutableSetOf(), Placed::cells) }
-                    val ink = palette.tileGlyph(LocalGameSettings.current.dark())
-                    Canvas(Modifier.fillMaxWidth().height(132.dp)) {
-                        drawGridPreview(shape, ink, 26.dp.toPx()) { _, diagonal -> entrance.value.phase(diagonal, .03f) }
+                val solvedGrid: @Composable () -> Unit = {
+                    SolvedGrid(level, gridHeight, palette, entrance.asState()) { words, grid, cells ->
+                        layer?.let { outer ->
+                            val origin = outer.localBoundingBoxOf(grid, false).topLeft
+                            feedback(definitions.show(words, cells.map { it.translate(origin) }), 0)
+                        }
                     }
                 }
+                if (roomy) solvedGrid()
                 if (progress.bonus.isNotEmpty()) BonusWords(progress.bonus, palette,
                     Modifier.fillMaxWidth().testTag("result-bonus")
                         .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
-                    scroll = !scrollBody, wordModifier = Modifier.testTag("result-bonus-word"))
+                    scroll = !scrollBody, wordTag = "result-bonus-word", language = level.language) {
+                    definitions.show(listOf(it))
+                }
+                // A short window keeps the bonus words in sight; the grid is a scroll away.
+                if (!roomy) solvedGrid()
+            }
+        }
+        }
+    }
+}
+
+/** The solved grid; where its letters can be read, a tap on a word asks for its definition. */
+@Composable
+private fun SolvedGrid(
+    level: Level, height: Dp, p: Palette, entrance: State<Float>,
+    ask: (List<String>, LayoutCoordinates, List<Rect>) -> Unit,
+) {
+    val letters = remember(level) {
+        level.words.flatMap { word -> word.cells().zip(word.word.uppercase().toList()) }.toMap()
+    }
+    val ink = p.tileGlyph(LocalGameSettings.current.dark())
+    val label = stringResource(R.string.definition)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+        Canvas(Modifier.matchParentSize()) {
+            drawGridPreview(letters.keys, ink, 32.dp.toPx()) { _, diagonal -> entrance.value.phase(diagonal, .03f) }
+        }
+        val top = letters.keys.minOf(Cell::r)
+        val left = letters.keys.minOf(Cell::c)
+        val rows = letters.keys.maxOf(Cell::r) - top + 1
+        val columns = letters.keys.maxOf(Cell::c) - left + 1
+        // The same fit as drawGridPreview.
+        val unit = minOf(maxWidth / (columns + 1), height / (rows + 1), 32.dp)
+        if (unit < 14.dp) return@BoxWithConstraints
+        val side = unit * .84f
+        val x = (maxWidth - unit * columns) / 2
+        val y = (height - unit * rows) / 2
+        val density = LocalDensity.current
+        var grid by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        fun bounds(cell: Cell) = with(density) {
+            Rect(Offset((x + unit * (cell.c - left)).toPx(), (y + unit * (cell.r - top)).toPx()), Size(side.toPx(), side.toPx()))
+        }
+        Box(Modifier.matchParentSize().onGloballyPositioned { grid = it }) {
+            for ((cell, letter) in letters) key(cell) {
+                fun open() {
+                    val words = level.words.filter { cell in it.cells() }
+                    grid?.let { at -> ask(words.map { it.word }, at, words.flatMap { it.cells() }.map(::bounds)) }
+                }
+                // The letter is the tagged node itself, as on the board.
+                Label(letter.toString(), (side.value * .6f).toInt(), p.bg,
+                    Modifier.offset(x + unit * (cell.c - left), y + unit * (cell.r - top)).size(side)
+                        .testTag("cell:${cell.r}:${cell.c}")
+                        .clickable(interactionSource = null, indication = null, onClickLabel = label, role = Role.Button) { open() }
+                        .wrapContentSize(Alignment.Center).graphicsLayer {
+                            alpha = entrance.value.phase(cell.r - top + cell.c - left, .03f)
+                        }, bold = true, fixed = true)
             }
         }
     }
@@ -619,6 +684,10 @@ internal fun PlayGame(
         var showBonus by rememberSaveable { mutableStateOf(false) }
         var completed by rememberSaveable { mutableStateOf(false) }
         var picking by rememberSaveable { mutableStateOf(false) }
+        val definitions = remember { Definitions() }
+        var playBounds by remember { mutableStateOf(Rect.Zero) }
+        var touching by remember { mutableStateOf(false) }
+        LaunchedEffect(level.words, picking, completed, menu.mounted) { definitions.close() }
         var pulse by remember(level.words) { mutableStateOf(0 to emptyList<Cell>()) }
         var flights by remember { mutableStateOf(emptyList<Flight>()) }
         var previous by remember { mutableStateOf<ClearedBoard?>(null) }
@@ -686,8 +755,9 @@ internal fun PlayGame(
             }
         }
         var origin by remember { mutableStateOf(Offset.Zero) }
-        BoxWithConstraints(modifier.fillMaxSize().background(p.bg)
-            .onGloballyPositioned { origin = it.positionInWindow() }) {
+        DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg)
+            .onGloballyPositioned { origin = it.positionInWindow() },
+            quiet = { playBounds.contains(it) }) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight
@@ -744,6 +814,7 @@ internal fun PlayGame(
                 gridTopLeft + Offset(grid.width.value, grid.height.value) / 2f - midpoint * stride)
             val camera = if (growth == null || growth.fadeAt != null) fit else growth.old.camera.toward(fit, refit)
             val currentCamera by rememberUpdatedState(camera)
+            val currentFit by rememberUpdatedState(fit)
 
             val hasMenu = onHome != null || bloomMenu != null
             val reserveMenu = hasMenu && vertical == null
@@ -769,15 +840,48 @@ internal fun PlayGame(
                 update(progress.copy(revealed = progress.revealed + cell, hinted = progress.hinted + cell))
                 feedback(Beat.Hint, 0)
             }
+            // Reads states only: the cells keep the first `define` they were given.
+            fun bounds(cell: Cell, view: BoardCamera) = with(density) {
+                val at = view.at(cell)
+                val half = view.side / 2
+                Rect((at.x - half).dp.toPx(), (at.y - half).dp.toPx(), (at.x + half).dp.toPx(), (at.y + half).dp.toPx())
+            }
+            val playRect = with(density) {
+                Rect(playX.toPx(), playY.toPx(), width.toPx(), (playY + play.height).toPx())
+            }
+            SideEffect { playBounds = playRect }
+            // A new resting layout would leave the card over the word or the wheel.
+            LaunchedEffect(fit, playRect) { definitions.close() }
+            // A crossing shows every found word through it, and no other.
+            fun define(cell: Cell) {
+                if (picking || finishing()) return
+                val words = level.words.indices.filter {
+                    level.words[it].word in found.names && cell in wordCells[it]
+                }
+                if (words.isEmpty()) return
+                val shown = words.flatMap { wordCells[it] }
+                // A moving camera carries the cells from here to their resting places.
+                feedback(definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
+                    playBounds, shown.map { bounds(it, currentCamera) }), 0)
+            }
             Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
                 flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,
-                picking, ::cellTapped)
+                picking, ::cellTapped, if (finishing() || touching) null else ::define)
             if (celebrating) WinDots(fit.at(midpoint), grid, p, winTime.asState(), Modifier.matchParentSize())
             fun hint() {
                 if (!finishing()) picking = !picking && !progress.revealed.containsAll(cells.keys)
             }
             PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
-                progress.bonus.size, p, feedback, Modifier.offset(playX, playY),
+                progress.bonus.size, p, feedback, Modifier.offset(playX, playY).pointerInput(Unit) {
+                    // While a finger is on the play area, no cell offers its definition.
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        touching = true
+                        try {
+                            do { val event = awaitPointerEvent(PointerEventPass.Initial) } while (event.changes.any { it.pressed })
+                        } finally { touching = false }
+                    }
+                },
                 onHint = if (timed || demoWord != null || !hints) null else ::hint,
                 onBonus = { showBonus = true }, acceptsInput = { !finishing() },
                 demoWord = demoWord.takeIf { count == 0 }, picking = picking,
@@ -838,7 +942,11 @@ internal fun PlayGame(
             val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
             if (bonusOpen) Popup(Alignment.Center, onDismissRequest = ::closeBonus,
                 properties = PopupProperties(focusable = true)) {
-                BonusWords(progress.bonus, p, Modifier.widthIn(min = 160.dp, max = 340.dp).heightIn(max = height * .7f)
+                BonusWords(progress.bonus, p, language = level.language, define = {
+                    showBonus = false
+                    // The chip has sounded already.
+                    definitions.show(listOf(it), keep = playRect)
+                }, modifier = Modifier.widthIn(min = 160.dp, max = 340.dp).heightIn(max = height * .7f)
                     .graphicsLayer {
                         alpha = bonusShown.value
                         if (!reducedMotion) uniformScale(.92f + .08f * alpha)
@@ -853,15 +961,21 @@ internal fun PlayGame(
 /** A panel that holds the bonus words as chips wrapping into rows. */
 @Composable
 private fun BonusWords(
-    words: List<String>, p: Palette, modifier: Modifier, scroll: Boolean = true, wordModifier: Modifier = Modifier,
+    words: List<String>, p: Palette, modifier: Modifier, scroll: Boolean = true, wordTag: String = "bonus-word",
+    language: String, define: (String) -> Unit,
 ) {
+    val defined by definedWords(language, words)
     val panel = modifier.clip(RoundedCornerShape(20.dp)).background(p.surface)
     Column((if (scroll) panel.verticalScroll(rememberScrollState()) else panel).padding(14.dp), Arrangement.spacedBy(8.dp)) {
         Label(stringResource(R.string.bonus_words), 17, p.ink, bold = true)
         if (words.isEmpty()) Label(stringResource(R.string.no_bonus_words), 15, p.muted, multiline = true)
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (word in words) Label(word, 15, p.ink, wordModifier.background(p.bg, RoundedCornerShape(10.dp))
-                .padding(horizontal = 9.dp, vertical = 4.dp))
+            // A word with a definition is a button; the others keep the same size.
+            for (word in words) Label(word, 15, p.ink,
+                (if (word in defined) Modifier.menuClick(wordTag) { define(word) }
+                else Modifier.testTag(wordTag).sizeIn(minWidth = 48.dp, minHeight = 48.dp))
+                    .background(p.bg, RoundedCornerShape(10.dp)).wrapContentSize(Alignment.Center)
+                    .padding(horizontal = 9.dp, vertical = 4.dp))
         }
     }
 }
@@ -1029,7 +1143,7 @@ private fun Crossword(
     cells: Map<Cell, String>, grid: GridFit, topLeft: Offset, camera: BoardCamera,
     filled: Set<Cell>, revealed: Set<Cell>, pulse: Pair<Int, List<Cell>>, flights: List<Flight>, step: Int, p: Palette,
     growth: Growth?, bloomTime: State<Float>, winTime: State<Float>?, boardEntry: State<Float>?,
-    picking: Boolean, cellTapped: (Cell) -> Unit,
+    picking: Boolean, cellTapped: (Cell) -> Unit, define: ((Cell) -> Unit)?,
 ) {
     val firstRow = remember(cells) { cells.keys.minOfOrNull(Cell::r) ?: 0 }
     val firstColumn = remember(cells) { cells.keys.minOfOrNull(Cell::c) ?: 0 }
@@ -1125,6 +1239,8 @@ private fun Crossword(
                 val position = stringResource(R.string.across_row_column, cell.r - firstRow + 1, cell.c - firstColumn + 1)
                 val description = if (shown) stringResource(R.string.cell_letter_position, letter, position)
                     else if (pickable) stringResource(R.string.open_cell, position) else position
+                val definable = define != null && !picking && live && cell in filled
+                val definitionLabel = stringResource(R.string.definition)
                 Label(if (shown) letter else "", gridGlyphSize(side.value),
                     p.ink, Modifier.matchParentSize()
                         .then(if (live) Modifier.testTag("cell:${cell.r}:${cell.c}").semantics {
@@ -1135,6 +1251,8 @@ private fun Crossword(
                                 onClick { cellTapped(cell); true }
                             }
                         } else Modifier.clearAndSetSemantics {})
+                        .then(if (definable) Modifier.clickable(interactionSource = null, indication = null,
+                            onClickLabel = definitionLabel, role = Role.Button) { define?.invoke(cell) } else Modifier)
                         .wrapContentSize(Alignment.Center).graphicsLayer {
                             uniformScale(glyphScale * bump.value)
                             if (hinted) translationY = (glyphScale - 1f) * 15.dp.toPx()

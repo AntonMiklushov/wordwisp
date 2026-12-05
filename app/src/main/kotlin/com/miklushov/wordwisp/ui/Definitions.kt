@@ -1,0 +1,255 @@
+package com.miklushov.wordwisp.ui
+
+import android.content.res.AssetManager
+import android.view.View
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.*
+import com.miklushov.wordwisp.R
+import java.util.zip.GZIPInputStream
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+
+private data class Definition(val heading: String, val text: String?)
+
+/** Reads the sorted `word, source, text` lines only as far as the last wanted word; absent words are absent. */
+private fun AssetManager.lines(language: String, wanted: Set<String>): Map<String, Pair<String, String>> {
+    val last = wanted.maxOrNull() ?: return emptyMap()
+    val path = if (language == "ru") "ru/definitions.bin" else "definitions.bin"
+    // The outer `use` closes the asset even when the gzip header cannot be read.
+    return open(path).use { file ->
+        GZIPInputStream(file).bufferedReader().useLines { lines ->
+            lines.map { it.split('\t', limit = 3) }.takeWhile { it[0] <= last }
+                .filter { it[0] in wanted }.associate { it[0] to (it[1] to it[2]) }
+        }
+    }
+}
+
+/** The entry of every word, in the given order; a link names its base word and takes its text. */
+private fun AssetManager.definitions(language: String, words: List<String>): List<Definition> {
+    val shown = words.map(String::lowercase)
+    // The data keys fold ё to е.
+    val keys = shown.map { it.replace('ё', 'е') }
+    val found = runCatching { lines(language, keys.toSet()) }.getOrDefault(emptyMap())
+    val bases = runCatching { lines(language, found.values.filter { it.first == "=" }.mapTo(mutableSetOf()) { it.second }) }
+        .getOrDefault(emptyMap())
+    return shown.zip(keys) { word, key ->
+        val (source, text) = found[key] ?: return@zip Definition(word, null)
+        if (source == "=") Definition("$word → $text", bases[text]?.second) else Definition(word, text)
+    }
+}
+
+/** The words among [words] that have a text, for the bonus chips. */
+@Composable
+internal fun definedWords(language: String, words: List<String>): State<Set<String>> {
+    val assets = LocalContext.current.assets
+    return produceState(emptySet(), language, words) {
+        value = offMain {
+            words.zip(assets.definitions(language, words)).filter { it.second.text != null }.mapTo(mutableSetOf()) { it.first }
+        }
+    }
+}
+
+/** Reads on IO. Frames keep coming until it is done, so the screen is not idle while it still shows the old state. */
+private suspend fun <T> offMain(read: () -> T): T = coroutineScope {
+    val result = async(Dispatchers.IO) { read() }
+    while (!result.isCompleted) withFrameNanos {}
+    result.await()
+}
+
+/** The node under TalkBack's focus. Compose has no public handle for it, so the provider is asked node by node. */
+private fun View.accessibilityFocus(): Int? {
+    if (context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled != true) return null
+    val provider = accessibilityNodeProvider ?: return null
+    fun find(node: SemanticsNode): Int? =
+        node.id.takeIf { provider.createAccessibilityNodeInfo(it)?.isAccessibilityFocused == true }
+            ?: node.children.firstNotNullOfOrNull(::find)
+    return (this as? RootForTest)?.let { find(it.semanticsOwner.unmergedRootSemanticsNode) }
+}
+
+// Bounds are in the layer's pixels; `word` is what the card must leave visible, `from` where it still is at the tap.
+private data class Ask(val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>)
+
+internal class Definitions {
+    private var ask by mutableStateOf<Any?>(null)
+    val open get() = ask != null
+    // The card the current touch has just closed.
+    internal var dropped: Any? = null
+    /** Opens the card of [words], or closes it when it is the one open; returns the sound of that press. */
+    fun show(words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null, from: List<Rect> = word): Beat {
+        val same = ((ask ?: dropped) as Ask?)?.words == words
+        dropped = null
+        ask = if (same) null else Ask(words, word, keep, from)
+        return if (same) Beat.Back else Beat.Select
+    }
+    fun close() { ask = null }
+    internal val current get() = ask
+}
+
+/**
+ * The card over [content]. Any touch outside it closes it and still reaches what is under it;
+ * [quiet] tells where that target gives its own feedback. A change of size closes it too.
+ */
+@Composable
+internal fun DefinitionLayer(
+    definitions: Definitions, language: String, p: Palette, modifier: Modifier = Modifier,
+    quiet: (androidx.compose.ui.geometry.Offset) -> Boolean = { false },
+    content: @Composable BoxWithConstraintsScope.() -> Unit,
+) {
+    val feedback = rememberFeedback()
+    val currentQuiet by rememberUpdatedState(quiet)
+    var card by remember { mutableStateOf(Rect.Zero) }
+    val view = LocalView.current
+    // Where TalkBack was when the card opened; closing the card by its own action goes back there.
+    var opener by remember { mutableStateOf<Int?>(null) }
+    fun close() {
+        if (!definitions.open) return
+        feedback(Beat.Back, 0)
+        definitions.close()
+        opener?.let { view.accessibilityNodeProvider?.performAction(it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
+    }
+    BoxWithConstraints(modifier.pointerInput(definitions) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (card.contains(down.position)) return@awaitEachGesture
+            definitions.dropped = definitions.current
+            definitions.close()
+            do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
+            // A tap on a word has taken `dropped` by now and sounds for itself.
+            if (definitions.dropped != null && !currentQuiet(down.position)) feedback(Beat.Back, 0)
+            definitions.dropped = null
+        }
+    }) {
+        // The card was placed for this size.
+        LaunchedEffect(constraints) { definitions.close() }
+        content()
+        BackHandler(definitions.open, ::close)
+        val ask = definitions.current as Ask?
+        // The last card stays while it fades out.
+        var shown by remember { mutableStateOf<Pair<Ask, List<Definition>>?>(null) }
+        val motion = remember { Animatable(0f) }
+        val assets = LocalContext.current.assets
+        val moves = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
+        LaunchedEffect(ask) {
+            // Asked before the read, while TalkBack is still where the tap was.
+            if (ask != null) opener = view.accessibilityFocus()
+            // The new card opens finished, so its text is read while the old one leaves.
+            val read = ask?.let { async { offMain { assets.definitions(language, it.words) } } }
+            if (shown != null) withContext(FadeDuration) { motion.animateTo(0f, tween(130)) }
+            shown = null
+            card = Rect.Zero
+            if (read != null) {
+                shown = ask to read.await()
+                withContext(FadeDuration) { motion.animateTo(1f, tween(160)) }
+            }
+        }
+        shown?.let { (at, entries) ->
+            Placed(at, { card = it }) {
+                DefinitionCard(entries, p, Modifier.graphicsLayer {
+                    alpha = motion.value
+                    if (moves) uniformScale(.92f + .08f * motion.value)
+                }, ::close)
+            }
+        }
+    }
+}
+
+/** Puts the card below or above the word, or in the largest free area beside it. */
+@Composable
+private fun Placed(ask: Ask, placed: (Rect) -> Unit, content: @Composable () -> Unit) {
+    Layout(content, Modifier.fillMaxSize()) { measurables, constraints ->
+        val edge = 8.dp.toPx()
+        val window = Rect(edge, edge, constraints.maxWidth - edge, constraints.maxHeight - edge)
+        val wanted = 324.dp.toPx()
+        val enough = 140.dp.toPx() * fontScale
+        fun Rect.minus(other: Rect) = if (!overlaps(other)) listOf(this) else listOf(
+            Rect(left, top, right, other.top), Rect(left, other.bottom, right, bottom),
+            Rect(left, top, other.left, bottom), Rect(other.right, top, right, bottom),
+        ).filter { it.width > 0 && it.height > 0 }
+        // The approved picture leaves about 0.4 of a cell between the word and the card.
+        val cell = ask.word.firstOrNull()?.width ?: 0f
+        fun areas(word: List<Rect>, gap: Float = cell * .4f) = (word.map { it.inflate(gap) } + listOfNotNull(ask.keep))
+            .fold(listOf(window)) { free, taken -> free.flatMap { it.minus(taken) } }
+        fun usable(area: Rect) = area.width >= 160.dp.toPx() && area.height >= enough
+        fun box(cells: List<Rect>) = cells.reduce { a, b ->
+            Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+        }
+        fun size(area: Rect) = minOf(area.width, wanted) * minOf(area.height, enough * 2)
+        fun below(free: List<Rect>, box: Rect) = free.filter { usable(it) && it.top >= box.bottom }.minByOrNull { it.top }
+            ?: free.filter { usable(it) && it.bottom <= box.top }.maxByOrNull { it.bottom }
+        val word = ask.word.takeIf { it.isNotEmpty() }?.let(::box)
+        val area = if (word == null) areas(emptyList()).maxByOrNull { it.width * it.height } ?: window else {
+            // The cells move in a straight line, so the box around both ends holds their whole path.
+            val path = box(ask.word + ask.from)
+            // The gap is a wish, a clear path is a must.
+            val clear = if (path == word) null else listOf(cell * .4f, 0f).firstNotNullOfOrNull { gap ->
+                areas(listOf(path), gap).let { free -> below(free, path) ?: free.filter(::usable).maxByOrNull(::size) }
+            }
+            clear ?: areas(listOf(word)).let { free ->
+                below(free, word)
+                    // A crossing's two words may leave no room around their common box.
+                    ?: (free + areas(ask.word)).maxByOrNull(::size)
+            } ?: window
+        }
+        val width = minOf(wanted, area.width).roundToInt()
+        val card = measurables.single().measure(Constraints(width, width, 0, area.height.roundToInt()))
+        // Centred on the screen, as in the approved picture, unless the free area is beside the word.
+        val x = (window.center.x - width / 2f).coerceIn(area.left, maxOf(area.left, area.right - width))
+        val y = when {
+            word == null -> area.center.y - card.height / 2f
+            area.top >= word.center.y -> area.top
+            area.bottom <= word.center.y -> area.bottom - card.height
+            else -> (word.center.y - card.height / 2f).coerceIn(area.top, maxOf(area.top, area.bottom - card.height))
+        }
+        placed(Rect(x, y, x + card.width, y + card.height))
+        layout(constraints.maxWidth, constraints.maxHeight) { card.place(x.roundToInt(), y.roundToInt()) }
+    }
+}
+
+@Composable
+private fun DefinitionCard(entries: List<Definition>, p: Palette, modifier: Modifier, close: () -> Unit) {
+    val none = stringResource(R.string.no_definition)
+    val closeLabel = stringResource(R.string.close_definition)
+    val shape = RoundedCornerShape(20.dp)
+    // The padding sits on an inner node, so that the tagged node's bounds are the card's own.
+    Box(modifier.testTag("definition").background(p.bg, shape).border(1.5.dp, p.accent, shape)
+        .clickable(interactionSource = null, indication = null, onClickLabel = closeLabel, onClick = close)
+        .semantics {
+            paneTitle = entries.joinToString { it.heading }
+            dismiss(closeLabel) { close(); true }
+        }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
+            Arrangement.spacedBy(6.dp)) {
+            entries.forEachIndexed { i, entry ->
+                if (i > 0) Spacer(Modifier.height(4.dp))
+                Label(entry.heading, 20, p.ink, Modifier.testTag("definition-word"), bold = true, multiline = true)
+                Label(entry.text ?: none, 16, if (entry.text == null) p.muted else p.ink,
+                    Modifier.testTag("definition-text"), multiline = true)
+            }
+        }
+    }
+}
