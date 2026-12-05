@@ -54,11 +54,11 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
         load(Unit, Dispatchers.Default) {
             store.endBloom(clock, abandon = false)
             Triple(store.history(today), store.dailyActivity(first.dailyIndex()..today.dailyIndex()),
-                Tier.entries.map(store::endlessSolved))
+                Tier.entries.map(store::endlessSolved) to store.readBloomScores())
         }
     }
     Arriving(loaded) { result ->
-        val (history, activity, endless) = result.getOrNull() ?: run {
+        val (history, activity, counts) = result.getOrNull() ?: run {
             Page("stats-screen", p, stringResource(R.string.stats), home) {
                 Label(stringResource(R.string.stats_unavailable), 17, p.muted, multiline = true)
                 Label(result.exceptionOrNull()?.javaClass?.simpleName.orEmpty(), 13, p.muted, multiline = true)
@@ -67,6 +67,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
         }
         val (played, hintFreeByDay) = activity
         val (daily, times) = history
+        val (endless, scores) = counts
         val entrance = remember { Animatable(0f) }
         LaunchedEffect(entrance) { entrance.animateTo(1f, tween(620, easing = LinearEasing)) }
         val timeBars = remember(times) {
@@ -78,7 +79,6 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
         val endlessBars = remember(endless, tierTitles) {
             Tier.entries.mapIndexed { i, tier -> Bar(tier.name, endless[i], tierTitles[i]) }
         }
-        val scores = remember(store) { store.bloomScores() }
 
         Page("stats-screen", p, stringResource(R.string.stats), home) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

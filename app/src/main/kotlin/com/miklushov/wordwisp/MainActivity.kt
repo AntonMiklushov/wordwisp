@@ -554,7 +554,9 @@ internal class ProgressStore(
         bloomFile.edit().dropBloom().apply()
     }
 
-    fun bloomScores() = synchronized(prefs) { decodeScores(bloomValue("bloom-top")) }
+    /** Throws when the scores cannot be read; [bloomScores] shows none instead. */
+    fun readBloomScores() = synchronized(prefs) { decodeScores(bloomFile.getString(prefKey("bloom-top"), null)) }
+    fun bloomScores() = runCatching { readBloomScores() }.getOrDefault(emptyList())
 
     suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
         bloomWrites.withLock {

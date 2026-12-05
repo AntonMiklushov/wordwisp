@@ -183,11 +183,17 @@ internal fun App(
         }
         val entrance = remember(screen, language) { Animatable(if (navigated) 0f else 1f) }
         val entering by remember(entrance) { derivedStateOf { entrance.value < 1f } }
-        LaunchedEffect(entrance) { entrance.animateTo(1f, tween(235, easing = LinearOutSlowInEasing)) }
+        // With animations removed the page still fades in briefly, without the rise.
+        val reducedMotion = reducedBoardMotion()
+        LaunchedEffect(entrance) {
+            withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) {
+                entrance.animateTo(1f, tween(235, easing = LinearOutSlowInEasing))
+            }
+        }
         Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding().deaf(entering)
             .graphicsLayer {
                 alpha = entrance.value
-                translationY = 12.dp.toPx() * (1f - alpha)
+                translationY = if (reducedMotion) 0f else 12.dp.toPx() * (1f - alpha)
             }, contentAlignment = Alignment.TopCenter) {
             val page = if (language == null) "language" else screen
             val engineResult = language?.let { engineFor(it) }
@@ -498,7 +504,8 @@ internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = n
 
 // Content still on its way in takes no input: no focus, keys or accessibility actions, and no touches under the shield.
 private fun Modifier.deaf(on: Boolean) =
-    (if (on) semantics { hideFromAccessibility() } else this).onPreviewKeyEvent { on }
+    // Cleared semantics keep the whole subtree out of Android's accessibility tree, not just this node.
+    (if (on) clearAndSetSemantics { hideFromAccessibility() } else this).onPreviewKeyEvent { on }
         .focusProperties { onEnter = { if (on) cancelFocusChange() } }.focusGroup()
 
 @Composable
@@ -526,8 +533,7 @@ internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Th
         withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) { seek.animateTo(target) }
     }
     val busy = seek.currentState != target
-    // Cleared semantics keep the whole fading subtree out of Android's accessibility tree, not just this node.
-    Box(Modifier.fillMaxSize().deaf(busy).then(if (busy) Modifier.clearAndSetSemantics {} else Modifier)) {
+    Box(Modifier.fillMaxSize().deaf(busy)) {
         handoff.Crossfade(Modifier.fillMaxSize(), tween(180)) { shown ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 @Suppress("UNCHECKED_CAST")
