@@ -158,7 +158,7 @@ class F52ResultLayoutOracleTest {
 
     private fun preferences(host: Context, language: String, name: String) =
         host.getSharedPreferences("f52-$language-$name", Context.MODE_PRIVATE).also { prefs ->
-            check(prefs.edit().clear().putString(LANGUAGE_KEY, language).putLong(ENDLESS_SALT_KEY, 1L)
+            check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language).putLong(ENDLESS_SALT_KEY, 1L)
                 .putBoolean("sound", false).putBoolean("haptics", false).commit())
         }
 

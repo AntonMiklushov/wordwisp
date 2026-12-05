@@ -57,7 +57,7 @@ class AboutSourceOracleTest {
 
         val engine = host.assets.readEngine(language)
         val prefs = host.getSharedPreferences("about-source-oracle", Context.MODE_PRIVATE)
-        check(prefs.edit().putString("game-language", language).commit())
+        check(prefs.edit().currentTestInstall().putString("game-language", language).commit())
         ProgressStore(prefs, language).openBoard("about")
         setContent { App(engine, prefs, today = { launchDate }) }
         waitUntilAtLeastOneExists(hasTestTag("about-screen"), useUnmergedTree = true)

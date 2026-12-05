@@ -65,7 +65,7 @@ class F8PlayerTest {
         val saved = session.prefs.value
         assertTrue(saved.contains("bloom-run"))
         val restored = requireNotNull(activity).getSharedPreferences("F8-after-kill", Context.MODE_PRIVATE)
-        assertTrue(restored.edit().clear().putString(LANGUAGE_KEY, "en").commit())
+        assertTrue(restored.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, "en").commit())
         val checkpoint = SharedPreferences.OnSharedPreferenceChangeListener { prefs, changed ->
             if (changed == "bloom-run" && !prefs.contains(changed)) {
                 // The first disk write can land before the process reaches the next edit.

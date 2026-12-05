@@ -72,7 +72,7 @@ class F7PlayerTest {
         runAndroidComposeUiTest<ComponentActivity> {
             val host = requireNotNull(activity)
             val prefs = host.getSharedPreferences("F7", Context.MODE_PRIVATE)
-            prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("tapMode", true).putBoolean("sound", false).putBoolean("haptics", false).commit()
+            prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, "en").putBoolean("tapMode", true).putBoolean("sound", false).putBoolean("haptics", false).commit()
             fun read(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
             val session = Session(Engine(read("lexicon"), read("certified"), read("dailies")), prefs)
             val mounted = mutableStateOf(true)

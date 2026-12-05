@@ -278,7 +278,7 @@ class F54PagesOracleTest {
                 runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
                 val prefs = languages.associateWith { language ->
                     host.getSharedPreferences("f54-$page-$language", Context.MODE_PRIVATE).also {
-                        check(it.edit().clear().putString(LANGUAGE_KEY, language).commit())
+                        check(it.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language).commit())
                         val store = ProgressStore(it, language)
                         store.saveSettings(GameSettings(sound = false, haptics = false, theme = window.theme))
                         store.openBoard(page)

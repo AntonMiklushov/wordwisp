@@ -47,6 +47,7 @@ class F16PlayerTest {
         runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
         val engine = host.motionEngine()
         val prefs = host.getSharedPreferences("f16-bloom-swap", Context.MODE_PRIVATE)
+        check(prefs.edit().currentTestInstall().commit())
         val store = ProgressStore(prefs)
         val now = 12_000L
         val seed = checkNotNull((0L..500L).firstOrNull { seed ->

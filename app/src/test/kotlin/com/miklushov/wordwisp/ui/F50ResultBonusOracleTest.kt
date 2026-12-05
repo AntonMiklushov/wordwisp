@@ -192,7 +192,7 @@ class F50ResultBonusOracleTest {
 
     private fun activityPrefs(language: String? = null) =
         RuntimeEnvironment.getApplication().getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE).also { prefs ->
-            check(prefs.edit().clear().putString(LANGUAGE_KEY, language).putLong(ENDLESS_SALT_KEY, 1L)
+            check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language).putLong(ENDLESS_SALT_KEY, 1L)
                 .putBoolean("sound", false).putBoolean("haptics", false).commit())
         }
 

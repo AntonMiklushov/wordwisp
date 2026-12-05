@@ -27,16 +27,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(GENERATOR_KEY, GEN_VERSION)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences(PROGRESS_PREFS, MODE_PRIVATE)
+        // State saved by another generator may point at a dropped board: start cold instead.
+        val state = savedInstanceState?.takeIf { it.getInt(GENERATOR_KEY) == GEN_VERSION }
+        super.onCreate(state)
         enableEdgeToEdge()
         volumeControlStream = AudioManager.STREAM_MUSIC
-        val prefs = getSharedPreferences(PROGRESS_PREFS, MODE_PRIVATE)
         val app = applicationContext
         val bloomPrefs = bloomPreferences(prefs)
         val language = prefs.gameLanguage(bloomPrefs)
         language?.let { EngineAssets.load(app, it) }
-        if (savedInstanceState == null) {
+        if (state == null) {
             ProgressStore.closeSession(prefs, bloomPrefs, language) {
                 Stamp(wallTimeMillis(), SystemClock.elapsedRealtime(), app.bootCount())
             }
@@ -83,6 +90,7 @@ private const val DIFFICULTY_KEY = "difficulty"
 internal const val PROGRESS_PREFS = "wordwisp"
 internal const val ENDLESS_SALT_KEY = "endless-salt"
 private const val SESSION_GENERATION = "session-generation"
+private const val GENERATOR_KEY = "generator"
 
 internal fun Context.bloomPreferences(prefs: SharedPreferences): SharedPreferences =
     if (prefs === getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)) {
@@ -178,11 +186,11 @@ internal class ProgressStore(
         ): Unit = synchronized(prefs) {
             val board = prefs.all
             val edit = prefs.edit()
+            edit.putInt(GENERATOR_KEY, GEN_VERSION)
             if (language != null && board[LANGUAGE_KEY] != language) edit.putString(LANGUAGE_KEY, language)
             // Boards saved by another generator version go; results and counters stay.
-            // The version is the last field of an encoded level; 0.6.5 wrote none.
             fun stale(name: String, level: JSONArray.() -> JSONArray) =
-                runCatching { JSONArray(board[name] as String).level().optInt(9) != GEN_VERSION }.getOrDefault(false)
+                runCatching { !JSONArray(board[name] as String).level().currentVersion() }.getOrDefault(false)
             val old = mutableSetOf<String>()
             for (name in board.keys) {
                 val code = if (name.startsWith("ru:")) "ru:" else ""
@@ -234,7 +242,7 @@ internal class ProgressStore(
             }
             val bloomChanges = bloomKeys + listOf(SESSION_GENERATION, "migrated")
             if (separate && !bloomEdit.commitOrRestore(bloomPrefs, bloom, bloomChanges)) return@synchronized
-            val boardChanges = unfinished + old + LANGUAGE_KEY + if (separate) legacy else bloomChanges
+            val boardChanges = unfinished + old + LANGUAGE_KEY + GENERATOR_KEY + if (separate) legacy else bloomChanges
             edit.commitOrRestore(prefs, board, boardChanges)
         }
     }
@@ -306,13 +314,20 @@ internal class ProgressStore(
 
     fun editorCode() = read("custom-editor:code") { it }.orEmpty()
     fun saveEditorCode(code: String) = prefs.edit().putString(prefKey("custom-editor:code"), code).apply()
-    fun editorFill() = array("custom-editor:fill") { getJSONArray(0).level() to getString(1) }
+    fun editorFill() = array("custom-editor:fill") {
+        getJSONArray(0).takeIf { it.currentVersion() }?.let { it.level() to getString(1) }
+    }
     fun saveEditorFill(fill: Pair<Level, String>?) = prefs.edit().apply {
         if (fill == null) remove(prefKey("custom-editor:fill"))
         else putString(prefKey("custom-editor:fill"), json(JSONArray(fill.first.encode()), fill.second).toString())
     }.apply()
 
-    fun endlessIndex(tier: Tier) = prefs.getInt(prefKey("index:${tier.name}"), 0)
+    fun endlessIndex(tier: Tier): Int {
+        val index = prefs.getInt(prefKey("index:${tier.name}"), 0)
+        val key = "endless:${tier.name}:$index"
+        // A solved board of another generator that Next had not left is passed.
+        return if (otherVersion(key) && prefs.contains(prefKey("result:$key"))) index + 1 else index
+    }
 
     fun advance(tier: Tier, index: Int, key: String) = inSession {
         prefs.edit().putInt(prefKey("index:${tier.name}"), index + 1)
@@ -330,14 +345,22 @@ internal class ProgressStore(
         return all { it.lowercaseChar() in alphabet }
     }
 
+    // A failed first start can leave boards of another generator: they count as absent.
+    private fun otherVersion(key: String) = array("level:$key") { !currentVersion() } == true
+
+    // Daily results and their letters are kept whatever board is left beside them.
+    private fun dropped(key: String) =
+        otherVersion(key) && !(key.startsWith("daily:") && prefs.contains(prefKey("result:$key")))
+
     // Custom share codes can intentionally open a board in another language.
-    private fun Level.matchesLanguage(key: String) = key.startsWith("custom:") || wheel.matchesAlphabet()
+    private fun Level.belongs(key: String) =
+        !otherVersion(key) && (key.startsWith("custom:") || wheel.matchesAlphabet())
     private fun savedLevel(key: String) = array("level:$key", JSONArray::level)
     private fun hasStarted(languagePrefix: String, key: String): Boolean =
         prefs.contains("${languagePrefix}progress:$key") || prefs.contains("${languagePrefix}elapsed:$key") ||
             prefs.contains("${languagePrefix}result:$key")
 
-    fun level(key: String) = savedLevel(key)?.takeIf { it.matchesLanguage(key) }
+    fun level(key: String) = savedLevel(key)?.takeIf { it.belongs(key) }
     suspend fun endless(engine: Engine, tier: Tier, index: Int): Level = endlessLoad.withLock {
         val key = "endless:${tier.name}:$index"
         withContext(Dispatchers.Default + NonCancellable) {
@@ -345,7 +368,8 @@ internal class ProgressStore(
             level(key) ?: engine.endless(tier, index, salt).also { rememberLevel(key, it) }
         }
     }
-    fun activeRoute() = read("active-board") { it }
+    // A route stored under another generator (a failed first start) counts as absent: Home.
+    fun activeRoute() = if (prefs.getInt(GENERATOR_KEY, 0) == GEN_VERSION) read("active-board") { it } else null
     fun openBoard(route: String) = inSession { prefs.edit().putString(prefKey("active-board"), route).apply() }
     fun closeBoard() = inSession { prefs.edit().remove(prefKey("active-board")).apply() }
 
@@ -354,9 +378,9 @@ internal class ProgressStore(
             val stored = savedLevel(key)
             val finished = result(key) != null
             if (key.startsWith("daily:") && finished) remove(prefKey("level:$key"))
-            else if (stored?.matchesLanguage(key) != true) {
+            else if (stored?.belongs(key) != true) {
                 putString(prefKey("level:$key"), level.encode())
-                // A replaced wrong-language board takes its progress and result with it.
+                // A replaced foreign board takes its progress and result with it.
                 if (stored != null) remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
             }
             if (route != null) {
@@ -366,7 +390,8 @@ internal class ProgressStore(
         }.apply()
     }
 
-    private fun savedProgress(key: String) = read("progress:$key", GameProgress::decode)
+    private fun savedProgress(key: String) =
+        if (dropped(key)) null else read("progress:$key", GameProgress::decode)
     fun progress(key: String, level: Level): GameProgress {
         val saved = savedProgress(key) ?: GameProgress(level.reveal.toSet())
         // A finished Daily is shown filled, also when its grid is newer than the saved letters.
@@ -385,9 +410,11 @@ internal class ProgressStore(
     fun markPlayed(day: Int) = inSession { prefs.edit().putDays("played", days("played") + day).apply() }
     fun playedDailies() = days("played")
     fun hasDailyResult(day: Int) = prefs.contains(prefKey("result:daily:$day"))
-    fun result(key: String) = array("result:$key") { GameResult(getLong(0), getInt(1)) }
+    fun result(key: String) =
+        if (dropped(key)) null else array("result:$key") { GameResult(getLong(0), getInt(1)) }
 
-    fun elapsed(key: String) = runCatching { prefs.getLong(prefKey("elapsed:$key"), 0) }.getOrDefault(0)
+    fun elapsed(key: String) =
+        if (dropped(key)) 0L else runCatching { prefs.getLong(prefKey("elapsed:$key"), 0) }.getOrDefault(0)
     fun saveElapsed(key: String, millis: Long) = inSession {
         prefs.edit().putLong(prefKey("elapsed:$key"), millis).apply()
     }
@@ -638,6 +665,8 @@ private fun JSONArray.placedWords() = items { getJSONArray(it).placed() }
 private fun JSONArray.placed() = Placed(getString(0), getInt(1), getInt(2), getInt(3))
 private fun List<Placed>.packWords() = JSONArray(map { json(it.word, it.r, it.c, it.dir) })
 private fun json(vararg values: Any?) = JSONArray(values.asList())
+// The version is the last field of an encoded level; 0.6.5 wrote none.
+private fun JSONArray.currentVersion() = optInt(9) == GEN_VERSION
 internal fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1), getString(2), getJSONArray(3).placedWords(),
     getJSONArray(4).cells(), getJSONArray(5).ints(), getDouble(6), getInt(7), getInt(8))
 internal fun Level.encode() = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),

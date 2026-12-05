@@ -49,7 +49,7 @@ class F10PlayerTest {
         val resolver = host.contentResolver
         check(Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, bootCount))
         val prefs = host.getSharedPreferences("F10", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putString("active-board", "bloom").putBoolean("sound", false)
+        check(prefs.edit().clear().currentTestInstall().putString("active-board", "bloom").putBoolean("sound", false)
             .putBoolean("haptics", false).commit())
         fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
         val engine = Engine(asset("lexicon"), asset("certified"), asset("dailies"))

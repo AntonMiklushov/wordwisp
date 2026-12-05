@@ -1,7 +1,6 @@
 package com.miklushov.wordwisp.ui
 
 import android.content.Context
-import android.os.Bundle
 import android.media.AudioTrack
 import android.os.SystemClock
 import android.provider.Settings
@@ -269,7 +268,7 @@ class F60SessionVerifyTest {
                 runEmptyComposeUiTest {
                     for ((mode, route) in routes) {
                         gameStore.openBoard(route)
-                        Robolectric.buildActivity(MainActivity::class.java).setup(Bundle()).use { activity ->
+                        restoreActivityWithSeededRoute().use { activity ->
                             await("wheel")
                             assertEquals(320, activity.get().window.decorView.width)
                             assertEquals(scale, activity.get().resources.configuration.fontScale, .001f)

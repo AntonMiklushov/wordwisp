@@ -71,7 +71,7 @@ class BloomEndChartOracleTest {
             val results = if (full) (0 until 10).joinToString(",") { i ->
                 "[${200 - i * 10},\"${date.minusDays(1L + i)}\"]"
             } else "[180,\"${date.minusDays(1)}\"],[120,\"$date\"],[95,\"${date.minusDays(2)}\"]"
-            check(prefs.edit().putString("game-language", "en")
+            check(prefs.edit().currentTestInstall().putString("game-language", "en")
                 .putBoolean("sound", false).putBoolean("haptics", false)
                 .putString("bloom-top", "[$results]").commit())
             store.openBoard("bloom")

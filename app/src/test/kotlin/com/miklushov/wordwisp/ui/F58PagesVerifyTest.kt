@@ -81,7 +81,7 @@ class F58PagesVerifyTest {
         RuntimeEnvironment.setFontScale(scale)
         try {
             val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("f58-archive", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().putString(LANGUAGE_KEY, language).commit())
+            check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language).commit())
             val date = launchDate.plusDays(days)
             val store = ProgressStore(prefs, language)
             store.saveSettings(GameSettings(sound = false, haptics = false, theme = "light"))

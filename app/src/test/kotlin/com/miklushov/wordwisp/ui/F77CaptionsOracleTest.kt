@@ -36,7 +36,7 @@ class F77CaptionsOracleTest {
         val failures = mutableListOf<String>()
         for (route in listOf("daily:1", "endless:MEDIUM:0", custom, "bloom")) {
             val prefs = app.getSharedPreferences("F77", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().putString(LANGUAGE_KEY, language).putBoolean("tutorial-done", true)
+            check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language).putBoolean("tutorial-done", true)
                 .putBoolean("sound", false).putBoolean("haptics", false).commit())
             val store = ProgressStore(prefs, language)
             if (route != "bloom") store.rememberLevel(route, board)

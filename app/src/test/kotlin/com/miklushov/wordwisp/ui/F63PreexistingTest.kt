@@ -3,7 +3,6 @@ package com.miklushov.wordwisp.ui
 import android.app.Activity
 import android.content.Context
 import android.graphics.Rect
-import android.os.Bundle
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -30,7 +29,6 @@ import org.junit.Before
 import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -97,7 +95,7 @@ class F63PreexistingTest {
                     runEmptyComposeUiTest {
                         for (route in routes) {
                             boardStore.openBoard(route)
-                            Robolectric.buildActivity(MainActivity::class.java).setup(Bundle()).use { activity ->
+                            restoreActivityWithSeededRoute().use { activity ->
                                 waitUntilAtLeastOneExists(hasTestTag("wheel"), timeoutMillis = 5000)
                                 assertEquals(320, activity.get().window.decorView.height)
                                 assertEquals(scale, activity.get().resources.configuration.fontScale, .001f)

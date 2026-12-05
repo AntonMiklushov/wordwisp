@@ -28,7 +28,10 @@ import java.io.File
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 import javax.xml.parsers.DocumentBuilderFactory
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -106,7 +109,7 @@ class EndlessInstallOracleTest {
         }
     }
 
-    @Test fun upgradeKeepsSavedProgressAndSaltsTheNextDraft() = runEmptyComposeUiTest {
+    @Test fun upgradeDropsOldSavedProgressAndSaltsTheNewDraft() = runEmptyComposeUiTest {
         clearInstall()
         val index = 7
         val route = "endless:EASY:$index"
@@ -115,20 +118,25 @@ class EndlessInstallOracleTest {
             emptyList(), emptyList(), 0.0, 0, 0)
         val progress = GameProgress(revealed = setOf(Cell(0, 2)), hinted = setOf(Cell(0, 2))).encode()
         check(prefs.edit().putInt("index:EASY", index).putString("active-board", route)
-            .putString("level:$route", saved.encode()).putString("progress:$route", progress).commit())
+            .putString("level:$route", saved.releasePayload()).putString("progress:$route", progress).commit())
 
         withSaltSource({ 3L }) {
-            restoreActivityWithSeededRoute().use {
-                assertOpenBoard(route)
-                val visible = board()
-                assertEquals("Saved wheel on screen", "ABERZ", visible.wheel)
-                val cells = saved.words.flatMap { it.cells() }.associate { "cell:${it.r}:${it.c}" to "" }
-                assertEquals("Saved board shape and hinted B on screen", cells + ("cell:0:2" to "B"), visible.cells)
+            ActivityScenario.launch(MainActivity::class.java).use {
+                await("home-screen")
+                assertFalse(motionTagExists("wheel"))
                 assertEquals("Legacy counter", index, prefs.getInt("index:EASY", -1))
-                assertEquals("Legacy board payload", saved.encode(), prefs.getString("level:$route", null))
-                assertEquals("Legacy progress payload", progress, prefs.getString("progress:$route", null))
+                assertNull("Legacy board payload was dropped", prefs.getString("level:$route", null))
+                assertNull("Legacy progress payload was dropped", prefs.getString("progress:$route", null))
+                openTier("EASY")
+                assertOpenBoard(route)
+                val fresh = app.motionEngine().endless(Tier.EASY, index, 3L)
+                val visible = board()
+                assertEquals("Current salted wheel on screen", fresh.wheel.uppercase().toList().sorted().joinToString(""), visible.wheel)
+                val cells = fresh.words.flatMap { it.cells() }.associate { "cell:${it.r}:${it.c}" to "" }
+                assertEquals("Fresh board has no carried hint", cells, visible.cells)
+                assertEquals("Current board payload", fresh.encode(), prefs.getString("level:$route", null))
                 waitUntil(timeoutMillis = 10_000) { prefs.contains("level:endless:EASY:${index + 1}") }
-                assertEquals("Upgrade salted future levels after preserving the legacy board", 3L, prefs.getLong(SALT_KEY, 0L))
+                assertEquals("Upgrade salted the regenerated levels", 3L, prefs.getLong(SALT_KEY, 0L))
             }
         }
     }
@@ -145,19 +153,26 @@ class EndlessInstallOracleTest {
         val progress = GameProgress(current.reveal.toSet() + hinted, hinted = setOf(hinted)).encode()
         // The previous app saves the next level while its player is still on this board.
         check(prefs.edit().putString("game-language", "en").putInt("index:EASY", index)
-            .putString("active-board", route).putString("level:$route", current.encode())
+            .putString("active-board", route).putString("level:$route", current.releasePayload())
             .putString("progress:$route", progress).putLong("elapsed:$route", 31_000)
-            .putString("level:$nextRoute", prefetched.encode()).commit())
+            .putString("level:$nextRoute", prefetched.releasePayload()).commit())
 
         withSaltSource({ 3L }) {
-            restoreActivityWithSeededRoute().use {
-                assertOpenBoard(route)
+            ActivityScenario.launch(MainActivity::class.java).use {
+                await("home-screen")
+                assertFalse(motionTagExists("wheel"))
                 assertEquals(index, prefs.getInt("index:EASY", -1))
-                assertEquals(current.encode(), prefs.getString("level:$route", null))
-                assertEquals(progress, prefs.getString("progress:$route", null))
-                assertTrue("The hinted cell should still be revealed", board().cells.getValue("cell:${hinted.r}:${hinted.c}").isNotEmpty())
+                assertNull("Old active board was dropped", prefs.getString("level:$route", null))
+                assertNull("Old progress was dropped", prefs.getString("progress:$route", null))
+                assertNull("Old timer was dropped", prefs.all["elapsed:$route"])
+                assertNull("Old prefetch was dropped", prefs.getString("level:$nextRoute", null))
+                openTier("EASY")
+                assertOpenBoard(route)
+                val fresh = engine.endless(Tier.EASY, index, 3L)
+                assertEquals(fresh.encode(), prefs.getString("level:$route", null))
+                assertTrue("Old hint did not fill the new board", board().cells.values.all(String::isEmpty))
 
-                for (word in current.words) {
+                for (word in fresh.words) {
                     if (motionTagExists("result")) break
                     val visible = board().cells
                     if (word.cells().any { visible.getValue("cell:${it.r}:${it.c}").isEmpty() }) motionTrace(word.word)
@@ -201,6 +216,8 @@ class EndlessInstallOracleTest {
     private fun Element.coversPrefs(tag: String) = rules(tag).any {
         it.getAttribute("domain") == "sharedpref" && it.getAttribute("path") in setOf(".", "wordwisp.xml")
     }
+
+    private fun Level.releasePayload(): String = JSONArray(encode()).apply { remove(9) }.toString()
 
     private fun clearInstall() {
         check(prefs.edit().clear().commit())

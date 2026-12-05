@@ -279,7 +279,7 @@ class AppShellTest {
             val host = requireNotNull(activity)
             runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
             val prefs = host.getSharedPreferences("app-shell-oracle", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().putString(LANGUAGE_KEY, "en")
+            check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, "en")
                 .putLong(ENDLESS_SALT_KEY, TEST_ENDLESS_SALT).commit())
             val assets = engineAssets.map { host.assets.open(it).use(InputStream::readBytes) }
             val engine = Engine(assets[0], assets[1], assets[2])
