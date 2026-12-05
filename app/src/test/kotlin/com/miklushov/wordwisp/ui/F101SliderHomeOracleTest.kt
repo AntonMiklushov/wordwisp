@@ -185,21 +185,27 @@ class F101SliderHomeOracleTest {
         setContent { key(mount.intValue) { App(engine, prefs, today = { launchDate.plusDays(5) }) } }
         val slider = slider()
         val home = motionTag("home-screen")
-        f101SelectTier(Tier.HARD)
-        val hard = slider.captureToImage().darkThumbX()
-        f101SelectTier(Tier.EXPERT)
-        val expert = slider.captureToImage().darkThumbX()
-        f101SelectTier(Tier.MEDIUM)
-        val medium = slider.captureToImage().darkThumbX()
+        fun selectAndReadThumb(tier: Tier): Float {
+            f101SelectTier(tier)
+            val key = "level:${dailyKey(5, tier)}"
+            waitUntil("the selected $tier Daily is stored", 10_000) { prefs.contains(key) }
+            return slider.captureToImage().darkThumbX()
+        }
+        val hard = selectAndReadThumb(Tier.HARD)
+        val expert = selectAndReadThumb(Tier.EXPERT)
+        val medium = selectAndReadThumb(Tier.MEDIUM)
         val firstSample = hard + (expert - hard) * .10f
         val secondSample = hard + (expert - hard) * .38f
         val initialY = slider.fetchSemanticsNode().boundsInRoot.top
         val initial = home.captureToImage().accentHues().peak()
         val beforeDrag = runOnIdle { prefs.all.toMap() }
+        // Easy has no cached Daily, so a write while crossing it would change the snapshot.
+        assertFalse(beforeDrag.containsKey("level:${dailyKey(5, Tier.EASY)}"))
         slider.performTouchInput {
             down(Offset(width * medium, center.y))
-            moveTo(Offset(width * firstSample, center.y))
+            moveTo(Offset(width * .02f, center.y))
         }
+        slider.performTouchInput { moveTo(Offset(width * firstSample, center.y)) }
         val first = home.captureToImage().accentHues().peak()
         val firstThumb = slider.captureToImage().darkThumbX()
         slider.performTouchInput { moveTo(Offset(width * secondSample, center.y)) }
