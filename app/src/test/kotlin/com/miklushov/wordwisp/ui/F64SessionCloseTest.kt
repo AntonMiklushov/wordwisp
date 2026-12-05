@@ -62,7 +62,7 @@ class F64SessionCloseTest {
         store.rememberLevel("daily:1", level, "daily:1")
         store.markPlayed(1)
         store.saveProgress("daily:1", partial, "daily:1", 37_000)
-        val cuts = Robolectric.buildActivity(MainActivity::class.java).setup(savedStateWithoutComposeRoute()).use {
+        val cuts = Robolectric.buildActivity(MainActivity::class.java).setup(currentSavedStateWithoutComposeRoute()).use {
             await("wheel")
             capture {
                 drag(word, level.wheel.length)
@@ -144,7 +144,7 @@ class F64SessionCloseTest {
 
     @Test fun bloomStartOverRecordsOldRunAtEveryPrefix() = runEmptyComposeUiTest {
         fixture()
-        val cuts = Robolectric.buildActivity(MainActivity::class.java).setup(savedStateWithoutComposeRoute()).use {
+        val cuts = Robolectric.buildActivity(MainActivity::class.java).setup(currentSavedStateWithoutComposeRoute()).use {
             openBloom(seed = 642)
             tag("game-menu").performClick()
             capture {
@@ -220,7 +220,7 @@ class F64SessionCloseTest {
         instrumentedPackages = ["com.miklushov.wordwisp.engine"])
     fun submissionFromAnEarlierActivityCannotResurrectAClosedRun() = runEmptyComposeUiTest {
         fixture()
-        Robolectric.buildActivity(MainActivity::class.java).setup(savedStateWithoutComposeRoute()).use {
+        Robolectric.buildActivity(MainActivity::class.java).setup(currentSavedStateWithoutComposeRoute()).use {
             val run = openBloom(seed = 645)
             val gate = BloomSubmitShadow.Gate(run.stage.words.first().word)
             BloomSubmitShadow.gate = gate
@@ -385,7 +385,7 @@ class F64SessionCloseTest {
 
     private fun ComposeUiTest.sweep(label: String, cuts: List<Cut>, problems: MutableList<String> = mutableListOf(),
                                    openRestoredBloom: Boolean = false, check: (Image, Image, Boolean) -> Unit) {
-        val state = savedStateWithoutComposeRoute()
+        val state = currentSavedStateWithoutComposeRoute()
         for ((index, cut) in cuts.withIndex()) for (cold in listOf(true, false)) {
             replace(boardPrefs, cut.image.board)
             replace(bloomPrefs, cut.image.bloom)

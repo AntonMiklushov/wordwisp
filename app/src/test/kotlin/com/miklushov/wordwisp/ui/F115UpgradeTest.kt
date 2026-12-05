@@ -151,6 +151,8 @@ class F115UpgradeTest {
             )).ended != null)
             val store = ProgressStore(board, "ru", scores)
             fun scoreCount() = store.bloomScores().count { it.score == oldRun.score }
+            saved.bundle.remove("generator")
+            assertFalse("0.6.5 Bundle has no generator stamp", saved.bundle.containsKey("generator"))
             Robolectric.buildActivity(MainActivity::class.java).setup(saved.bundle).use {
                 val screen = restoredScreen()
                 if (screen != "home-screen") failures += "$kind restored $screen instead of Home"
