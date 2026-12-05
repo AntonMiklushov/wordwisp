@@ -3,7 +3,7 @@
 Wordwisp is a free, offline Android word game: trace letters on a wheel to fill
 a generated crossword. It is licensed under GPL-3.0 and has no network access.
 
-Modes: Daily (one shared puzzle per day, with streaks, stats and an archive),
+Modes: Daily (one shared puzzle per day and difficulty, with streaks, stats and an archive),
 Endless (Easy, Medium, Hard, Expert), Bloom (a timed survival run that grows
 the grid) and Custom grid (draw a shape, share it as a code). Levels come from
 a deterministic generator in `:engine`; `:tools` builds the word data. The

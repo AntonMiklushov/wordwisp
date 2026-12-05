@@ -55,19 +55,26 @@ Controls besides tracing:
 
 ### Daily
 
-- One puzzle per calendar day, the same for every player.
+- One puzzle per calendar day and difficulty (Easy, Medium, Hard, Expert).
+  The difficulty slider picks which one Home and the archive show.
 - The day uses the device's local date. Puzzle `#1` is the launch date,
-  Monday 2026-11-30.
-- Difficulty rises through the week, from Monday (easiest) to Sunday
-  (hardest): Mon–Tue Easy, Wed–Thu Medium, Fri–Sat Hard, Sun Expert.
-  The puzzle with higher estimated solving effort goes second in each
-  pair generated together. The build prefers unused wheels across all tiers
-  and keeps any repeat at least 60 days apart.
-- Dailies are pre-generated (see Stability contract). A published daily
-  record holds its whole puzzle and stays unchanged in later builds. The
-  Russian 0.6.0 preview is the exception described in the stability contract.
-- The archive lists past dailies. Archive solves count in Played,
-  Completed, and solve times, but never in streaks.
+  Monday 2026-11-30. There is no last day.
+- A Daily is made on the device by the Endless generator with one fixed salt,
+  the same on every phone, without the gentle Endless openings. Every fifth
+  day peaks. No hints and no open letters.
+- Within one difficulty and language the same wheel does not come back within
+  60 days. The promise holds within one generator version: after an update
+  that changes the generator, a puzzle opened before it and a new one may
+  share a wheel sooner. Different difficulties are independent.
+- Each of a day's four puzzles has its own progress and result. A puzzle is
+  stored when it is first seen (the Home silhouette counts) and kept for good
+  (see Stability contract). A cold start clears unfinished progress only.
+- The archive lists past days at the chosen difficulty and marks days solved
+  only at another one. Archive solves count in Played, Completed, and solve
+  times, but never in streaks.
+- Results of 0.6.5 belong to the difficulty their weekday had then (Monday
+  and Tuesday Easy, Wednesday and Thursday Medium, Friday and Saturday Hard,
+  Sunday Expert) and open as finished.
 
 ### Endless
 
@@ -224,8 +231,10 @@ Daily stats, all computed from a stored list of daily results:
 
 Streak rules:
 
-- A day counts once its daily is completed on that local date. Archive
-  solves never count toward streaks.
+- A day counts once any of its four Dailies is completed on that local
+  date; the others add nothing. Played and Completed count days; every
+  solved Daily adds its own solve time. Archive solves never count toward
+  streaks.
 - Missing a day resets the current streak to zero. There are no streak
   freezes.
 - The app does not police clock changes. It is offline and has no
@@ -235,7 +244,7 @@ Share text contains no spoilers and is sent through the Android share sheet,
 so the app still needs no network permission. Example:
 
 ```
-Wordwisp #42 · Thu
+Wordwisp Daily #42 · Thu · Medium
 🟩🟩🟩🟩🟩🟩🟩  7/7
 +3 bonus · streak 12
 ```
@@ -275,8 +284,7 @@ Pure Kotlin. No Android imports.
    multiset can spell and that meet the minimum length. A letter-count
    subset check over the whole word list is fast enough to run on a phone.
 3. **Choose grid words** from the candidates within the tier's rarity cap.
-   No letters are open at the start, in any mode or tier (the shipped
-   Daily archive still carries its own until the Daily change).
+   No letters are open at the start, in any mode or tier.
    The root word is always included. Words that are offensive, archaic
    or literary (reviewed list), proper nouns, or abbreviations are
    excluded. A Daily or Endless grid must include all eligible common
@@ -318,13 +326,12 @@ never depends on hash-map iteration order or on `java.util.Random`.
 
 ### Stability contract
 
-- **Daily puzzles are pre-generated** at build time by the `tools` CLI and
-  shipped as a data file, about ten years of puzzles in a few hundred
-  kilobytes. Published archives are append-only across generator and
-  dictionary changes. A test checks the file against the generator version
-  that produced it. On 2026-12-01, the Russian archive was regenerated for
-  0.6.0 because the preview had no players. The append-only rule resumes
-  with the next public release.
+- **Daily puzzles are made on the device.** A Daily opened for the first time
+  is the same wherever the generator and dictionary versions are the same. An
+  opened one never changes: not on a cold start, not on solving, not on an
+  app update. An update may change Dailies not opened yet, so two phones on
+  the same app version can show different grids for a day that one of them
+  opened before the update.
 - **Endless levels are generated on the device.** They may change between
   app versions. A saved, in-progress level stores its full content, so an
   update never changes it under the player. Exception: the first start of
@@ -577,7 +584,8 @@ Candidate metrics, to be tuned against levels the owner rates:
   up to ten top runs ordered by date. Charts animate on entry and include
   TalkBack summaries. The Home button stays visible while the charts scroll.
 - **Archive:** newest-first tiles for past dailies show the puzzle number,
-  short date, and whether the puzzle is solved, started, or unplayed. The grid
+  short date, and whether the puzzle of the chosen difficulty is solved,
+  started, or unplayed; a corner dot marks a day solved only at another one. The grid
   scrolls with Home pinned below it.
 - **Settings:** two columns of pastel tiles show tap mode, sound, haptics,
   theme, language, and their current values, alongside How to play. About
@@ -607,12 +615,11 @@ Gradle multi-module project, Kotlin DSL, version catalog, FOSS
 dependencies only:
 
 - `:engine` is pure Kotlin/JVM and holds the PRNG, dictionary, generator,
-  layout, difficulty, game state machine, daily calendar, and streak
+  layout, difficulty, game state machine, Dailies, and streak
   logic. It can become Kotlin Multiplatform later.
 - `:app` is the Android app: Compose UI, Canvas drawing, persistence,
   sound synthesis, and haptics.
-- `:tools` is a JVM CLI that builds the dictionary asset, generates
-  dailies, prints levels as ASCII, and reports difficulty statistics.
+- `:tools` is a JVM CLI that builds the dictionary asset, prints levels as ASCII, and reports difficulty statistics.
 
 Testing:
 
@@ -638,7 +645,7 @@ Testing:
    shuffle, hint, and save/resume. Endless mode. Core game feel ships
    here: input forgiveness, haptics, sound, the main animations, and the
    feel lab.
-4. **M3 Daily.** Pre-generated dailies, streaks, stats, share, and archive.
+4. **M3 Daily.** Dailies, streaks, stats, share, and archive.
 5. **M4 Polish.** Feel tuning on devices, celebration effects, palette
    refinement, icon, accessibility, and dark theme.
 6. **M5 Release.** Signing, fastlane metadata, reproducible-build check,
