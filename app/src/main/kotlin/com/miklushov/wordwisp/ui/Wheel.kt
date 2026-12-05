@@ -917,7 +917,7 @@ private const val gooWide = 11.55f / fingerCapRadius   // the room at which the 
 private const val gooSmall = 8.2f / fingerCapRadius    // the ball there
 private const val gooLeast = .15f                      // the least ball that stays open, in balls
 private const val gooFade = .2f                         // the soft edge of a passed letter, in balls
-private const val gooPassed = .2f                      // the closing sizes beside a passed letter
+private const val gooPassed = .35f                      // the closing sizes beside a passed letter
 private const val gooOver = .25f                       // how far the fill of a closed place passes its middle, in balls
 // What an end of the fill rests on besides a ball: nothing, or the outline itself.
 private const val none = -1
