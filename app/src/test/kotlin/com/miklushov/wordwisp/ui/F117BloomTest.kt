@@ -48,13 +48,14 @@ class F117BloomTest {
         var returned = 0
         var resets = 0
         var stages = 0
-        for (seed in 0L until 16) {
+        val seeds = if (engine.language == "en") listOf(27L) + (0L until 15) else (0L until 16).toList()
+        for (seed in seeds) {
             var run = BloomRun.start(engine, seed, 1796256000000L)
             val bonus = mutableSetOf<String>()
             val solved = mutableSetOf<String>()
             fun capture() = Checkpoint(run, (bonus - solved).mapTo(mutableSetOf()) { it.uppercase() })
-            // The shipped English seed 0 first resets at stage 555.
-            repeat(if (engine.language == "en" && seed == 0L) 560 else 40) {
+            // The shipped English seed 27 first resets at stage 70.
+            repeat(if (engine.language == "en" && seed == 27L) 560 else 40) {
                 stages++
                 val stage = run.stage
                 if (stage.kind == BloomKind.RESET) {
@@ -111,6 +112,13 @@ class F117BloomTest {
         val final = checkNotNull(late)
         samples["late run"] = final
         samples["result"] = final.copy(run = final.run.advance(final.run.at + 600_000))
+        if (engine.language == "en") {
+            assertEquals("English Bloom run budget", 16, seeds.count())
+            assertEquals("English Bloom stage budget", 1_160, stages)
+            assertEquals("English Bloom checkpoints", setOf(
+                "first bonus", "bonus in an unsolved slot", "returning slot solved", "board reset", "late run", "result",
+            ), samples.keys)
+        }
         println("${engine.language}: 16 runs, $stages stages, $returned with returning bonuses, $resets resets, UI checkpoints ${samples.keys}")
         return samples
     }
