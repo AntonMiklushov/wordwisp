@@ -112,6 +112,13 @@ class F117BloomTest {
         val final = checkNotNull(late)
         samples["late run"] = final
         samples["result"] = final.copy(run = final.run.advance(final.run.at + 600_000))
+        if (engine.language == "en") {
+            assertEquals("English Bloom run budget", 16, seeds.count())
+            assertEquals("English Bloom stage budget", 1_160, stages)
+            assertEquals("English Bloom checkpoints", setOf(
+                "first bonus", "bonus in an unsolved slot", "returning slot solved", "board reset", "late run", "result",
+            ), samples.keys)
+        }
         println("${engine.language}: 16 runs, $stages stages, $returned with returning bonuses, $resets resets, UI checkpoints ${samples.keys}")
         return samples
     }
