@@ -544,10 +544,15 @@ internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Th
     val handoff = rememberTransition(seek, "handoff")
     // With animations removed this is still a short fade, as for the other fades of that mode.
     val reducedMotion = reducedBoardMotion()
+    // A target that turns back equals the current state while the other side is still fading out,
+    // so only a finished animation opens input; a cancelled one leaves it closed for its successor.
+    var moving by remember { mutableStateOf(false) }
     LaunchedEffect(target) {
+        moving = true
         withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) { seek.animateTo(target) }
+        moving = false
     }
-    val busy = seek.currentState != target
+    val busy = moving || seek.currentState != target
     Box(Modifier.fillMaxSize().deaf(busy)) {
         handoff.Crossfade(Modifier.fillMaxSize(), tween(180)) { shown ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {

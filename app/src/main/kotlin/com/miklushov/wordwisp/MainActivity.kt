@@ -452,7 +452,8 @@ internal class ProgressStore(
         return id in opened ||
             (id == "$day" && day in days("played") && opened.none { it.substringBefore(':') == "$day" })
     }
-    fun solvedDaily(day: Int, tier: Tier) = prefs.contains(prefKey("result:daily:${dailyId(day, tier)}"))
+    // An unreadable result is no solve.
+    fun solvedDaily(day: Int, tier: Tier) = result("daily:${dailyId(day, tier)}") != null
     fun hasDailyResult(day: Int) = Tier.entries.any { solvedDaily(day, it) }
 
     // Home asks in its first frame: nothing is decoded for a board without a result.
@@ -621,7 +622,9 @@ internal class ProgressStore(
     }
 
     private fun decodeScores(text: String?) = decodeArray(text) {
-        items { with(getJSONArray(it)) { BloomScore(getInt(0), getString(1)) } }
+        // A bad row is skipped alone, so the next record keeps the others.
+        items { row -> runCatching { with(getJSONArray(row)) { BloomScore(getInt(0), getString(1)) } }.getOrNull() }
+            .filterNotNull()
     }.orEmpty()
 
     private fun writeBloom(
