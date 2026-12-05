@@ -46,7 +46,7 @@ class F55SessionOracleTest {
     private val prefs get() = app.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
     private val bloomPrefs get() = app.getSharedPreferences("wordwisp-bloom", Context.MODE_PRIVATE)
     private val today = launchDate.plusDays(1)
-    private val dayKey = "daily:1"
+    private val dayKey = dailyKey(1, Tier.MEDIUM)
     private val endless = "endless:MEDIUM:0"
     private val board = Level(Tier.MEDIUM, "stare", "stare",
         listOf(Placed("stare", 0, 0, 0), Placed("seat", 0, 0, 1)),
@@ -67,7 +67,7 @@ class F55SessionOracleTest {
     }
 
     @Test fun dailyMenuPreservesAndRestarts() = puzzleMenu(dayKey, "daily")
-    @Test fun archiveMenuPreservesAndRestarts() = puzzleMenu("daily:0", "archive", "archive:1")
+    @Test fun archiveMenuPreservesAndRestarts() = puzzleMenu(dailyKey(0, Tier.MEDIUM), "archive", "archive:1")
     @Test fun endlessMenuPreservesAndRestarts() = puzzleMenu(endless, "tier:MEDIUM")
     @Test fun customMenuPreservesAndRestarts() = puzzleMenu(custom, "mode:custom", "play-custom")
 

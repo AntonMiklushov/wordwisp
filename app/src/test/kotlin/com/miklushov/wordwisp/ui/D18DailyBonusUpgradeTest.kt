@@ -23,6 +23,7 @@ import com.miklushov.wordwisp.dailyDate
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Trace
 import com.miklushov.wordwisp.readEngine
+import com.miklushov.wordwisp.weekdayTier
 import java.io.File
 import java.time.ZoneId
 import java.util.zip.GZIPInputStream
@@ -76,6 +77,7 @@ class D18DailyBonusUpgradeTest {
         assertTrue("$word is in $source-$language.txt", word.lowercase() in
             repo.resolve("tools/data/grid/$source-$language.txt").readLines())
         reset(language, day + 1)
+        ProgressStore(prefs, language).saveDifficulty(weekdayTier(day))
         val prefix = prefix(language)
         val bonus = if (kind == "shownInsult") listOf(shown, word) else listOf(shown)
         val hidden = when {
@@ -115,10 +117,14 @@ class D18DailyBonusUpgradeTest {
                 listOf(unfinished.getString("bonus")), emptyList()))
             .putLong("${prefix}elapsed:$route", 7_000)
             .putStringSet("${prefix}daily:played", setOf(day.toString())).commit())
+        val fresh = app.assets.readEngine(language).daily(Tier.MEDIUM, day)
+        val store = ProgressStore(prefs, language)
         repeat(2) {
             ActivityScenario.launch(MainActivity::class.java).use {
                 await("home-screen")
-                for (key in listOf("active-board", "level:$route", "progress:$route", "elapsed:$route", "result:$route")) {
+                waitUntil("Home pins the fresh Daily", 10_000) { store.level(route) == fresh }
+                assertEquals("$language Home keeps the Daily puzzle", fresh, store.level(route))
+                for (key in listOf("active-board", "progress:$route", "elapsed:$route", "result:$route")) {
                     assertFalse("$language unfinished $key survived cold start", prefs.contains(prefix + key))
                 }
             }
@@ -127,7 +133,6 @@ class D18DailyBonusUpgradeTest {
             await("home-screen")
             tap("daily")
             await("wheel")
-            val fresh = app.assets.readEngine(language).daily(Tier.MEDIUM, day)
             val progress = ProgressStore(prefs, language).progress(route, fresh)
             assertEquals("$language reopened Daily bonus words", emptyList<String>(), progress.bonus)
             assertEquals("$language reopened Daily initial cells", fresh.reveal.toSet(), progress.revealed)
@@ -137,7 +142,7 @@ class D18DailyBonusUpgradeTest {
     private fun checkNewRecord(language: String) = runEmptyComposeUiTest {
         val fixture = fixtures.getJSONObject(language).getJSONObject("accepted")
         val day = fixture.getInt("day")
-        val route = "daily:$day"
+        val route = dailyKey(day, Tier.MEDIUM)
         val key = "${prefix(language)}progress:$route"
         val word = fixture.getString("shown")
         reset(language, day + 1)

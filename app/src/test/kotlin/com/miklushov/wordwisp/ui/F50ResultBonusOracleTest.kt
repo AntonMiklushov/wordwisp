@@ -39,7 +39,7 @@ class F50ResultBonusOracleTest {
     private val stone = Level(Tier.MEDIUM, "stone", "stone",
         listOf(Placed("stone", 0, 0, 0), Placed("note", 0, 3, 1)),
         emptyList(), emptyList(), 0.0, 0, 0)
-    private val daily = "daily:0"
+    private val daily = dailyKey(0, Tier.MEDIUM)
     private val endless = "endless:MEDIUM:0"
     private val foundOrder = listOf("TONE", "NEST")
     private val section = "result-bonus"

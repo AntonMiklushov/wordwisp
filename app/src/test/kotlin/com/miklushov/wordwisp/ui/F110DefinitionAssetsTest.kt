@@ -63,7 +63,7 @@ class F110DefinitionAssetsTest {
         assertEquals(30, bonus.distinct().size)
         bonus.forEach { assertEquals(it, Trace.Bonus, engine.classify(level, it, emptySet())) }
         val store = ProgressStore(prefs)
-        val route = "daily:5"
+        val route = dailyKey(5, Tier.MEDIUM)
         store.rememberLevel(route, level)
         store.saveProgress(route, GameProgress(emptySet(), bonus = bonus), route, 0)
         store.closeBoard()

@@ -72,7 +72,7 @@ class F17PlayerTest {
                 val store = ProgressStore(prefs)
                 store.saveSettings(GameSettings(sound = false, haptics = false))
                 val daily = engine.daily(Tier.MEDIUM, 0)
-                store.finish("daily:0", 0, launchDate, GameProgress(daily.words.flatMap { it.cells() }.toSet()), 754_000)
+                store.finish(dailyKey(0, Tier.MEDIUM), 0, launchDate, GameProgress(daily.words.flatMap { it.cells() }.toSet()), 754_000)
                 val run = BloomRun.start(engine, seed = 0L, now = 0L).advance(3_600_000) /* v2: ended */.copy(score = 925)
                 runBlocking { store.saveBloom(BloomSave(run, Stamp(60_000, 60_000, 1)), record = true, confirmed = null) }
                 setContent { App(engine, prefs, today = { launchDate }) }

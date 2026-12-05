@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import androidx.test.core.app.ActivityScenario
 import com.miklushov.wordwisp.DailyStats
@@ -33,6 +36,7 @@ import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.level
+import com.miklushov.wordwisp.readEngine
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -111,42 +115,45 @@ class F122DailyOracleTest {
         }
     }
 
-    @Test fun streakAndCountsDeduplicateDatesButEveryResultContributesItsTime() = runEmptyComposeUiTest {
+    @Test fun streakAndCountsDeduplicateDatesButEveryResultContributesItsTime() = runAndroidComposeUiTest<ComponentActivity> {
         prepare(3, Tier.EASY)
+        val date = mutableStateOf(dailyDate(3))
+        val engine = app.assets.readEngine("en")
+        check(prefs.edit().currentTestInstall().commit())
         // A 0.6.1 clean result and its calendar marks.
         prefs.edit().putStringSet("daily:played", setOf("1")).putStringSet("daily:completed", setOf("1"))
             .putStringSet("daily:clean", setOf("1")).putString("result:daily:1", "[17,1]").commit()
-        launch {
-            await("home-screen")
-            val store = ProgressStore(prefs)
-            val savedTimes = mutableListOf(17L)
-            for ((tier, duration) in listOf(Tier.EASY to 23L, Tier.MEDIUM to 37L)) {
-                f101SelectTier(tier)
-                val board = daily("en", tier, 3)
-                val key = awaitStored(board)
-                tap("daily")
-                assertWheel(board)
-                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(duration))
-                solve(board)
-                savedTimes += requireNotNull(store.result(key)).seconds
-                toHome()
-                assertEquals("Current local day adds one credit", 1, store.streak(dailyDate(3)))
-            }
-            tap("archive")
-            tap("archive:3")
-            val archive = daily("en", Tier.MEDIUM, 2)
-            assertWheel(archive)
-            val key = awaitStored(archive)
-            // Even if the device date moves back to the archive puzzle's date, it earns no credit.
-            setDate(2)
-            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(41))
-            solve(archive)
+        setContent { App(engine, prefs, today = { date.value }, now = { SystemClock.uptimeMillis() }) }
+        await("home-screen")
+        val store = ProgressStore(prefs)
+        val savedTimes = mutableListOf(17L)
+        for ((tier, duration) in listOf(Tier.EASY to 23L, Tier.MEDIUM to 37L)) {
+            f101SelectTier(tier)
+            val board = daily("en", tier, 3)
+            val key = awaitStored(board)
+            tap("daily")
+            assertWheel(board)
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(duration))
+            solve(board)
             savedTimes += requireNotNull(store.result(key)).seconds
-            assertEquals("Each solve has a distinct recorded time", 4, savedTimes.toSet().size)
-            assertEquals(DailyStats(3, 3, 1, 1) to savedTimes.sorted(),
-                store.history(dailyDate(3)).let { it.first to it.second.sorted() })
-            assertEquals("0.6.1 without-hints mark", true, store.dailyActivity(0..3).second[1])
+            toHome()
+            assertEquals("Current local day adds one credit", 1, store.streak(dailyDate(3)))
         }
+        tap("archive")
+        tap("archive:3")
+        val archive = daily("en", Tier.MEDIUM, 2)
+        assertWheel(archive)
+        val key = awaitStored(archive)
+        // Match the archive day at submit time so only the archive route can deny credit.
+        runOnIdle { date.value = dailyDate(2) }
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(41))
+        solve(archive)
+        assertEquals("Archive solve occurs on its puzzle date", dailyDate(2), store.progress(key, archive).inputDate)
+        savedTimes += requireNotNull(store.result(key)).seconds
+        assertEquals("Each solve has a distinct recorded time", 4, savedTimes.toSet().size)
+        assertEquals(DailyStats(3, 3, 1, 1) to savedTimes.sorted(),
+            store.history(dailyDate(3)).let { it.first to it.second.sorted() })
+        assertEquals("0.6.1 without-hints mark", true, store.dailyActivity(0..3).second[1])
     }
 
     @Test

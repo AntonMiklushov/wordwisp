@@ -54,15 +54,15 @@ class MotionWinTest {
         emptyList(), emptyList(), 0.0, 0, 0)
 
     @Test fun dailySolveIsPersistedBeforeTheFirstCelebrationFrame() = withDaily { store ->
-        assertEquals("Daily is still open before the last word", null, store.result("daily:0"))
+        assertEquals("Daily is still open before the last word", null, store.result(dailyKey(0, Tier.MEDIUM)))
         finishWithClockFrozen()
-        val result = store.result("daily:0")
+        val result = store.result(dailyKey(0, Tier.MEDIUM))
 
         assertEquals("O2a persisted Daily streak before advancing a celebration frame", 1, result?.streak)
         assertEquals("O2a persisted Daily stats before advancing a celebration frame",
             DailyStats(1, 1, 1, 1), store.history(launchDate).first)
         assertEquals("O2a persisted the complete grid",
-            level.words.flatMap { it.cells() }.toSet(), store.progress("daily:0", level).revealed)
+            level.words.flatMap { it.cells() }.toSet(), store.progress(dailyKey(0, Tier.MEDIUM), level).revealed)
     }
 
     @Test fun finalWordTriggersVisibleCelebrationOnTheBoard() = withDaily {
@@ -194,7 +194,7 @@ class MotionWinTest {
         val prefs = host.getSharedPreferences("motion-win", Context.MODE_PRIVATE)
         check(prefs.edit().clear().commit())
         val store = ProgressStore(prefs)
-        store.rememberLevel("daily:0", level)
+        store.rememberLevel(dailyKey(0, Tier.MEDIUM), level)
         val engine = host.motionEngine()
         setContent { App(engine, prefs, today = { launchDate }, now = { 0L }) }
         motionTag("daily").performClick()

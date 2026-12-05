@@ -36,7 +36,7 @@ class F33PlayerTest {
     @Test fun activeStaleDailyReopensWithOnlyItsOwnReveals() {
         val prefs = prepare("ru")
         val store = ProgressStore(prefs, "ru")
-        val key = "daily:0"
+        val key = dailyKey(0, Tier.MEDIUM)
         val old = engine("en").daily(Tier.MEDIUM, 0)
         val fresh = engine("ru").daily(Tier.MEDIUM, 0)
         val stale = hintFor(old, fresh)
@@ -128,7 +128,7 @@ class F33PlayerTest {
         store.rememberLevel(endless, engine("en").endless(Tier.EASY, 0))
         store.saveProgress(endless, GameProgress(setOf(Cell(0, 0))), endless, 61_000)
         val existing = prefs.all.filterKeys { it.endsWith(endless) }
-        store.rememberLevel("daily:0", engine("ru").daily(Tier.MEDIUM, 0), "daily:0")
+        store.rememberLevel(dailyKey(0, Tier.MEDIUM), engine("ru").daily(Tier.MEDIUM, 0), dailyKey(0, Tier.MEDIUM))
         runEmptyComposeUiTest {
             restoreActivityWithSeededRoute().use {
                 assertWheel(daily.wheel)

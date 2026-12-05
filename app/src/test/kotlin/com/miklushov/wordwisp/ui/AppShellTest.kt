@@ -422,7 +422,7 @@ class AppShellTest {
 
     private fun ComposeUiTest.assertShare(level: Level, number: Int, weekday: String, bonus: Int, streak: Int) {
         tag("result").assertIsDisplayed()
-        val expected = "Wordwisp #$number · $weekday\n${"🟩".repeat(level.words.size)}  ${level.words.size}/${level.words.size}\n" +
+        val expected = "Wordwisp Daily #$number · $weekday · Medium\n${"🟩".repeat(level.words.size)}  ${level.words.size}/${level.words.size}\n" +
             "+$bonus bonus · streak $streak"
         val descriptions = tag("share").fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
         assertTrue("Expected exact share description:\n$expected\nActual:\n$descriptions", expected in descriptions)

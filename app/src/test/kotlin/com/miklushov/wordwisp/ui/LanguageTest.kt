@@ -242,7 +242,7 @@ class LanguageTest {
         await("wheel")
         home()
         click("daily")
-        solve(app.engine.daily(Tier.MEDIUM, 1))
+        solve(app.engine.daily(Tier.EASY, 1))
         home()
         val russianScore = finishBloom(app, startBloom(app), 1).score
         home()

@@ -166,10 +166,17 @@ class F52ResultLayoutOracleTest {
         val prefs = preferences(host, language, "$mode-$count")
         val store = ProgressStore(prefs, language)
         val daily = if (language == "en") 10 else 2
-        val level = engine.daily(Tier.MEDIUM, daily)
+        // Find a generated wheel with enough listed bonuses for the long-list fixtures.
+        val (day, level, bonuses) = (daily..daily + 120).asSequence().map { day ->
+            val level = engine.daily(Tier.MEDIUM, day)
+            val bonuses = spellings(level.wheel).distinct()
+                .filter { engine.classify(level, it, emptySet()) == Trace.Bonus }
+                .take(count).map(String::uppercase).toList()
+            Triple(day, level, bonuses)
+        }.first { it.third.size == count }
         val shape = level.words.flatMap { it.cells() }.toSet()
         val route = when (mode) {
-            "daily" -> "daily:$daily"
+            "daily" -> dailyKey(day, Tier.MEDIUM)
             "endless" -> "endless:${level.tier.name}:0"
             else -> "custom:${ShareCode.encode(shape, seed = 1, language = language)}"
         }
@@ -178,12 +185,6 @@ class F52ResultLayoutOracleTest {
             "endless" -> "next"
             else -> "share-code"
         }
-        val sample = if (language == "en") {
-            "pus puma pumas pac pacs pas pam pams cup cusp caps cam camp cams ups upas ump umps spa scup scum scaup scam scamp sup sump sumac sap sac sau"
-        } else {
-            "амт ант антом пам пан паном пат патом пота потам потна мант манто мат моа мот мота мотан опт опта оптам ома она нам ном нома нот нотам тап там"
-        }
-        val bonuses = sample.split(' ').take(count).map(String::uppercase)
         check(bonuses.distinct().size == count)
         check(bonuses.all { engine.classify(level, it, emptySet()) == Trace.Bonus })
         if (mode != "daily") store.rememberLevel(route, level, route)
@@ -191,6 +192,14 @@ class F52ResultLayoutOracleTest {
         val progress = GameProgress(shape, bonus = bonuses)
         store.saveProgress(route, progress, route, 65_000)
         store.finish(route, day = null, now = launchDate, progress = progress, millis = 65_000)
-        return Fixture(prefs, language, mode, bonuses, action, launchDate.plusDays(daily.toLong()))
+        return Fixture(prefs, language, mode, bonuses, action, launchDate.plusDays(day.toLong()))
     }
+    private fun spellings(letters: String, prefix: String = ""): Sequence<String> = sequence {
+        if (prefix.length >= 3) yield(prefix)
+        for (index in letters.indices) {
+            if (letters.indexOf(letters[index]) == index)
+                yieldAll(spellings(letters.removeRange(index, index + 1), prefix + letters[index]))
+        }
+    }
+
 }

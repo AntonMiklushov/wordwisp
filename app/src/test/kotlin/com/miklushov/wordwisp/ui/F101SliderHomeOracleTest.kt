@@ -93,10 +93,14 @@ class F101SliderHomeOracleTest {
         val code = ShareCode.encode(shape, seed = 1, language = "en")
         store.saveEditorShape(shape)
         store.saveEditorFill(custom to code)
-        val archived = engine.daily(Tier.MEDIUM, 1)
-        val solved = GameProgress(archived.words.flatMap { it.cells() }.toSet())
-        store.saveProgress("daily:1", solved, "daily:1", 65_000)
-        store.finish("daily:1", 1, launchDate.plusDays(5), solved, 65_000)
+        for (tier in Tier.entries) {
+            val archived = engine.daily(tier, 1)
+            val key = dailyKey(1, tier)
+            val solved = GameProgress(archived.words.flatMap { it.cells() }.toSet())
+            store.rememberLevel(key, archived)
+            store.saveProgress(key, solved, key, 65_000)
+            store.finish(key, null, launchDate.plusDays(5), solved, 65_000)
+        }
         store.closeBoard()
         setContent {
             App(prefs, today = { launchDate.plusDays(5) }, now = { millis.longValue }, monotonic = { millis.longValue }) {

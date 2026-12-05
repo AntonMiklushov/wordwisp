@@ -478,7 +478,7 @@ class F106DefinitionOracleTest {
         await("wheel")
         val store = ProgressStore(prefs)
         val index = if (start == "archive") 0 else 5
-        val level = requireNotNull(store.level("daily:$index"))
+        val level = requireNotNull(store.level(dailyKey(index, Tier.MEDIUM)))
         val word = level.words.first()
         find(word)
         tapCell(word.cells().first())

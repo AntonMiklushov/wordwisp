@@ -10,6 +10,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import androidx.test.core.app.ApplicationProvider
+import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.MainActivity
 import com.miklushov.wordwisp.PROGRESS_PREFS
 import com.miklushov.wordwisp.ProgressStore
@@ -253,7 +254,7 @@ class F117RestoreTest {
             val code = ShareCode.encode(shape, customSeed, language)
             for (failBoard in listOf(false, true)) for (custom in listOf(false, true)) {
                 seed(language)
-                val route = if (custom) "custom:$code" else "daily:0"
+                val route = if (custom) "custom:$code" else dailyKey(0, Tier.MEDIUM)
                 val label = "$language boardFailure=$failBoard ${route.substringBefore(':')}"
                 val store = ProgressStore(board, language, scores)
                 val activity = Robolectric.buildActivity(MainActivity::class.java)

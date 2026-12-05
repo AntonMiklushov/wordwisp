@@ -134,13 +134,14 @@ class F21PlayerTest {
     @Test fun legacyDailyResumesInEnglishAndKeepsItsHintAcrossSwitches() = withApp(
         language = null,
         seed = { store, engine ->
-            val daily = engine.daily(Tier.MEDIUM, 0)
+            store.saveDifficulty(Tier.EASY)
+            val daily = engine.daily(Tier.EASY, 0)
             val cell = daily.words.first().cells().first()
-            store.saveProgress("daily:0", GameProgress(setOf(cell), setOf(cell)), "daily:0", 12_000)
+            store.saveProgress(dailyKey(0, Tier.EASY), GameProgress(setOf(cell), setOf(cell)), dailyKey(0, Tier.EASY), 12_000)
         },
     ) { _, engine ->
         await("wheel")
-        val cell = engine.daily(Tier.MEDIUM, 0).words.first().cells().first()
+        val cell = engine.daily(Tier.EASY, 0).words.first().cells().first()
         val cellTag = "cell:${cell.r}:${cell.c}"
         fun state() = motionTag(cellTag).fetchSemanticsNode().config[SemanticsProperties.StateDescription]
         assertEquals("Revealed", state())
@@ -152,7 +153,7 @@ class F21PlayerTest {
         val russianStates = onAllNodes(SemanticsMatcher("cells") {
             it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("cell:") == true
         }, useUnmergedTree = true).fetchSemanticsNodes().map { it.config[SemanticsProperties.StateDescription] }
-        val ownReveals = RuntimeEnvironment.getApplication().assets.readEngine("ru").daily(Tier.MEDIUM, 0).reveal.size
+        val ownReveals = RuntimeEnvironment.getApplication().assets.readEngine("ru").daily(Tier.EASY, 0).reveal.size
         assertTrue("Russian Daily cells: $russianStates", russianStates.isNotEmpty() &&
             russianStates.count { it != "Пусто" } == ownReveals)
         backToHome()
@@ -166,7 +167,7 @@ class F21PlayerTest {
         language = "en",
         seed = { store, engine ->
             val level = engine.daily(Tier.MEDIUM, 0)
-            store.saveProgress("daily:0", GameProgress(level.words.first().cells().toSet()), "daily:0", 0)
+            store.saveProgress(dailyKey(0, Tier.MEDIUM), GameProgress(level.words.first().cells().toSet()), dailyKey(0, Tier.MEDIUM), 0)
         },
     ) { _, engine ->
         await("wheel")
@@ -180,7 +181,7 @@ class F21PlayerTest {
         scale = scale,
         seed = { store, engine ->
             val daily = engine.daily(Tier.MEDIUM, 0)
-            store.finish("daily:0", 0, launchDate, GameProgress(daily.words.flatMap { it.cells() }.toSet()), 754_000)
+            store.finish(dailyKey(0, Tier.MEDIUM), 0, launchDate, GameProgress(daily.words.flatMap { it.cells() }.toSet()), 754_000)
             val start = BloomRun.start(engine, clock, clock)
             val word = start.stage.words.maxBy { it.word.length }.word
             val run = start.submit(engine, word, clock).first

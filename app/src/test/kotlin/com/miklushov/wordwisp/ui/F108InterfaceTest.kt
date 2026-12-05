@@ -139,7 +139,7 @@ class F108InterfaceTest {
             val store = ProgressStore(prefs, "en", host.bloomPreferences(prefs))
             seedBloom(store, BloomRun.start(engine, seed = 60L, now = 1000L), ended = true)
             val result = GameProgress(engine.daily(Tier.MEDIUM, 5).words.flatMap(Placed::cells).toSet())
-            store.finish("daily:5", 5, launchDate.plusDays(5), result, 1_000)
+            store.finish(dailyKey(5, Tier.MEDIUM), 5, launchDate.plusDays(5), result, 1_000)
             val gate = F111ReadGate()
             F108DailyPreviewShadow.gate = gate
             try {
@@ -169,8 +169,8 @@ class F108InterfaceTest {
             seedBloom(store, BloomRun.start(engine, seed = 60L, now = 1000L), ended = true)
             val level = engine.daily(Tier.MEDIUM, 5)
             val progress = GameProgress(level.words.flatMap(Placed::cells).toSet())
-            store.saveProgress("daily:5", progress, "daily:5", 1000)
-            store.finish("daily:5", 5, launchDate.plusDays(5), progress, 1000)
+            store.saveProgress(dailyKey(5, Tier.MEDIUM), progress, dailyKey(5, Tier.MEDIUM), 1000)
+            store.finish(dailyKey(5, Tier.MEDIUM), 5, launchDate.plusDays(5), progress, 1000)
             store.closeBoard()
             val shape = level.words.flatMap(Placed::cells).toSet()
             store.saveEditorShape(shape)

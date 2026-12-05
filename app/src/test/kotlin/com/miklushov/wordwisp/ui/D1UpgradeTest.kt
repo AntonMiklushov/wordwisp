@@ -106,7 +106,11 @@ class D1UpgradeTest {
             await("home-screen")
             kept()
             for (route in listOf(daily, endless, custom)) {
-                if (store.level(route) != null) failures += "First start kept old $route board"
+                val old = JSONArray(oldPrefs.getString("ru:level:$route")).level()
+                val actual = store.level(route)
+                if (actual == old || (route != daily && actual != null)) {
+                    failures += "First start kept old $route board"
+                }
                 if (store.elapsed(route) != 0L) failures += "First start kept old $route elapsed time"
                 val blankLevel = engine.daily(Tier.MEDIUM, 2).copy(reveal = emptyList())
                 if (store.progress(route, blankLevel) != GameProgress(emptySet())) {
@@ -115,14 +119,16 @@ class D1UpgradeTest {
             }
             assertNull("Old active route", store.activeRoute())
             assertNull("Old live Bloom", runBlocking { store.bloom() })
+            f101SelectTier(Tier.EASY)
             tap("archive")
             tap("archive:2")
             await("result")
             tag("wheel").assertDoesNotExist()
-            val finished = engine.daily(Tier.MEDIUM, 1)
+            val finished = engine.daily(Tier.EASY, 1)
             assertEquals("Finished Daily has every current cell filled",
                 finished.words.flatMap(Placed::cells).toSet(), store.progress("daily:1", finished).revealed)
             tap("home")
+            f101SelectTier(Tier.MEDIUM)
             tap("daily")
             await("wheel")
             val fresh = requireNotNull(store.level(daily))
