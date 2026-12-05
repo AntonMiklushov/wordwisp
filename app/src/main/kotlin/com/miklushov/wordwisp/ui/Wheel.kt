@@ -819,13 +819,14 @@ private fun Path.circlePath(c: Offset, r: Float) {
 }
 
 private fun Path.tailShape(goo: Goo, last: Offset, radius: Float, blob: Offset, r: Float, stretch: Float) {
-    strand(goo, last, radius, blob, r, r, stretch)
+    strand(goo, last, radius, blob, r, r, stretch, toLetter = false)
     circlePath(blob, r)
 }
 
 private fun Path.strand(
     goo: Goo, from: Offset, a: Float, to: Offset, b: Float, scale: Float, stretch: Float, lengthFraction: Float = 1f,
     held: Float = -1f, // how much of its neck a released link still holds; negative for every other strand
+    toLetter: Boolean = true,
 ) {
     val delta = to - from
     val distance = delta.getDistance()
@@ -864,6 +865,7 @@ private fun Path.strand(
     val neckSlope = slope * (1f - flare)
     fun at(x: Float, y: Float) = from + axis * x + normal * y
     val shape = goo.strand(from, axis, distance, ra, rb, ca, cb)
+    shape.toLetter = toLetter
     fun half(i: Int, x: Float, y: Float, slopeAtRim: Float) {
         var handle = (middle - x) / 3f
         var rim = y + (neck - y) / 3f
@@ -914,6 +916,8 @@ private const val gooClosed = 10.55f / fingerCapRadius // the room at which a pl
 private const val gooWide = 11.55f / fingerCapRadius   // the room at which the ball is past the small sizes
 private const val gooSmall = 8.2f / fingerCapRadius    // the ball there
 private const val gooLeast = .15f                      // the least ball that stays open, in balls
+private const val gooFade = .2f                         // the soft edge of a passed letter, in balls
+private const val gooPassed = .2f                      // the closing sizes beside a passed letter
 private const val gooOver = .25f                       // how far the fill of a closed place passes its middle, in balls
 // What an end of the fill rests on besides a ball: nothing, or the outline itself.
 private const val none = -1
@@ -926,6 +930,8 @@ private const val gooSteps = 4 * sideSteps + 2 * arcSteps
 private class GooShape {
     var fx = 0f; var fy = 0f; var ax = 1f; var ay = 0f; var length = 0f
     var ra = 0f; var rb = 0f; var turnA = 0f; var turnB = 0f
+    // The far end of the finger's tail is not a letter.
+    var toLetter = true
     val side = FloatArray(16)
     // Outline samples: place, point, outward normal, room for the ball (negative under another shape) and its soft radius.
     val place = FloatArray(gooSteps)
@@ -952,7 +958,7 @@ private class Goo {
         if (shapes == pool.size) pool.add(GooShape())
         val s = pool[shapes++]
         s.fx = from.x; s.fy = from.y; s.ax = axis.x; s.ay = axis.y; s.length = length
-        s.ra = ra; s.rb = rb; s.turnA = acos(ca); s.turnB = PI.toFloat() - acos(cb)
+        s.toLetter = true; s.ra = ra; s.rb = rb; s.turnA = acos(ca); s.turnB = PI.toFloat() - acos(cb)
         return s
     }
 
@@ -1043,6 +1049,20 @@ private class Goo {
         return best
     }
 
+    // How far a point is on the blob of a letter where the other shape does not end, from 0 to 1 with a soft edge:
+    // the other shape only passes that letter.
+    private fun passes(s: GooShape, px: Float, py: Float, other: GooShape): Float {
+        fun foreign(cx: Float, cy: Float, r: Float): Float {
+            fun ends(x: Float, y: Float) = abs(x - cx) < 1f && abs(y - cy) < 1f
+            if (ends(other.fx, other.fy) ||
+                other.toLetter && ends(other.fx + other.ax * other.length, other.fy + other.ay * other.length)) return 0f
+            val out = sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy)) - r
+            return (1f - out / (gooFade * ball)).coerceIn(0f, 1f)
+        }
+        val from = foreign(s.fx, s.fy, s.ra)
+        return if (s.toLetter) maxOf(from, foreign(s.fx + s.ax * s.length, s.fy + s.ay * s.length, s.rb)) else from
+    }
+
     // Shrinks the ball that rests on the outline of shape i at a place until it only touches the other shapes.
     private fun roll(i: Int, place: Float) {
         val s = pool[i]
@@ -1051,13 +1071,17 @@ private class Goo {
         for (j in 0 until shapes) if (j != i) fit = minOf(fit, near(pool[j], x, y, 0f))
         if (fit < -.02f) return
         var r = ball
+        var passed = 0f
         for (step in 0..7) {
             var least = r - .02f
             var mx = 0f; var my = 0f
             for (j in 0 until shapes) if (j != i) {
                 val d = near(pool[j], x + r * nx, y + r * ny, least)
                 // An outline that goes on almost straight into another one is not a wall.
-                if (d < least && (gx * nx + gy * ny < .995f || d < r - .05f * ball)) { least = d; mx = gx; my = gy }
+                if (d < least && (gx * nx + gy * ny < .995f || d < r - .05f * ball)) {
+                    least = d; mx = gx; my = gy
+                    passed = maxOf(passes(s, x, y, pool[j]), passes(pool[j], x + r * nx - d * gx, y + r * ny - d * gy, s))
+                }
             }
             if (least >= r - .02f) break
             val qx = r * nx - least * mx
@@ -1068,9 +1092,11 @@ private class Goo {
         }
         fit = r
         free = r > ball - .02f
-        val small = gooSmall / gooBall * ball
-        val closed = gooClosed / gooBall * ball
-        val wide = gooWide / gooBall * ball
+        // Beside a passed letter only a far narrower place closes.
+        val k = 1f - (1f - gooPassed) * passed
+        val small = k * gooSmall / gooBall * ball
+        val closed = k * gooClosed / gooBall * ball
+        val wide = k * gooWide / gooBall * ball
         soft = if (free) r
             else if (r < wide) small * (r - closed) / (wide - closed)
             else r - (wide - small) * ((ball - r) / (ball - wide)).pow(2)
