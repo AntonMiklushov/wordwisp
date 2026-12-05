@@ -67,7 +67,7 @@ internal class Bloom(private val lex: Lexicon) {
                 if (mode == DISSOLVE) firstFit?.let { return it.copy(ops = ops.count, tried = tried) }
                 // English: wheels that a placeable answer spells first, as only there can a grid word use the whole wheel.
                 fun spelled(key: String) = russian || lex.byKey[key]?.any { id ->
-                    lex.has(id, GROWABLE) && rules.allows(lex, id, ranks[key.length - 4]) && lex.words[id] !in ban
+                    rules.allows(lex, id, ranks[key.length - 4]) && lex.words[id] !in ban
                 } == true
                 for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels).map { it to rng.unit() }
                     .sortedWith(compareBy({ !spelled(it.first.first) }, { it.second }))
