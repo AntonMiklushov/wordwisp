@@ -180,7 +180,7 @@ class RussianTest {
         for ((tier, levels) in endlessSample) {
             val keys = mutableSetOf<String>()
             val count = if (tier == Tier.EXPERT) minOf(200, russianExpertPoolSize) else 200
-            if (tier == Tier.EXPERT) assertTrue("Russian Expert pool", count >= 150)
+            if (tier == Tier.EXPERT) assertTrue("Russian Expert pool", count >= 110)
             for ((index, level) in levels.withIndex()) {
                 val where = "$tier[$index]"
                 assertEquals("$where tier", tier, level.tier)

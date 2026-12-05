@@ -27,7 +27,8 @@ internal class Bloom(private val lex: Lexicon) {
     private val bloomRules = if (russian) englishRules.copy(rank = ranks[0], rootRank = 12_000) else englishRules
     private val alphabet = lex.alphabet.letters
     private val pairs = alphabet.flatMap { a -> (a..alphabet.last).map { b -> "$a$b" } }
-    private val growable = lex.byKey.filterValues { ids -> ids.any { lex.has(it, GROWABLE) } }.keys
+    // Not byKey: a wheel may be growable through a form, which no grid holds.
+    private val growable = lex.words.indices.filter { lex.has(it, GROWABLE) }.mapTo(HashSet()) { letterKey(lex.words[it]) }
     private val startKeys = growable.filter { it.length == 4 }.sorted()
 
     fun start(seed: Long): BloomStage {
@@ -64,8 +65,10 @@ internal class Bloom(private val lex: Lexicon) {
         for (minNew in minimums) {
             for ((mode, wheels) in chain) {
                 if (mode == DISSOLVE) firstFit?.let { return it.copy(ops = ops.count, tried = tried) }
-                for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels)
-                    .map { it to rng.unit() }.sortedBy { it.second }.take(NEXT_MAX).map { it.first }) {
+                // Wheels that an answer spells first: only there can a grid word use the whole wheel.
+                for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels).map { it to rng.unit() }
+                    .sortedWith(compareBy({ lex.byKey[it.first.first]?.any { id -> lex.has(id, GROWABLE) } != true },
+                        { it.second })).take(NEXT_MAX).map { it.first }) {
                     tried++
                     var board = prev.words
                     val gone = ArrayList<String>()
@@ -137,8 +140,9 @@ internal class Bloom(private val lex: Lexicon) {
     }
 
     private fun fresh(rng: Rng, ops: Ops, ban: Set<String>): Pair<String, List<Placed>>? {
-        val available = startKeys.map { key -> key to lex.byKey.getValue(key)
-            .filter { lex.classic(it) && lex.answerRank(it) in 1..ranks[0] && lex.words[it] !in ban }.sortedBy { lex.rank[it] } }
+        val available = startKeys.map { key -> key to lex.byKey[key]?.filter {
+            lex.classic(it) && lex.answerRank(it) in 1..ranks[0] && lex.words[it] !in ban
+        }.orEmpty().sortedBy { lex.rank[it] } }
         val starts = available.mapNotNull { (key, ids) ->
             ids.firstOrNull()?.takeIf { lex.rank[it] <= bloomRules.rootRank }?.let { key to lex.words[it] }
         }
