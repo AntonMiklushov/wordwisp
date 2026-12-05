@@ -403,8 +403,8 @@ private fun PuzzleScreen(
                     }
                     val counts = listOfNotNull(
                         pluralStringResource(R.plurals.bonus_count, progress.bonus.size, progress.bonus.size),
-                        // Dailies solved before 0.6.2 may carry hints.
-                        pluralStringResource(R.plurals.hints, hints, hints).takeIf { hints > 0 })
+                        // Custom always names its hints; Dailies solved before 0.6.2 may carry some.
+                        pluralStringResource(R.plurals.hints, hints, hints).takeIf { code != null || hints > 0 })
                     if (code != null) {
                         val shared = level.shareCode(code)
                         ShareMenu(palette, stringResource(R.string.custom_share, squares, total,
