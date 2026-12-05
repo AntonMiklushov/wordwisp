@@ -124,7 +124,7 @@ class F101ActionTilesOracleTest {
         }
         f101Tap(f101Route("mode:custom"))
         motionTag("generate").assertIsEnabled()
-        row("generate", "share", "play-custom")
+        row("generate", "share-code", "play-custom")
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 

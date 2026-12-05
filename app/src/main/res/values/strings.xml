@@ -128,6 +128,8 @@
     <string name="bloom_points">+%1$d</string>
     <string name="bloom_rare_points">+%1$d ✦ Rare</string>
     <string name="daily_share">Wordwisp %1$s\n%2$s\u0020\u0020%3$s\n%4$s</string>
+    <string name="grid_code_share">Wordwisp grid code: %1$s\nIn Wordwisp, open Custom grid → Import and paste this message.\nWordwisp is a free offline word game: %2$s</string>
+    <string name="custom_share">Wordwisp · custom grid solved\n%1$s\u0020\u0020%2$d/%2$d\n%3$s\nPlay it too: Custom grid → Import, code %4$s\n%5$s</string>
     <string name="bloom_share">Wordwisp Bloom · %1$d\n%2$s · %3$s</string>
     <string name="result_hints">Hints</string>
     <string name="result_bonus">Bonus</string>
@@ -149,6 +151,10 @@
         <item quantity="other">Words: %1$d</item>
     </plurals>
     <plurals name="bonus_count">
+        <item quantity="one">+%1$d bonus</item>
+        <item quantity="other">+%1$d bonus</item>
+    </plurals>
+    <plurals name="custom_bonus_count">
         <item quantity="one">+%1$d bonus</item>
         <item quantity="other">+%1$d bonus</item>
     </plurals>

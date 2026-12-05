@@ -216,7 +216,9 @@ generation.
   region instead of failing silently.
 - The puzzle is deterministic from (shape, seed), so a shape can be shared
   as a short text code through the share sheet. A friend who enters the
-  code gets the same puzzle. No network is involved.
+  code gets the same puzzle. No network is involved. The shared message
+  says what the code is, how to open it and where to get the game; Import
+  accepts the whole pasted message.
 - Custom grids never affect streaks.
 
 ## Streaks and stats
@@ -251,6 +253,9 @@ Wordwisp Daily #42 · Thu · Medium
 
 One square per grid word. A Daily solved with hints before 0.6.2 keeps
 its yellow squares and hint count in the share text.
+
+A solved Custom grid shares its result (squares, bonus and hint counts, the
+code and the link) or the code alone. The About page's URL opens the browser.
 
 ## Difficulty model
 
@@ -575,7 +580,8 @@ Candidate metrics, to be tuned against levels the owner rates:
   accent, the main action wider, in the full accent, at the right end. The
   row wraps into two when a label does not fit; short windows put icon and
   label in one line. A lone Home is one low tile across the width. Daily and custom
-  puzzles offer Share, Endless offers Next, and Bloom offers Play again.
+  puzzles offer Share (Custom also Share code), Endless offers Next, and
+  Bloom offers Play again.
   Daily (including the archive), Endless, and Custom results list the
   visible bonus words in the order the player found them, when present.
 - **Stats** shows Daily totals and streaks in four tiles, followed by a

@@ -162,7 +162,7 @@ internal fun CustomScreen(
                 fill(shape, Random.nextInt(1 shl 24))
             }
             filled?.let { (level, canonical) ->
-                ShareMenu(palette, level.shareCode(canonical), main = false)
+                ShareMenu(palette, codeMessage(level.shareCode(canonical)), code = true, main = false)
                 ActionTile("play-custom", "next", stringResource(R.string.play), palette, main = true) { play(level, canonical) }
             }
         }
@@ -184,8 +184,8 @@ internal fun CustomScreen(
                     })
                 Menu("import", stringResource(R.string.import_code), palette, accent = true, enabled = !busy,
                     modifier = Modifier, alignment = Alignment.Center) {
-                    val decoded = runCatching { ShareCode.decode(input) }.getOrNull()
-                    if (decoded == null || decoded.cells.isEmpty()) codeError = resources.getString(R.string.invalid_code)
+                    val decoded = ShareCode.find(input)
+                    if (decoded == null) codeError = resources.getString(R.string.invalid_code)
                     else if (!ShareCode.isCurrent(decoded))
                         codeError = resources.getString(R.string.old_code)
                     else fill(decoded.cells, decoded.seed, decoded)

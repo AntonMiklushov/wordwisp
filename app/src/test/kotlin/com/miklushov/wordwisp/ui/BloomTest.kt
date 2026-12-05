@@ -2,6 +2,7 @@ package com.miklushov.wordwisp.ui
 
 import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.lerp
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.core.view.WindowCompat
 import com.miklushov.wordwisp.LANGUAGE_KEY
+import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.BloomRules
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Cell
@@ -43,6 +45,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 internal fun BloomRun.msUntilEmpty() = ceil(hp / BloomRules.drainPerSecond(stage.stage) * 1_000).toLong()
@@ -146,7 +150,15 @@ class BloomTest {
         val level = filled.level
         assertBoard(level.words, level.wheel, level.reveal.toSet())
         solve(level)
-        assertEquals(code, text("share-code"))
+        val app = RuntimeEnvironment.getApplication()
+        assertEquals(app.getString(R.string.share_code), text("share-code"))
+        click("share-code")
+        val chooser = requireNotNull(shadowOf(app).nextStartedActivity)
+        @Suppress("DEPRECATION")
+        val send = requireNotNull(chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
+        assertEquals(Intent.ACTION_SEND, send.action)
+        val payload = send.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        assertTrue("Shared payload must contain the imported code $code: $payload", code in payload)
         home()
         assertEquals(dailyStats, readStats())
     }

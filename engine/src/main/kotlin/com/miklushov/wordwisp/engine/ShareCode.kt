@@ -82,6 +82,15 @@ object ShareCode {
         return Decoded(cells, bits(15 + cols * rows, SEED_BITS), bits(0, 4), bits(4, 4), if (russian) "ru" else "en")
     }
 
+    /** The grid code in a pasted message: the only current one, else the only one at all. */
+    fun find(text: String): Decoded? {
+        // Latin only, so a code touching Cyrillic words still stands alone.
+        val found = Regex("[A-Za-z0-9-]+").findAll(text)
+            .mapNotNull { runCatching { decode(it.value.trim('-')) }.getOrNull() }
+            .filter { it.cells.isNotEmpty() }.distinct().toList()
+        return found.singleOrNull(::isCurrent) ?: found.singleOrNull()
+    }
+
     // Losing or adding the language marker must invalidate the code.
     private fun checksum(value: BigInteger, russian: Boolean) = crc8(value) xor (if (russian) 1 else 0)
 
