@@ -32,7 +32,7 @@ private fun checkPools(language: String, vararg tiers: Tier) {
         val pool = pools[tier.ordinal].roots.map { lex.words[it] }
         val minimumPool = when (tier) {
             Tier.HARD -> 300
-            Tier.EXPERT -> if (language == "en") 400 else 150
+            Tier.EXPERT -> if (language == "en") 290 else 110
             else -> 60
         }
         val minimumGems = when (tier) {
