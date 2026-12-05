@@ -37,6 +37,8 @@ class F116GridTest {
         val kept = "spiced spices spicing spicer spicers spicy spicier spiciest retarder".split(" ")
         assertEquals(kept.toSet(), homographs)
         assertEquals(emptyList<String>(), kept.filterNot(engine("en")::accepts))
+        // «хохлить» is an everyday verb that only shares the form «хохлят» with an insult.
+        assertEquals(emptyList<String>(), listOf("хохлит", "хохлить", "хохлил").filterNot(engine("ru")::accepts))
         assertEquals(emptyList<String>(), accepted)
     }
 

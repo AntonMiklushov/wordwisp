@@ -11,7 +11,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 GRID = Path("tools/data/grid")
-VARIANTS = {"ru": {"русопет"}, "en": set()}  # spelling variants named by engine-spec D1.10
+# Spelling variants named by engine-spec D1.10. English ones are exact words: "spik" + endings is "spike".
+VARIANTS = {"ru": {"русопет"}, "en": {"sheeney", "sheeneys", "spik", "spiks", "gypster", "gypsters"}}
 
 
 def entries(language):
@@ -30,8 +31,13 @@ def russian(source):
         forms.setdefault(lemma, set()).add(word)
     listed = entries("ru")
     assert not listed - lemmas.keys(), listed - lemmas.keys()
-    return {(w, l[0]) for e in listed for l in lemmas[e] for w in forms[l]}
-
+    # An entry that is a form of another listed lemma (хохлят, a noun) brings no homograph paradigm of
+    # another part of speech (the verb хохлить). Same part of speech stays: жидов is also a surname.
+    out = set()
+    for e in listed:
+        pos = {p for base, p in lemmas[e] if base in listed - {e}}
+        out |= {(w, l[0]) for l in lemmas[e] if not pos or l[1] in pos for w in forms[l]}
+    return out
 
 def regular(base):
     out = {base + s for s in ("s", "es", "ed", "ing", "er", "ers", "est", "y", "ier", "iest")}
@@ -53,7 +59,7 @@ def english():
     derived = {form for form, base in pairs if base in listed}
     out = {(e, e) for e in listed}
     out |= {(form, base) for form, base in pairs if base in listed}
-    for base in listed - derived:
+    for base in listed - derived - VARIANTS["en"]:
         out |= {(w, base) for w in regular(base) if w in known}
     return out
 
