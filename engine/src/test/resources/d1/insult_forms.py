@@ -14,6 +14,9 @@ GRID = Path("tools/data/grid")
 # Spelling variants named by engine-spec D1.10. English ones are exact words: "spik" + endings is "spike".
 VARIANTS = {"ru": {"русопет"}, "en": {"sheeney", "sheeneys", "spik", "spiks", "gypster", "gypsters"}}
 
+# Entry -> an everyday lemma that only shares this form: «хохлят» is also "they ruffle up".
+HOMOGRAPHS = {"хохлят": "хохлить"}
+
 
 def entries(language):
     return set((GRID / f"insult-{language}.txt").read_text().split()) | VARIANTS[language]
@@ -31,13 +34,8 @@ def russian(source):
         forms.setdefault(lemma, set()).add(word)
     listed = entries("ru")
     assert not listed - lemmas.keys(), listed - lemmas.keys()
-    # An entry that is a form of another listed lemma (хохлят, a noun) brings no homograph paradigm of
-    # another part of speech (the verb хохлить). Same part of speech stays: жидов is also a surname.
-    out = set()
-    for e in listed:
-        pos = {p for base, p in lemmas[e] if base in listed - {e}}
-        out |= {(w, l[0]) for l in lemmas[e] if not pos or l[1] in pos for w in forms[l]}
-    return out
+    return {(w, l[0]) for e in listed for l in lemmas[e] if l[0] != HOMOGRAPHS.get(e) for w in forms[l]}
+
 
 def regular(base):
     out = {base + s for s in ("s", "es", "ed", "ing", "er", "ers", "est", "y", "ier", "iest")}
