@@ -2,6 +2,7 @@ package com.miklushov.wordwisp.ui
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
@@ -222,20 +223,24 @@ internal fun ComposeUiTest.motionTagExists(tag: String) =
     onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeUiTest.motionTrace(word: String, release: Boolean = true) {
-    val wheel = motionTag("wheel")
-    val origin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
+internal fun ComposeUiTest.motionTracePoints(word: String): List<Offset> {
+    val origin = motionTag("wheel").fetchSemanticsNode().boundsInRoot.topLeft
     val remaining = onAllNodes(SemanticsMatcher("wheel letter") {
         it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("letter:") == true
     }, useUnmergedTree = true).fetchSemanticsNodes().toMutableList()
-    val points = word.uppercase().map { letter ->
+    return word.uppercase().map { letter ->
         val index = remaining.indexOfFirst { node ->
             node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == letter.toString() } == true
         }
         check(index >= 0) { "The visible wheel cannot spell $word, missing $letter" }
         remaining.removeAt(index).boundsInRoot.center - origin
     }
-    wheel.performTouchInput {
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.motionTrace(word: String, release: Boolean = true) {
+    val points = motionTracePoints(word)
+    motionTag("wheel").performTouchInput {
         down(points.first())
         points.drop(1).forEach { moveTo(it) }
         if (release) up()

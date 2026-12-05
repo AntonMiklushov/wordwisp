@@ -45,28 +45,35 @@ class F111DefinitionWindowTest {
     private val level = Level(Tier.MEDIUM, "stone", "stone", listOf(stone, tone, net),
         emptyList(), emptyList(), 0.0, 0, 0)
 
-    @Test fun crossingCardStaysClearOfBothWordsDuringRefit() =
+    @Test
+    @Config(sdk = [35], shadows = [F111DefinitionReadShadow::class])
+    fun crossingCardStaysClearOfBothWordsDuringRefit() =
         bloomCrossing(F101Window(390, 1_400, 1f, "en"))
 
-    @Test fun crossingCardStaysClearOfBothWordsAtRestInSmallLargeTextWindow() =
+    @Test
+    @Config(sdk = [35], shadows = [F111DefinitionReadShadow::class])
+    fun crossingCardWaitsForTheReadEvenAfterTheCameraRests() =
+        bloomCrossing(F101Window(390, 1_400, 1f, "en"), releaseAtRest = true)
+
+    @Test
+    @Config(sdk = [35], shadows = [F111DefinitionReadShadow::class])
+    fun crossingCardStaysClearOfBothWordsAtRestInSmallLargeTextWindow() =
         bloomCrossing(F101Window(320, 568, 2f, "en"))
 
     @Test
     @Config(sdk = [35], shadows = [F111DefinitionReadShadow::class])
     fun completedCardKeepsItsLayoutFromItsFirstFrameThroughBloomRefit() =
-        f101Window(F101Window(390, 1_400, 1f, "en")) {
+        f101Window(F101Window(390, 1_400, 1f, "en"), effectContext = F111ReadGate.ReadJob) {
             val crossing = startBloomRefit(mutableStateOf(390))
             val card = motionTag("definition")
-            val gate = F111DefinitionReadShadow.Gate()
+            val gate = F111ReadGate()
             F111DefinitionReadShadow.gate = gate
             try {
                 cell(stone.cells().first()).performTouchInput { click() }
-                repeat(4) { mainClock.advanceTimeByFrame() }
-                waitUntil("The file read is held open", 5_000) { gate.entered.count == 0L }
+                awaitHeldRead(gate)
                 val shownWhileHeld = card.isDisplayed()
                 val atRelease = bounds(crossing).center
-                gate.release.countDown()
-                waitUntil("The definition file has been read", 5_000) { gate.finished.count == 0L }
+                releaseRead(gate)
 
                 val layouts = mutableSetOf<IntRect>()
                 val movingWhileOpen = mutableSetOf<Offset>()
@@ -124,50 +131,73 @@ class F111DefinitionWindowTest {
         return crossing
     }
 
-    private fun bloomCrossing(window: F101Window) = f101Window(window) {
-        val retained = (stone.cells() + tone.cells()).toSet()
-        val width = mutableStateOf(window.width)
-        val card = motionTag("definition")
-        val rendered = mutableListOf<Triple<Rect, List<Rect>, Rect>>()
-        val crossing = startBloomRefit(width)
-        try {
+    private fun bloomCrossing(window: F101Window, releaseAtRest: Boolean = false) =
+        f101Window(window, effectContext = F111ReadGate.ReadJob) {
+            val retained = (stone.cells() + tone.cells()).toSet()
+            val width = mutableStateOf(window.width)
+            val card = motionTag("definition")
+            val rendered = mutableListOf<Triple<Rect, List<Rect>, Rect>>()
+            val crossing = startBloomRefit(width)
+            val gate = F111ReadGate()
+            F111DefinitionReadShadow.gate = gate
+            try {
+                crossing.performTouchInput { click() }
+                awaitHeldRead(gate)
+                val moving = bounds(crossing)
+                card.assertDoesNotExist()
+                if (releaseAtRest) {
+                    repeat(49) {
+                        mainClock.advanceTimeByFrame()
+                        card.assertDoesNotExist()
+                    }
+                    val resting = bounds(crossing)
+                    assertNotEquals("The camera moved while the read was held", moving, resting)
+                    mainClock.advanceTimeByFrame()
+                    assertEquals("Release at rest", resting, bounds(crossing))
+                }
+                releaseRead(gate)
+                repeat(49) {
+                    mainClock.advanceTimeByFrame()
+                    if (card.isDisplayed()) {
+                        rendered += Triple(bounds(card), retained.map { bounds(cell(it)) }, bounds(motionTag("wheel")))
+                    } else {
+                        assertTrue("The card disappeared after opening", rendered.isEmpty())
+                    }
+                }
+            } finally {
+                gate.release.countDown()
+                F111DefinitionReadShadow.gate = null
+                mainClock.autoAdvance = true
+            }
+            waitForDefinition("stone")
+            onNode(hasTestTag("definition-word") and hasText("tone"), useUnmergedTree = true).assertExists()
+            val rest = retained.map { bounds(cell(it)) }
+            val wheel = bounds(motionTag("wheel"))
+            val settled = bounds(card)
+            assertTrue("At rest card $settled overlaps word cells $rest or wheel $wheel", (rest + wheel).none(settled::overlaps))
+            val room = bounds(onRoot())
+            assertTrue("Card $settled must fit in $room", settled.left >= room.left && settled.right <= room.right &&
+                settled.top >= room.top && settled.bottom <= room.bottom)
+            if (window.font == 1f && !releaseAtRest) {
+                val pathTop = (rendered.flatMap { it.second } + rest).minOf { it.top }
+                assertTrue("Fixture needs usable space above the whole path", pathTop - room.top >= 150f)
+                assertTrue("Fixture needs multiple moving frames with the card open", rendered.map { it.second }.distinct().size > 2)
+                for ((shown, cells, ring) in rendered) {
+                    assertTrue("Card $shown overlaps moving cells $cells or wheel $ring", (cells + ring).none(shown::overlaps))
+                }
+            }
             crossing.performTouchInput { click() }
-            repeat(49) {
-                mainClock.advanceTimeByFrame()
-                if (card.isDisplayed()) rendered += Triple(bounds(card), retained.map { bounds(cell(it)) }, bounds(motionTag("wheel")))
-            }
-        } finally {
-            mainClock.autoAdvance = true
+            card.assertDoesNotExist()
+            crossing.performTouchInput { click() }
+            waitForDefinition("stone")
+            val other = (net.cells().drop(1) + net.cells().first()).map { cell(it) }
+                .first { !bounds(card).contains(bounds(it).center) }
+            other.performTouchInput { click() }
+            waitForDefinition("net")
+            onNode(hasTestTag("definition-word") and hasText("tone"), useUnmergedTree = true).assertDoesNotExist()
+            runOnIdle { width.value -= 48 }
+            card.assertDoesNotExist()
         }
-        waitForDefinition("stone")
-        onNode(hasTestTag("definition-word") and hasText("tone"), useUnmergedTree = true).assertExists()
-        val rest = retained.map { bounds(cell(it)) }
-        val wheel = bounds(motionTag("wheel"))
-        val settled = bounds(card)
-        assertTrue("At rest card $settled overlaps word cells $rest or wheel $wheel", (rest + wheel).none(settled::overlaps))
-        val room = bounds(onRoot())
-        assertTrue("Card $settled must fit in $room", settled.left >= room.left && settled.right <= room.right &&
-            settled.top >= room.top && settled.bottom <= room.bottom)
-        if (window.font == 1f) {
-            val pathTop = (rendered.flatMap { it.second } + rest).minOf { it.top }
-            assertTrue("Fixture needs usable space above the whole path", pathTop - room.top >= 150f)
-            assertTrue("Fixture needs multiple moving frames with the card open", rendered.map { it.second }.distinct().size > 2)
-            for ((shown, cells, ring) in rendered) {
-                assertTrue("Card $shown overlaps moving cells $cells or wheel $ring", (cells + ring).none(shown::overlaps))
-            }
-        }
-        crossing.performTouchInput { click() }
-        card.assertDoesNotExist()
-        crossing.performTouchInput { click() }
-        waitForDefinition("stone")
-        val other = (net.cells().drop(1) + net.cells().first()).map { cell(it) }
-            .first { !bounds(card).contains(bounds(it).center) }
-        other.performTouchInput { click() }
-        waitForDefinition("net")
-        onNode(hasTestTag("definition-word") and hasText("tone"), useUnmergedTree = true).assertDoesNotExist()
-        runOnIdle { width.value -= 48 }
-        card.assertDoesNotExist()
-    }
 
     @Test fun readableResultGridStaysAvailableAt200PercentText() =
         f101Window(F101Window(390, 844, 2f, "en")) { prefs ->

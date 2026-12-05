@@ -27,6 +27,8 @@ import com.miklushov.wordwisp.engine.ShareCode
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.launchDate
 import com.miklushov.wordwisp.readEngine
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -356,6 +358,8 @@ internal val f101Windows = listOf(
 internal fun f101Window(
     window: F101Window = F101Window(390, 844, 1f, "en"),
     motionScale: Float = 1f,
+    effectContext: CoroutineContext = EmptyCoroutineContext,
+    finalWidth: Int = window.width,
     test: AndroidComposeUiTest<ComponentActivity>.(SharedPreferences) -> Unit
 ) {
     val qualifiers = RuntimeEnvironment.getQualifiers()
@@ -365,7 +369,7 @@ internal fun f101Window(
     RuntimeEnvironment.setQualifiers("en-rUS-$size-$orientation-notnight-mdpi")
     RuntimeEnvironment.setFontScale(window.font)
     try {
-        runAndroidComposeUiTest<ComponentActivity>(ComposeUiTestConfig(effectContext = object : MotionDurationScale {
+        runAndroidComposeUiTest<ComponentActivity>(ComposeUiTestConfig(effectContext = effectContext + object : MotionDurationScale {
             override val scaleFactor = motionScale
         })) {
             val host = requireNotNull(activity)
@@ -373,7 +377,7 @@ internal fun f101Window(
             check(prefs.edit().clear().putString("game-language", window.language)
                 .putLong(ENDLESS_SALT_KEY, 1L).putBoolean("sound", false).putBoolean("haptics", false).commit())
             test(prefs)
-            assertEquals(window.width, host.window.decorView.width)
+            assertEquals(finalWidth, host.window.decorView.width)
             assertEquals(window.height, host.window.decorView.height)
             assertEquals(window.font, host.resources.configuration.fontScale, .001f)
         }

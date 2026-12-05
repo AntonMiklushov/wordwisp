@@ -10,11 +10,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import java.io.FilterInputStream
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ThreadContextElement
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,24 +98,48 @@ class F111DefinitionReadShadow : ShadowArscAssetManager14() {
         val stream: InputStream = Shadow.directlyOn(assets, AssetManager::class.java, "open",
             ClassParameter.from(String::class.java, fileName),
             ClassParameter.from(Int::class.javaPrimitiveType, accessMode))
-        val held = gate?.takeIf { fileName == "definitions.bin" } ?: return stream
-        held.entered.countDown()
-        check(held.release.await(15, TimeUnit.SECONDS))
-        return object : FilterInputStream(stream) {
-            override fun close() {
-                super.close()
-                held.finished.countDown()
-            }
-        }
-    }
-
-    class Gate {
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val finished = CountDownLatch(1)
+        if (fileName == "definitions.bin") gate?.hold()
+        return stream
     }
 
     companion object {
-        @Volatile var gate: Gate? = null
+        @Volatile internal var gate: F111ReadGate? = null
     }
+}
+
+
+internal class F111ReadGate {
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val finished = CountDownLatch(1)
+
+    fun hold() {
+        val job = checkNotNull(ReadJob.current.get()) { "Run the test with the read-gate effect context" }
+        job.invokeOnCompletion { finished.countDown() }
+        entered.countDown()
+        check(release.await(15, TimeUnit.SECONDS)) { "The test did not release the read" }
+    }
+
+    // An asset can close before the parser's IO coroutine has returned its result.
+    object ReadJob : ThreadContextElement<Job?>, AbstractCoroutineContextElement(Key) {
+        object Key : CoroutineContext.Key<ReadJob>
+        val current = ThreadLocal<Job?>()
+
+        override fun updateThreadContext(context: CoroutineContext): Job? =
+            current.get().also { current.set(context[Job]) }
+
+        override fun restoreThreadContext(context: CoroutineContext, oldState: Job?) = current.set(oldState)
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.awaitHeldRead(gate: F111ReadGate) {
+    repeat(2) { mainClock.advanceTimeByFrame() }
+    waitUntil("The requested read is held", 5_000) { gate.entered.count == 0L }
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.releaseRead(gate: F111ReadGate) {
+    gate.release.countDown()
+    waitUntil("The IO coroutine has returned the read result", 5_000) { gate.finished.count == 0L }
 }

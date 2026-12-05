@@ -252,8 +252,10 @@ class F110DefinitionTest {
         }
     }
 
-    @Test fun tappingRetainedBloomWordDuringCameraMoveOpensAUsableCard() =
-        f101Window(F101Window(390, 1_400, 1f, "en")) {
+    @Test
+    @Config(sdk = [35], shadows = [F111DefinitionReadShadow::class])
+    fun tappingRetainedBloomWordDuringCameraMoveOpensAUsableCard() =
+        f101Window(F101Window(390, 1_400, 1f, "en"), effectContext = F111ReadGate.ReadJob) {
             val beforeSolve = GameProgress((stone.cells() + tone.cells()).toSet())
             val afterSolve = beforeSolve.copy(revealed = beforeSolve.revealed + net.cells())
             val next = level.copy(wheel = "stonea", root = "stonea",
@@ -301,6 +303,8 @@ class F110DefinitionTest {
             }
             assertEquals("Fixture reset to the original geometry", initial, protectedBounds())
             card.assertDoesNotExist()
+            val gate = F111ReadGate()
+            F111DefinitionReadShadow.gate = gate
             mainClock.autoAdvance = false
             try {
                 motionTrace("net")
@@ -317,6 +321,10 @@ class F110DefinitionTest {
                 }
                 assertEquals("Fixture must sample two distinct moving positions of the retained cell", 2, shifts.size)
                 anchor.assertTextEquals("S").assertHasClickAction().performTouchInput { click() }
+                awaitHeldRead(gate)
+                card.assertDoesNotExist()
+                assertNotEquals("Release the read while the camera is still moving", atRest, protectedBounds())
+                releaseRead(gate)
                 val visibleMovingPositions = mutableSetOf<Offset>()
                 var shown = false
                 repeat(81) { frame ->
@@ -344,6 +352,8 @@ class F110DefinitionTest {
                 assertTrue("Fixture must capture real camera movement after the card appears: $visibleMovingPositions",
                     visibleMovingPositions.size >= 2)
             } finally {
+                gate.release.countDown()
+                F111DefinitionReadShadow.gate = null
                 mainClock.autoAdvance = true
             }
             waitForDefinition("stone")
