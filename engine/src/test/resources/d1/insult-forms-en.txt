@@ -50,6 +50,8 @@ gypper	gyp
 gyppers	gyp
 gypping	gyp
 gyps	gyp
+gypster	gypster
+gypsters	gypsters
 hebe	hebe
 hebes	hebe
 homo	homo
@@ -82,7 +84,7 @@ mick	mick
 micks	mick
 nance	nance
 nances	nance
-nancies	nancy
+nancies	nancies
 nancy	nance
 nigger	nigger
 niggers	nigger
@@ -105,11 +107,13 @@ retarder	retard
 retards	retard
 sambo	sambo
 sambos	sambo
-schizier	schizy
+schizier	schizier
 schizo	schizo
 schizos	schizo
 schizy	schizy
 schizzy	schizzy
+sheeney	sheeney
+sheeneys	sheeneys
 sheenie	sheenie
 sheenier	sheenie
 sheenies	sheenie
@@ -139,6 +143,8 @@ spick	spick
 spicks	spicks
 spics	spics
 spicy	spic
+spik	spik
+spiks	spiks
 squaw	squaw
 squaws	squaw
 wetback	wetback
