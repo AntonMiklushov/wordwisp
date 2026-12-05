@@ -191,28 +191,25 @@ internal fun App(
             }, contentAlignment = Alignment.TopCenter) {
             val page = if (language == null) "language" else screen
             val engineResult = language?.let { engineFor(it) }
-            val engine = engineResult?.getOrNull()
             when (page) {
                 "language" -> LanguagePicker(palette, ::chooseLanguage)
-                "tutorial" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
-                else TutorialScreen(engine, palette, closeTutorial)
-                "home" -> if (engine == null) Loading(engineResult, R.string.puzzles_unavailable)
-                else HomeScreen(engine, store, date, palette, solved = store::hasDailyResult, difficulty = difficulty,
+                "tutorial" -> WithEngine(engineResult, R.string.puzzles_unavailable) { TutorialScreen(it, palette, closeTutorial) }
+                "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> HomeScreen(engine, store, date, palette, solved = store::hasDailyResult, difficulty = difficulty,
                     slider = slider, choose = { store.saveDifficulty(it); difficulty = it }) { destination ->
                     if (destination == "daily") {
                         val launch = today()
                         val kind = if (launch < launchDate) "preview" else "daily"
                         open("$kind:${dailyId(launch.dailyIndex(), difficulty)}")
                     } else open(destination)
+                } }
+                "bloom" -> WithEngine(engineResult, R.string.bloom_unavailable) { engine ->
+                    BloomScreen(engine, store, now, monotonic, bootCount, home) { open("home", dismissBloom = true) }
                 }
-                "bloom" -> if (engine == null) Loading(engineResult, R.string.bloom_unavailable)
-                else BloomScreen(engine, store, now, monotonic, bootCount, home) { open("home", dismissBloom = true) }
-                "custom" -> if (engine == null) Loading(engineResult, R.string.puzzle_unavailable)
-                else CustomScreen(engine, onPlay = { level, code ->
+                "custom" -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine -> CustomScreen(engine, onPlay = { level, code ->
                     val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
                     store.rememberLevel(route, level)
                     open(route)
-                }, Modifier, previewFill = true, store = store)
+                }, Modifier, previewFill = true, store = store) }
                 "archive" -> ArchiveScreen(store, date, palette, difficulty, home) { open(it) }
                 "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
                 "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
@@ -233,13 +230,14 @@ internal fun App(
                     Label(SOURCE_URL, 14, palette.muted, multiline = true)
                 }
                 "notices" -> Page("notices", palette, stringResource(R.string.licences), home) {
-                    val body = notices?.getOrNull()
-                    val copy = if (body != null) stringResource(R.string.notices_intro) + "\n\n" + body
-                        else stringResource(if (notices == null) R.string.loading else R.string.notices_unavailable)
-                    Label(copy, 14, palette.ink, multiline = true)
+                    Arriving(notices?.getOrNull(), R.string.notices_unavailable.takeIf { notices?.isFailure == true }) {
+                        Label(stringResource(R.string.notices_intro) + "\n\n" + it, 14, palette.ink,
+                            Modifier.fillMaxWidth(), multiline = true)
+                    }
                 }
-                else -> if (engine == null) Loading(engineResult, R.string.puzzle_unavailable)
-                else key(screen, language) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
+                else -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine ->
+                    key(screen, language) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
+                }
             }
             if (entering) Box(Modifier.matchParentSize().pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -290,10 +288,10 @@ private fun PuzzleScreen(
         matching?.getOrNull()
     } else engine
 
-    Arriving(board?.let { level -> dictionary?.let { level to it } }, loader = {
-        if (board == null) Loading(loaded, R.string.puzzle_unavailable)
-        else Loading(matching, R.string.custom_dictionary_unavailable)
-    }) { (level, boardEngine) ->
+    val awaited = if (board == null) loaded else matching
+    Arriving(board?.let { level -> dictionary?.let { level to it } },
+        (if (board == null) R.string.puzzle_unavailable else R.string.custom_dictionary_unavailable)
+            .takeIf { awaited?.isFailure == true }, awaited?.exceptionOrNull()) { (level, boardEngine) ->
         val progressState = remember {
             val saved = store.progress(progressKey, level)
             // A finished board of an older version may list words that are no longer accepted.
@@ -502,12 +500,24 @@ internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = n
         value = result
     }
 
-/** [content] that was not there at once crossfades in from its [loader]; the page's own entrance is left alone. */
+private data class Waiting(val message: Int, val failure: Throwable?)
+
+/**
+ * The one handoff from loader to content. A null [value] shows the loader, or [unavailable] once loading failed;
+ * what arrives later crossfades in. The loader reads only its own state, so it leaves as it looked.
+ */
 @Composable
-internal fun <T : Any> Arriving(value: T?, loader: @Composable () -> Unit, content: @Composable (T) -> Unit) =
-    Crossfade(value, Modifier.fillMaxSize(), tween(180)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { if (it == null) loader() else content(it) }
+internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Throwable? = null, content: @Composable (T) -> Unit) =
+    Crossfade(value ?: Waiting(unavailable ?: R.string.loading, failure), Modifier.fillMaxSize(), tween(180)) { shown ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            @Suppress("UNCHECKED_CAST")
+            if (shown is Waiting) Loading(shown.message, shown.failure) else content(shown as T)
+        }
     }
+
+@Composable
+private fun WithEngine(result: Result<Engine>?, unavailable: Int, content: @Composable (Engine) -> Unit) =
+    Arriving(result?.getOrNull(), unavailable.takeIf { result?.isFailure == true }, result?.exceptionOrNull(), content)
 
 @Composable
 internal fun activityLifecycle() = (LocalActivity.current as? LifecycleOwner)?.lifecycle
@@ -524,11 +534,7 @@ internal fun DisposableEffectScope.observe(
 }
 
 @Composable
-private fun Loading(result: Result<*>?, unavailable: Int) =
-    Loading(if (result == null) R.string.loading else unavailable, result?.exceptionOrNull())
-
-@Composable
-internal fun Loading(message: Int, failure: Throwable? = null) {
+private fun Loading(message: Int, failure: Throwable? = null) {
     val p = rememberPalette()
     // A load that finishes quickly never shows the label.
     val shown = eventMotion(Unit, 0f, 1f, tween(180, delayMillis = 240), initial = 0f)

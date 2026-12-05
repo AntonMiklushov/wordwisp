@@ -145,36 +145,37 @@ internal fun BloomScreen(
             state.value?.takeIf { it.run.ended == null }?.let(store::leaveBloom)
         }) { if (it == Lifecycle.Event.ON_PAUSE && live) queue.trySend(Input(clock(), pause = true)) }
     }
-    if (!ready) return Loading(if (failed) R.string.bloom_unavailable else R.string.loading)
-    if (live) LaunchedEffect(lifecycle, queue) {
-        suspend fun ticks() = coroutineScope {
-            var last = clock()
-            queue.trySend(Input(last))
-            fun tick(stamp: Stamp) {
-                if (stamp.mono - last.mono >= TICK_MS) {
-                    last = stamp
-                    queue.trySend(Input(stamp))
+    Arriving(Unit.takeIf { ready }, R.string.bloom_unavailable.takeIf { failed }) {
+        if (live) LaunchedEffect(lifecycle, queue) {
+            suspend fun ticks() = coroutineScope {
+                var last = clock()
+                queue.trySend(Input(last))
+                fun tick(stamp: Stamp) {
+                    if (stamp.mono - last.mono >= TICK_MS) {
+                        last = stamp
+                        queue.trySend(Input(stamp))
+                    }
                 }
+                val samples = launch { snapshotFlow { clock() }.drop(1).collect(::tick) }
+                while (state.value?.run?.ended == null && lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false) {
+                    delay(TICK_MS)
+                    tick(clock())
+                }
+                samples.cancel()
             }
-            val samples = launch { snapshotFlow { clock() }.drop(1).collect(::tick) }
-            while (state.value?.run?.ended == null && lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false) {
-                delay(TICK_MS)
-                tick(clock())
-            }
-            samples.cancel()
+            if (lifecycle == null) ticks() else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { ticks() }
         }
-        if (lifecycle == null) ticks() else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { ticks() }
+        fun restart() {
+            if (restarting) return
+            restarting = true
+            queue.trySend(Input(clock(), restart = true))
+        }
+        BloomContent(engine, state, points, hpGain, store, menu, restarting, restarted, dismiss, ::restart) { word, reply ->
+            if (restarting) reply(checkNotNull(state.value).run.stage.stage, Trace.None)
+            else queue.trySend(Input(clock(), word, reply))
+        }
+        GameMenuSheet(rememberPalette(), menu, home, ::restart)
     }
-    fun restart() {
-        if (restarting) return
-        restarting = true
-        queue.trySend(Input(clock(), restart = true))
-    }
-    BloomContent(engine, state, points, hpGain, store, menu, restarting, restarted, dismiss, ::restart) { word, reply ->
-        if (restarting) reply(checkNotNull(state.value).run.stage.stage, Trace.None)
-        else queue.trySend(Input(clock(), word, reply))
-    }
-    GameMenuSheet(rememberPalette(), menu, home, ::restart)
 }
 
 @Composable
