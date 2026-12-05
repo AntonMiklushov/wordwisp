@@ -37,7 +37,7 @@ import org.robolectric.shadows.ShadowSystem
 import org.robolectric.util.ReflectionHelpers
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(F64PreferenceRunner::class)
 @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi", shadows = [F64PreferenceEditor::class])
 class F64SessionCloseTest {
     private val app get() = RuntimeEnvironment.getApplication()
@@ -488,6 +488,9 @@ class F64SessionCloseTest {
         }
     }
 }
+
+// Reusing the default sandbox can pair a stock editor shadow with F64's commit hook.
+class F64PreferenceRunner(testClass: Class<*>) : RobolectricTestRunner(testClass, defaultInjector().build())
 
 @Implements(className = "android.app.SharedPreferencesImpl\$EditorImpl", isInAndroidSdk = false)
 class F64PreferenceEditor {
