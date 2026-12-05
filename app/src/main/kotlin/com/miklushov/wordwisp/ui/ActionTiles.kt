@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 private val tileShape = RoundedCornerShape(22.dp)
 private val LocalTileLine = compositionLocalOf { false }
 
-private data class TileSlot(val weight: Float, val wraps: Boolean)
+private data class TileSlot(val weight: Float)
 
 /** Equal-height tiles in one row, wrapping when their labels do not fit; [only] marks a lone action. */
 @Composable
@@ -32,11 +32,9 @@ internal fun ActionRow(modifier: Modifier = Modifier, only: Boolean = false, con
             val width = constraints.maxWidth
             val gap = 8.dp.roundToPx()
             val slots = measurables.map { it.layoutId as TileSlot }
-            // A share code may wrap anywhere, so it asks for little room.
-            val needs = measurables.mapIndexed { i, tile ->
-                if (slots[i].wraps) 120.dp.roundToPx()
-                // A one-line tile needs room for its whole label, a tall one only for its longest word.
-                else if (line) tile.maxIntrinsicWidth(Constraints.Infinity) else tile.minIntrinsicWidth(Constraints.Infinity)
+            // A one-line tile needs room for its whole label, a tall one only for its longest word.
+            val needs = measurables.map { tile ->
+                if (line) tile.maxIntrinsicWidth(Constraints.Infinity) else tile.minIntrinsicWidth(Constraints.Infinity)
             }
             // A tile starts a new row when its whole words no longer fit beside the others.
             val rows = mutableListOf<IntRange>()
@@ -77,7 +75,7 @@ internal fun ActionRow(modifier: Modifier = Modifier, only: Boolean = false, con
 @Composable
 internal fun ActionTile(
     tag: String, icon: String, text: String, p: Palette, main: Boolean = false, enabled: Boolean = true,
-    description: String? = null, wraps: Boolean = false, onClick: () -> Unit,
+    description: String? = null, onClick: () -> Unit,
 ) {
     val line = LocalTileLine.current
     val dark = LocalGameSettings.current.dark()
@@ -86,7 +84,7 @@ internal fun ActionTile(
     val glyph = if (highlighted) p.onAccent else if (enabled) p.tileGlyph(dark) else p.muted
     val semantics = if (description == null) Modifier else Modifier.semantics { contentDescription = description }
     // The tagged node is the label itself; the icon is drawn into room left beside it.
-    val surface = Modifier.layoutId(TileSlot(if (main) 1.7f else 1f, wraps)).menuClick(tag, enabled, onClick)
+    val surface = Modifier.layoutId(TileSlot(if (main) 1.7f else 1f)).menuClick(tag, enabled, onClick)
         .background(if (highlighted) p.accent else p.tileSurface(dark), tileShape).then(semantics)
     val placed = if (line) surface.heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 6.dp)
         .wrapContentSize(Alignment.Center).drawBehind { icon(name = icon, glyph, 24.dp.toPx(), (size.height - 24.dp.toPx()) / 2) }

@@ -82,6 +82,11 @@ object ShareCode {
         return Decoded(cells, bits(15 + cols * rows, SEED_BITS), bits(0, 4), bits(4, 4), if (russian) "ru" else "en")
     }
 
+    /** The one grid code in a pasted message; null if there is none or two different ones. */
+    fun find(text: String): Decoded? = text.split(Regex("[^\\p{L}\\p{N}-]+"))
+        .mapNotNull { runCatching { decode(it) }.getOrNull() }
+        .filter { it.cells.isNotEmpty() }.distinct().singleOrNull()
+
     // Losing or adding the language marker must invalidate the code.
     private fun checksum(value: BigInteger, russian: Boolean) = crc8(value) xor (if (russian) 1 else 0)
 

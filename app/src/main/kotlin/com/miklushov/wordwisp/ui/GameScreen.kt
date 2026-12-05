@@ -65,7 +65,7 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
-private const val SOURCE_URL = "https://github.com/AntonMiklushov/wordwisp"
+internal const val SOURCE_URL = "https://github.com/AntonMiklushov/wordwisp"
 
 // A single injected clock supplies both readings for existing callers.
 @Composable
@@ -215,21 +215,26 @@ internal fun App(
                 "archive" -> ArchiveScreen(store, date, palette, difficulty, home) { open(it) }
                 "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
                 "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
-                "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home, tiles = {
-                    ActionTile("source-code", "source", stringResource(R.string.source_code), palette) {
+                "about" -> {
+                    fun openSource() {
                         try {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL)))
                         } catch (_: ActivityNotFoundException) {
                             Toast.makeText(context, resources.getString(R.string.no_browser), Toast.LENGTH_SHORT).show()
                         }
                     }
-                }) {
-                    @Suppress("DEPRECATION")
-                    val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-                    Label(stringResource(R.string.tagline), 19, palette.ink)
-                    Label(stringResource(R.string.version, version.orEmpty()), 16, palette.ink, multiline = true)
-                    Label(stringResource(R.string.offline), 16, palette.ink, multiline = true)
-                    Label(SOURCE_URL, 14, palette.muted, multiline = true)
+                    Page("about-screen", palette, stringResource(R.string.app_name), home, tiles = {
+                        ActionTile("source-code", "source", stringResource(R.string.source_code), palette, onClick = ::openSource)
+                    }) {
+                        @Suppress("DEPRECATION")
+                        val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+                        Label(stringResource(R.string.tagline), 19, palette.ink)
+                        Label(stringResource(R.string.version, version.orEmpty()), 16, palette.ink, multiline = true)
+                        Label(stringResource(R.string.offline), 16, palette.ink, multiline = true)
+                        Label(SOURCE_URL, 14, palette.muted,
+                            Modifier.menuClick("source-url", onClick = ::openSource).wrapContentSize(Alignment.CenterStart),
+                            multiline = true)
+                    }
                 }
                 "notices" -> Page("notices", palette, stringResource(R.string.licences), home) {
                     val body = notices?.getOrNull()
@@ -390,17 +395,24 @@ private fun PuzzleScreen(
                 streakPop.animateTo(1f, spring(.45f, 420f))
             }
             Page("result", palette, stringResource(R.string.solved), home, scroll = scrollBody, tiles = {
-                if (code != null) ShareMenu(palette, level.shareCode(code), code = true) else if (calendar) {
+                if (code != null || calendar) {
                     val squares = level.words.joinToString("") { word ->
                         if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
                     }
-                    val tail = listOfNotNull(
+                    val counts = listOfNotNull(
                         pluralStringResource(R.plurals.bonus_count, progress.bonus.size, progress.bonus.size),
                         // Dailies solved before 0.6.2 may carry hints.
-                        pluralStringResource(R.plurals.hints, hints, hints).takeIf { hints > 0 },
-                        pluralStringResource(R.plurals.share_streak, solved.streak, solved.streak))
-                    ShareMenu(palette, stringResource(R.string.daily_share, subtitle, squares,
-                        stringResource(R.string.count_out_of, total, total), tail.joinToString(" · ")))
+                        pluralStringResource(R.plurals.hints, hints, hints).takeIf { hints > 0 })
+                    if (code != null) {
+                        val shared = level.shareCode(code)
+                        ShareMenu(palette, stringResource(R.string.custom_share, squares, total,
+                            counts.joinToString(" · "), shared, SOURCE_URL))
+                        ShareMenu(palette, codeMessage(shared), code = true, main = false)
+                    } else {
+                        val tail = counts + pluralStringResource(R.plurals.share_streak, solved.streak, solved.streak)
+                        ShareMenu(palette, stringResource(R.string.daily_share, subtitle, squares,
+                            stringResource(R.string.count_out_of, total, total), tail.joinToString(" · ")))
+                    }
                 } else if (tier != null) ActionTile("next", "next", stringResource(R.string.next), palette, main = true) {
                     store.advance(tier, index, route)
                     store.closeBoard()
@@ -528,10 +540,13 @@ internal fun Loading(message: Int, failure: Throwable? = null) {
 internal fun Long.minutesSeconds() = "${this / 60}:${(this % 60).toString().padStart(2, '0')}"
 
 @Composable
+internal fun codeMessage(code: String) = stringResource(R.string.grid_code_share, code, SOURCE_URL)
+
+@Composable
 internal fun ShareMenu(p: Palette, text: String, code: Boolean = false, main: Boolean = true) {
     val context = LocalContext.current
-    ActionTile(if (code) "share-code" else "share", "share", if (code) text else stringResource(R.string.share), p,
-        main = main, description = text.takeUnless { code }, wraps = code) {
+    ActionTile(if (code) "share-code" else "share", "share",
+        stringResource(if (code) R.string.share_code else R.string.share), p, main = main, description = text.takeUnless { code }) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         context.startActivity(Intent.createChooser(send, null))
     }

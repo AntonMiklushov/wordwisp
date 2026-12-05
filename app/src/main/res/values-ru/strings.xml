@@ -123,6 +123,8 @@
     <string name="bloom_points">+%1$d</string>
     <string name="bloom_rare_points">+%1$d ✦ Редкое</string>
     <string name="daily_share">Wordwisp %1$s\n%2$s\u0020\u0020%3$s\n%4$s</string>
+    <string name="grid_code_share">Код сетки Wordwisp: %1$s\nВ Wordwisp откройте «Своя сетка» → «Открыть» и вставьте это сообщение.\nWordwisp — бесплатная офлайн-игра в слова: %2$s</string>
+    <string name="custom_share">Wordwisp · своя сетка решена\n%1$s\u0020\u0020%2$d/%2$d\n%3$s\nСыграйте тоже: «Своя сетка» → «Открыть», код %4$s\n%5$s</string>
     <string name="bloom_share">Wordwisp · Расцвет · %1$d\n%2$s · %3$s</string>
     <string name="result_hints">Подсказки</string>
     <string name="result_bonus">Бонусы</string>
