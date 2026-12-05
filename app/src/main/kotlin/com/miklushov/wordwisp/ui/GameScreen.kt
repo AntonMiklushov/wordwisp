@@ -517,13 +517,21 @@ private data class Waiting(val message: Int, val failure: Throwable?)
  */
 @Composable
 internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Throwable? = null, content: @Composable (T) -> Unit) {
-    val handoff = updateTransition<Any>(value ?: Waiting(unavailable ?: R.string.loading, failure), "handoff")
-    val busy = handoff.currentState != handoff.targetState
-    Box(Modifier.fillMaxSize().deaf(busy)) {
+    val target: Any = value ?: Waiting(unavailable ?: R.string.loading, failure)
+    val seek = remember { SeekableTransitionState(target) }
+    val handoff = rememberTransition(seek, "handoff")
+    // With animations removed this is still a short fade, as for the other fades of that mode.
+    val reducedMotion = reducedBoardMotion()
+    LaunchedEffect(target) {
+        withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) { seek.animateTo(target) }
+    }
+    val busy = seek.currentState != target
+    // Cleared semantics keep the whole fading subtree out of Android's accessibility tree, not just this node.
+    Box(Modifier.fillMaxSize().deaf(busy).then(if (busy) Modifier.clearAndSetSemantics {} else Modifier)) {
         handoff.Crossfade(Modifier.fillMaxSize(), tween(180)) { shown ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 @Suppress("UNCHECKED_CAST")
-                if (shown is Waiting) Loading(shown.message, shown.failure, leaving = shown != handoff.targetState)
+                if (shown is Waiting) Loading(shown.message, shown.failure, leaving = shown != target)
                 else content(shown as T)
             }
         }

@@ -54,6 +54,8 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Gradle's default test heap (512 MB) ran out in full runs: Robolectric keeps much of it live.
+        unitTests.all { it.maxHeapSize = "1g" }
     }
 
     dependenciesInfo {

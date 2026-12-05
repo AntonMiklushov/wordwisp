@@ -53,11 +53,12 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
     val loaded by key(store, today) {
         load(Unit, Dispatchers.Default) {
             store.endBloom(clock, abandon = false)
-            store.history(today) to store.dailyActivity(first.dailyIndex()..today.dailyIndex())
+            Triple(store.history(today), store.dailyActivity(first.dailyIndex()..today.dailyIndex()),
+                Tier.entries.map(store::endlessSolved))
         }
     }
     Arriving(loaded) { result ->
-        val (history, activity) = result.getOrNull() ?: run {
+        val (history, activity, endless) = result.getOrNull() ?: run {
             Page("stats-screen", p, stringResource(R.string.stats), home) {
                 Label(stringResource(R.string.stats_unavailable), 17, p.muted, multiline = true)
                 Label(result.exceptionOrNull()?.javaClass?.simpleName.orEmpty(), 13, p.muted, multiline = true)
@@ -74,8 +75,8 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
             timeIds.indices.map { Bar(timeIds[it], counts[it], timeLabels[it]) }
         }
         val tierTitles = Tier.entries.map { it.title() }
-        val endlessBars = remember(store, tierTitles) {
-            Tier.entries.zip(tierTitles) { tier, title -> Bar(tier.name, store.endlessSolved(tier), title) }
+        val endlessBars = remember(endless, tierTitles) {
+            Tier.entries.mapIndexed { i, tier -> Bar(tier.name, endless[i], tierTitles[i]) }
         }
         val scores = remember(store) { store.bloomScores() }
 
