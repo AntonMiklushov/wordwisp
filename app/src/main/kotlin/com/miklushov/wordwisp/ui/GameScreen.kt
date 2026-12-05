@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import androidx.compose.ui.focus.focusProperties
 import android.content.*
 import android.content.res.Configuration
 import android.net.Uri
@@ -495,9 +496,10 @@ internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = n
         value = result
     }
 
-// Content still on its way in takes no input: no keys or accessibility actions, and no touches under the shield.
+// Content still on its way in takes no input: no focus, keys or accessibility actions, and no touches under the shield.
 private fun Modifier.deaf(on: Boolean) =
     (if (on) semantics { hideFromAccessibility() } else this).onPreviewKeyEvent { on }
+        .focusProperties { onEnter = { if (on) cancelFocusChange() } }.focusGroup()
 
 @Composable
 private fun BoxScope.TouchShield() = Box(Modifier.matchParentSize().pointerInput(Unit) {

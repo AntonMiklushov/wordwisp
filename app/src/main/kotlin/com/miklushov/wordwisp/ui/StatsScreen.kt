@@ -56,8 +56,14 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
             store.history(today) to store.dailyActivity(first.dailyIndex()..today.dailyIndex())
         }
     }
-    Arriving(loaded?.getOrNull(), R.string.stats_unavailable.takeIf { loaded?.isFailure == true },
-        loaded?.exceptionOrNull()) { (history, activity) ->
+    Arriving(loaded) { result ->
+        val (history, activity) = result.getOrNull() ?: run {
+            Page("stats-screen", p, stringResource(R.string.stats), home) {
+                Label(stringResource(R.string.stats_unavailable), 17, p.muted, multiline = true)
+                Label(result.exceptionOrNull()?.javaClass?.simpleName.orEmpty(), 13, p.muted, multiline = true)
+            }
+            return@Arriving
+        }
         val (played, hintFreeByDay) = activity
         val (daily, times) = history
         val entrance = remember { Animatable(0f) }
