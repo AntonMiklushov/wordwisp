@@ -27,7 +27,6 @@ import com.miklushov.wordwisp.DailyStats
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.Stamp
-import com.miklushov.wordwisp.archiveSize
 import com.miklushov.wordwisp.dailyDate
 import com.miklushov.wordwisp.dailyIndex
 import com.miklushov.wordwisp.launchDate
@@ -54,7 +53,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
     val loaded by key(store, today) {
         load(Unit, Dispatchers.Default) {
             store.endBloom(clock, abandon = false)
-            store.history(today) to store.dailyActivity(first.archiveSize()..today.dailyIndex())
+            store.history(today) to store.dailyActivity(first.dailyIndex()..today.dailyIndex())
         }
     }
     val (history, activity) = loaded?.getOrThrow() ?: return Loading(R.string.loading)

@@ -1,5 +1,9 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -29,7 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
-import com.miklushov.wordwisp.archiveSize
+import com.miklushov.wordwisp.dailyId
+import com.miklushov.wordwisp.dailyIndex
 import com.miklushov.wordwisp.dailyDate
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -130,9 +135,9 @@ internal fun SettingsScreen(
 
 @Composable
 internal fun ArchiveScreen(
-    store: ProgressStore, date: LocalDate, p: Palette, home: () -> Unit, open: (String) -> Unit,
+    store: ProgressStore, date: LocalDate, p: Palette, tier: Tier, home: () -> Unit, open: (String) -> Unit,
 ) = Page("archive-screen", p, stringResource(R.string.archive), home, scroll = false) {
-    val count = date.archiveSize()
+    val count = date.dailyIndex()
     if (count == 0) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Label(stringResource(R.string.no_past_dailies), 16, p.tileDetail,
@@ -148,14 +153,15 @@ internal fun ArchiveScreen(
         val tilePadding = if (columns == 3 && maxWidth < 300.dp) 6 else 10
         val tileHeight = if (scale > 1.3f) Modifier.heightIn(min = 136.dp + 40.dp * (scale - 1.3f))
             else Modifier.height(112.dp + 80.dp * (scale - 1f))
-        val played = remember(store, date) { store.playedDailies() }
+        val otherLabel = stringResource(R.string.archive_other_solved)
         val dark = LocalGameSettings.current.dark()
         LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(tileGap), horizontalArrangement = Arrangement.spacedBy(tileGap)) {
             items(count, key = { count - it }) { offset ->
                 val index = count - offset - 1
-                val solved = store.hasDailyResult(index)
-                val started = index in played
+                val solved = store.solvedDaily(index, tier)
+                val started = store.openedDaily(index, tier)
+                val elsewhere = !solved && store.hasDailyResult(index)
                 val state = when {
                     solved -> R.string.solved
                     started -> R.string.archive_started
@@ -167,13 +173,15 @@ internal fun ArchiveScreen(
                     else -> "unplayed"
                 }
                 val active = solved || started
-                PageTile(tileHeight, "archive:${index + 1}", glyph,
+                PageTile(if (elsewhere) tileHeight.semantics { contentDescription = otherLabel } else tileHeight,
+                    "archive:${index + 1}", glyph,
                     when {
                         solved -> lerp(p.surface, p.accent, if (dark) .24f else .75f)
                         active -> p.tileSurface(dark)
                         else -> p.surface
                     }, if (active) (if (solved) p.ink else p.tileGlyph(dark)) else p.muted,
-                    padding = tilePadding, iconSize = 24, onClick = { open("archive:$index") }) {
+                    padding = tilePadding, iconSize = 24, mark = p.tileGlyph(dark).takeIf { elsewhere },
+                    onClick = { open("archive:${dailyId(index, tier)}") }) {
                     Label(stringResource(R.string.level_number, index + 1), 18, p.ink, bold = true,
                         autoSize = TextAutoSize.StepBased(13.sp, 18.sp, .5.sp))
                     Label("${weekday(index)} ${dailyDate(index).dayOfMonth}", 13, p.ink, multiline = true)
@@ -223,10 +231,13 @@ private fun PageTileRows(count: Int, columns: Int, tile: @Composable (Int, Modif
 @Composable
 private fun PageTile(
     modifier: Modifier, tag: String, icon: String, fill: Color,
-    glyph: Color, padding: Int, iconSize: Int, onClick: () -> Unit,
+    glyph: Color, padding: Int, iconSize: Int, mark: Color? = null, onClick: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.menuClick(tag, onClick = onClick).background(fill, homeTileShape).padding(padding.dp),
+    Column(modifier.menuClick(tag, onClick = onClick).background(fill, homeTileShape).drawBehind {
+        // A dot in the corner: solved, but at another difficulty.
+        if (mark != null) drawCircle(mark, 5.dp.toPx(), Offset(size.width - 16.dp.toPx(), 16.dp.toPx()))
+    }.padding(padding.dp),
         verticalArrangement = Arrangement.SpaceBetween) {
         HomeGlyph(icon, glyph, Modifier.size(iconSize.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), content = content)

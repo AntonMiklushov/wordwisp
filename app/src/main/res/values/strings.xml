@@ -41,6 +41,7 @@
     <string name="daily_preview">Daily crossword silhouette</string>
     <string name="home_best">best %1$d</string>
     <string name="archive_started">Started</string>
+    <string name="archive_other_solved">Solved at another difficulty</string>
     <string name="no_past_dailies">No past dailies</string>
     <string name="home">Home</string>
     <string name="stats_daily">Daily</string>

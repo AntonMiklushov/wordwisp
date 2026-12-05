@@ -2,6 +2,7 @@ package com.miklushov.wordwisp.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import java.time.format.TextStyle as DateTextStyle
 import com.miklushov.wordwisp.ProgressStore
+import com.miklushov.wordwisp.dailyId
 import com.miklushov.wordwisp.dailyIndex
 import com.miklushov.wordwisp.launchDate
 import com.miklushov.wordwisp.R
@@ -53,30 +55,35 @@ internal val homeTileShape = RoundedCornerShape(22.dp)
 internal fun Palette.tileSurface(dark: Boolean) = lerp(surface, accent, if (dark) .11f else .28f)
 internal fun Palette.tileGlyph(dark: Boolean) = if (dark) accent else strong
 
-private data class DailyPreview(val cells: Set<Cell>, val filled: Set<Cell>, val status: Int, val seconds: Long?)
+private data class DailyPreview(val cells: Set<Cell>, val filled: Set<Cell>)
 
 @Composable
 internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, palette: Palette,
                         solved: (Int) -> Boolean, difficulty: Tier, slider: Animatable<Float, AnimationVector1D>,
                         choose: (Tier) -> Unit, open: (String) -> Unit) {
     val day = date.dailyIndex()
-    val route = if (date < launchDate) "preview:0" else "daily:$day"
-    val daily by key(engine, store, date) {
-        load(Unit, Dispatchers.IO) {
-            val level = engine.daily(day)
-            val words = level.words.map { it.cells() }
-            val cells = words.flatten().toSet()
-            val progress = store.progress(route, level)
-            val result = store.result(route)
-            val found = progress.revealed - level.reveal.toSet()
-            val status = when {
-                result != null -> R.string.solved_time
-                found.isNotEmpty() || progress.bonus.size > 0 || progress.inputDate != null || store.elapsed(route) > 0 -> R.string.continue_game
-                else -> R.string.play
-            }
-            val filled = if (result != null) cells else found + words.filter { progress.revealed.containsAll(it) }.flatten()
-            DailyPreview(cells, filled, status, result?.seconds)
+    val key = (if (date < launchDate) "preview:" else "daily:") + dailyId(day, difficulty)
+    // What is stored shows in the first frame; only a puzzle not made yet is waited for, and only for the silhouette.
+    val level by key(engine, store, key) {
+        load(Unit, Dispatchers.Default, initial = remember { store.level(key) }) {
+            store.daily(engine, difficulty, day, key)
         }
+    }
+    val daily = level?.getOrNull()?.let { board ->
+        remember(board, store, key) {
+            val words = board.words.map { it.cells() }
+            val cells = words.flatten().toSet()
+            val progress = store.progress(key, board)
+            val found = progress.revealed - board.reveal.toSet()
+            DailyPreview(cells, if (store.result(key) != null) cells
+                else found + words.filter { progress.revealed.containsAll(it) }.flatten())
+        }
+    }
+    val result = remember(store, key) { store.result(key) }
+    val status = when {
+        result != null -> stringResource(R.string.solved_time, result.seconds.minutesSeconds())
+        remember(store, key) { store.started(key) } -> stringResource(R.string.continue_game)
+        else -> stringResource(R.string.play)
     }
     val best = remember(store) { store.bloomScores().firstOrNull()?.score }
     val dark = LocalGameSettings.current.dark()
@@ -86,7 +93,7 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
         val wide = maxWidth >= 600.dp
         val hero: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier.testTag("daily-card").tileEnter(entrance, 0f)) {
-                DailyCard(day, daily?.getOrNull(), if (wide) minOf(236.dp, this@BoxWithConstraints.maxHeight * .35f) else 164.dp, palette, dark, solved) { open("daily") }
+                DailyCard(day, key, daily, status, if (wide) minOf(236.dp, this@BoxWithConstraints.maxHeight * .35f) else 164.dp, palette, dark, solved) { open("daily") }
             }
         }
         val modes: @Composable (Modifier) -> Unit = { modifier ->
@@ -169,7 +176,7 @@ private fun HomeRow(modifier: Modifier = Modifier, arrangement: Arrangement.Hori
 }
 
 @Composable
-private fun DailyCard(day: Int, data: DailyPreview?, preview: Dp, p: Palette, dark: Boolean,
+private fun DailyCard(day: Int, key: String, data: DailyPreview?, status: String, preview: Dp, p: Palette, dark: Boolean,
                       solved: (Int) -> Boolean, play: () -> Unit) {
     val ink = if (dark) p.ink else p.onAccent
     val surface = if (dark) lerp(p.surface, p.accent, .19f) else p.accent
@@ -177,10 +184,12 @@ private fun DailyCard(day: Int, data: DailyPreview?, preview: Dp, p: Palette, da
         .background(surface, RoundedCornerShape(28.dp)).padding(20.dp)) {
         Label(stringResource(R.string.daily_number, day + 1), 34, ink, bold = true, multiline = true)
         Label(weekday(day, DateTextStyle.FULL_STANDALONE), 15, ink.copy(alpha = .87f), multiline = true)
-        val opacity by animateFloatAsState(if (data == null) 0f else 1f, tween(145))
+        // Each puzzle's silhouette fades in, whether it was waited for or stored.
+        val opacity = remember(key) { Animatable(0f) }
+        LaunchedEffect(opacity, data != null) { if (data != null) opacity.animateTo(1f, tween(145)) }
         val previewDescription = stringResource(R.string.daily_preview)
         Canvas(Modifier.fillMaxWidth().height(preview).testTag("daily-preview")
-            .semantics { contentDescription = previewDescription }.graphicsLayer { alpha = opacity }) {
+            .semantics { contentDescription = previewDescription }.graphicsLayer { alpha = opacity.value }) {
             drawGridPreview(data?.cells.orEmpty(), ink, 35.dp.toPx(), .61f) { cell, _ ->
                 if (cell in data?.filled.orEmpty()) 1f else 0f
             }
@@ -214,10 +223,10 @@ private fun DailyCard(day: Int, data: DailyPreview?, preview: Dp, p: Palette, da
                     }
                 }
             }
-            val status = if (data?.seconds != null) stringResource(data.status, data.seconds.minutesSeconds())
-                else stringResource(data?.status ?: R.string.play)
-            Label(status, 14, surface, Modifier.background(ink, CircleShape)
-                .padding(horizontal = 16.dp, vertical = 10.dp), bold = true, multiline = true)
+            Crossfade(status, animationSpec = tween(145)) { text ->
+                Label(text, 14, surface, Modifier.background(ink, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 10.dp), bold = true, multiline = true)
+            }
         }
     }
 }

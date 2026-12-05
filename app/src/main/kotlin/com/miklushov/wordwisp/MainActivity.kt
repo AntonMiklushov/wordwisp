@@ -82,7 +82,7 @@ internal fun AssetManager.readEngine(language: String): Engine {
     // Open the language's files directly: never fall back to another language.
     val directory = if (language == "en") "" else "$language/"
     fun read(name: String) = open("$directory$name.bin").use { it.readBytes() }
-    return Engine(read("lexicon"), read("certified"), read("dailies")).also { check(it.language == language) }
+    return Engine(read("lexicon"), read("certified")).also { check(it.language == language) }
 }
 
 internal const val LANGUAGE_KEY = "game-language"
@@ -128,10 +128,14 @@ internal data class GameProgress(
 }
 
 internal val launchDate: LocalDate = LocalDate.of(2026, 11, 30)
-private const val DAILY_COUNT = 3_650
-internal fun LocalDate.archiveSize() = ChronoUnit.DAYS.between(launchDate, this).coerceIn(0, DAILY_COUNT.toLong()).toInt()
-internal fun LocalDate.dailyIndex() = archiveSize().coerceAtMost(DAILY_COUNT - 1)
+internal fun LocalDate.dailyIndex() = ChronoUnit.DAYS.between(launchDate, this).coerceAtLeast(0).toInt()
 internal fun dailyDate(index: Int) = launchDate.plusDays(index.toLong())
+
+// 0.6.5 had one Daily a day, its tier set by the weekday.
+private val weekdayTiers = listOf(Tier.EASY, Tier.EASY, Tier.MEDIUM, Tier.MEDIUM, Tier.HARD, Tier.HARD, Tier.EXPERT)
+internal fun weekdayTier(day: Int) = weekdayTiers[day % 7]
+/** The key suffix of one Daily. The weekday's tier keeps the bare day, so 0.6.5 saves need no migration. */
+internal fun dailyId(day: Int, tier: Tier) = if (tier == weekdayTier(day)) "$day" else "$day:${tier.name}"
 
 internal data class DailyStats(val played: Int, val completed: Int, val current: Int, val longest: Int)
 
@@ -176,7 +180,7 @@ internal class ProgressStore(
     val isRussian = language == "ru"
     private val prefix = if (language == "en") "" else "$language:"
     private fun prefKey(name: String) = prefix + name
-    private val endlessLoad = Mutex()
+    private val boardLoad = Mutex()
 
     companion object {
         @JvmField @Volatile internal var endlessSaltForTests: (() -> Long)? = null
@@ -189,8 +193,9 @@ internal class ProgressStore(
             edit.putInt(GENERATOR_KEY, GEN_VERSION)
             if (language != null && board[LANGUAGE_KEY] != language) edit.putString(LANGUAGE_KEY, language)
             // Boards saved by another generator version go; results and counters stay.
-            fun stale(name: String, level: JSONArray.() -> JSONArray) =
-                runCatching { !JSONArray(board[name] as String).level().currentVersion() }.getOrDefault(false)
+            fun stale(name: String, level: JSONArray.() -> JSONArray) = runCatching {
+                !JSONArray(board[name] as String).level().keptFor(name.removePrefix("ru:").removePrefix("level:"))
+            }.getOrDefault(false)
             val old = mutableSetOf<String>()
             for (name in board.keys) {
                 val code = if (name.startsWith("ru:")) "ru:" else ""
@@ -346,7 +351,7 @@ internal class ProgressStore(
     }
 
     // A failed first start can leave boards of another generator: they count as absent.
-    private fun otherVersion(key: String) = array("level:$key") { !currentVersion() } == true
+    private fun otherVersion(key: String) = array("level:$key") { !keptFor(key) } == true
 
     // Daily results and their letters are kept whatever board is left beside them.
     private fun dropped(key: String) =
@@ -361,11 +366,17 @@ internal class ProgressStore(
             prefs.contains("${languagePrefix}result:$key")
 
     fun level(key: String) = savedLevel(key)?.takeIf { it.belongs(key) }
-    suspend fun endless(engine: Engine, tier: Tier, index: Int): Level = endlessLoad.withLock {
+    suspend fun endless(engine: Engine, tier: Tier, index: Int): Level {
         val key = "endless:${tier.name}:$index"
+        // The salt comes first: making it drops unsalted drafts.
+        return board(key, before = ::endlessSalt) { engine.endless(tier, index, endlessSalt()) }
+    }
+    /** A Daily is made once, stored under [key] and kept: what was seen never changes. */
+    suspend fun daily(engine: Engine, tier: Tier, day: Int, key: String) = board(key) { engine.daily(tier, day) }
+    private suspend fun board(key: String, before: () -> Unit = {}, make: () -> Level): Level = boardLoad.withLock {
         withContext(Dispatchers.Default + NonCancellable) {
-            val salt = endlessSalt()
-            level(key) ?: engine.endless(tier, index, salt).also { rememberLevel(key, it) }
+            before()
+            level(key) ?: make().also { rememberLevel(key, it) }
         }
     }
     // A route stored under another generator (a failed first start) counts as absent: Home.
@@ -376,12 +387,10 @@ internal class ProgressStore(
     fun rememberLevel(key: String, level: Level, route: String? = null) = inSession {
         prefs.edit().apply {
             val stored = savedLevel(key)
-            val finished = result(key) != null
-            if (key.startsWith("daily:") && finished) remove(prefKey("level:$key"))
-            else if (stored?.belongs(key) != true) {
+            if (stored?.belongs(key) != true) {
                 putString(prefKey("level:$key"), level.encode())
-                // A replaced foreign board takes its progress and result with it.
-                if (stored != null) remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
+                // A replaced foreign board takes its progress and result with it; a solved Daily keeps both.
+                if (stored != null && !(key.startsWith("daily:") && result(key) != null)) remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
             }
             if (route != null) {
                 putString(prefKey("active-board"), route)
@@ -407,11 +416,32 @@ internal class ProgressStore(
         prefs.edit().remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).apply()
     }
 
-    fun markPlayed(day: Int) = inSession { prefs.edit().putDays("played", days("played") + day).apply() }
-    fun playedDailies() = days("played")
-    fun hasDailyResult(day: Int) = prefs.contains(prefKey("result:daily:$day"))
+    /** Whether anything of a board's play is saved. */
+    fun started(key: String) = elapsed(key) > 0 || savedProgress(key)?.let {
+        it.revealed.isNotEmpty() || it.bonus.isNotEmpty() || it.inputDate != null
+    } == true
+
+    // "daily:opened" holds one id per opened Daily; 0.6.5 days are in "daily:played" only.
+    fun markPlayed(day: Int, tier: Tier = weekdayTier(day)) = inSession {
+        val played = days("played")
+        val opened = opened().toMutableSet()
+        if (day in played && opened.none { it.substringBefore(':') == "$day" }) opened += "$day"
+        opened += dailyId(day, tier)
+        prefs.edit().putDays("played", played + day).putStringSet(prefKey("daily:opened"), opened).apply()
+    }
+    private fun opened(): Set<String> = prefs.getStringSet(prefKey("daily:opened"), emptySet()).orEmpty()
+    fun openedDaily(day: Int, tier: Tier): Boolean {
+        val id = dailyId(day, tier)
+        val opened = opened()
+        return id in opened ||
+            (id == "$day" && day in days("played") && opened.none { it.substringBefore(':') == "$day" })
+    }
+    fun solvedDaily(day: Int, tier: Tier) = prefs.contains(prefKey("result:daily:${dailyId(day, tier)}"))
+    fun hasDailyResult(day: Int) = Tier.entries.any { solvedDaily(day, it) }
+
+    // Home asks in its first frame: nothing is decoded for a board without a result.
     fun result(key: String) =
-        if (dropped(key)) null else array("result:$key") { GameResult(getLong(0), getInt(1)) }
+        if (!prefs.contains(prefKey("result:$key")) || dropped(key)) null else array("result:$key") { GameResult(getLong(0), getInt(1)) }
 
     fun elapsed(key: String) =
         if (dropped(key)) 0L else runCatching { prefs.getLong(prefKey("elapsed:$key"), 0) }.getOrDefault(0)
@@ -428,7 +458,6 @@ internal class ProgressStore(
             if (progress.hinted.isEmpty()) edit.putDays("clean", days("clean") + day)
         }
         val result = GameResult(millis / 1000, currentRun(completed, streakEnd(now, completed)))
-        if (key.startsWith("daily:")) edit.remove(prefKey("level:$key"))
         edit.putString(prefKey("progress:$key"), progress.encode())
             .putString(prefKey("result:$key"), result.encode()).remove(prefKey("elapsed:$key")).apply()
         result
@@ -441,12 +470,12 @@ internal class ProgressStore(
         val completed = days("completed")
         val results = prefs.all.keys.mapNotNull { key ->
             if (!key.startsWith(prefix)) return@mapNotNull null
-            val day = dailyResult.matchEntire(key.removePrefix(prefix))?.groupValues?.get(1)?.toIntOrNull()
-                ?: return@mapNotNull null
-            result("daily:$day")?.let { day to it.seconds }
-        }.toMap()
-        return DailyStats(played.size, (completed + results.keys).size,
-            currentRun(completed, streakEnd(today, completed)), maxRun(completed)) to results.values.toList()
+            val match = dailyResult.matchEntire(key.removePrefix(prefix)) ?: return@mapNotNull null
+            val (id, day) = match.destructured
+            result("daily:$id")?.let { day.toInt() to it.seconds }
+        }
+        return DailyStats(played.size, (completed + results.map { it.first }).size,
+            currentRun(completed, streakEnd(today, completed)), maxRun(completed)) to results.map { it.second }
     }
 
     fun endlessSolved(tier: Tier): Int {
@@ -461,7 +490,12 @@ internal class ProgressStore(
         val hintFreeByDay = buildMap {
             for (day in visibleDays) {
                 if (day in completed) put(day, day in clean)
-                else if (hasDailyResult(day)) put(day, savedProgress("daily:$day")?.hinted?.isEmpty())
+                else {
+                    // Only a 0.6.x solve, under the bare day, can carry hints.
+                    val ids = Tier.entries.filter { solvedDaily(day, it) }.map { dailyId(day, it) }
+                    val id = if ("$day" in ids) "$day" else ids.firstOrNull() ?: continue
+                    put(day, savedProgress("daily:$id")?.hinted?.isEmpty())
+                }
             }
         }
         return days("played") to hintFreeByDay
@@ -597,8 +631,7 @@ internal class ProgressStore(
         runCatching { text?.let { JSONArray(it).decode() } }.getOrNull()
 
     private fun streakEnd(now: LocalDate, completed: Set<Int>): Int {
-        val day = now.archiveSize()
-        if (now.isAfter(dailyDate(DAILY_COUNT))) return DAILY_COUNT
+        val day = now.dailyIndex()
         return if (day in completed) day else day - 1
     }
 
@@ -633,7 +666,7 @@ private fun SharedPreferences.Editor.commitOrRestore(
     return false
 }
 
-private val dailyResult = Regex("""result:daily:(\d+)""")
+private val dailyResult = Regex("""result:daily:((\d+)(?::[A-Z]+)?)""")
 
 private fun currentRun(days: Set<Int>, end: Int): Int {
     var count = 0
@@ -667,6 +700,8 @@ private fun List<Placed>.packWords() = JSONArray(map { json(it.word, it.r, it.c,
 private fun json(vararg values: Any?) = JSONArray(values.asList())
 // The version is the last field of an encoded level; 0.6.5 wrote none.
 private fun JSONArray.currentVersion() = optInt(9) == GEN_VERSION
+// From 0.7.0 (generator 2) a stored Daily is the player's puzzle for good, whatever generator comes later.
+private fun JSONArray.keptFor(key: String) = currentVersion() || (key.startsWith("daily:") && optInt(9) >= 2)
 internal fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1), getString(2), getJSONArray(3).placedWords(),
     getJSONArray(4).cells(), getJSONArray(5).ints(), getDouble(6), getInt(7), getInt(8))
 internal fun Level.encode() = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),

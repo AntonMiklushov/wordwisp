@@ -36,6 +36,7 @@
     <string name="daily_preview">Контур дейлика</string>
     <string name="home_best">рекорд %1$d</string>
     <string name="archive_started">Начато</string>
+    <string name="archive_other_solved">Решён на другой сложности</string>
     <string name="no_past_dailies">В архиве пока пусто</string>
     <string name="home">Главная</string>
     <string name="stats_daily">Дейлики</string>

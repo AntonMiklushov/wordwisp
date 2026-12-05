@@ -200,7 +200,8 @@ internal fun App(
                     slider = slider, choose = { store.saveDifficulty(it); difficulty = it }) { destination ->
                     if (destination == "daily") {
                         val launch = today()
-                        open(if (launch < launchDate) "preview:0" else "daily:${launch.dailyIndex()}")
+                        val kind = if (launch < launchDate) "preview" else "daily"
+                        open("$kind:${dailyId(launch.dailyIndex(), difficulty)}")
                     } else open(destination)
                 }
                 "bloom" -> if (engine == null) Loading(engineResult, R.string.bloom_unavailable)
@@ -211,7 +212,7 @@ internal fun App(
                     store.rememberLevel(route, level)
                     open(route)
                 }, Modifier, previewFill = true, store = store)
-                "archive" -> ArchiveScreen(store, date, palette, home) { open(it) }
+                "archive" -> ArchiveScreen(store, date, palette, difficulty, home) { open(it) }
                 "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
                 "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
                 "about" -> Page("about-screen", palette, stringResource(R.string.app_name), home, tiles = {
@@ -255,18 +256,21 @@ private fun PuzzleScreen(
 ) {
     val kind = route.substringBefore(':')
     val code = route.substringAfterLast(':').takeIf { kind == "custom" }
-    val index = if (code == null) route.substringAfterLast(':').toInt() else 0
-    val tier = if (kind == "endless") Tier.valueOf(route.split(':')[1]) else null
+    val parts = route.split(':')
+    val tier = if (kind == "endless") Tier.valueOf(parts[1]) else null
+    val index = if (code != null) 0 else parts[if (tier != null) 2 else 1].toInt()
     val day = index.takeIf { kind == "daily" || kind == "archive" }
     val calendar = code == null && tier == null
-    val progressKey = if (day != null) "daily:$index" else route
+    // A Daily route names its tier unless it is the weekday's own.
+    val dailyTier = if (calendar) parts.getOrNull(2)?.let(Tier::valueOf) ?: weekdayTier(index) else Tier.MEDIUM
+    val progressKey = if (day != null) "daily:${dailyId(index, dailyTier)}" else route
     val cached = remember { store.level(progressKey) }
     val loaded by load(engine, Dispatchers.Default, initial = cached, onLoaded = { level ->
         store.rememberLevel(progressKey, level, route)
-        if (day != null) store.markPlayed(day)
+        if (day != null) store.markPlayed(day, dailyTier)
     }) {
         when {
-            calendar -> engine.daily(index)
+            calendar -> store.daily(engine, dailyTier, index, progressKey)
             tier != null -> store.endless(engine, tier, index)
             else -> checkNotNull(store.level(progressKey))
         }
@@ -357,7 +361,7 @@ private fun PuzzleScreen(
         val subtitle = when {
             code != null -> stringResource(R.string.custom_grid)
             tier != null -> tier.levelTitle(index)
-            else -> stringResource(R.string.daily, dailyTitle(index))
+            else -> stringResource(R.string.daily, dailyTitle(index, dailyTier))
         }
         val solved = checkNotNull(result)
         val definitions = remember { Definitions() }
@@ -395,7 +399,7 @@ private fun PuzzleScreen(
                         // Dailies solved before 0.6.2 may carry hints.
                         pluralStringResource(R.plurals.hints, hints, hints).takeIf { hints > 0 },
                         pluralStringResource(R.plurals.share_streak, solved.streak, solved.streak))
-                    ShareMenu(palette, stringResource(R.string.daily_share, dailyTitle(index), squares,
+                    ShareMenu(palette, stringResource(R.string.daily_share, subtitle, squares,
                         stringResource(R.string.count_out_of, total, total), tail.joinToString(" · ")))
                 } else if (tier != null) ActionTile("next", "next", stringResource(R.string.next), palette, main = true) {
                     store.advance(tier, index, route)
@@ -617,7 +621,8 @@ internal fun weekday(index: Int, style: DateTextStyle = DateTextStyle.SHORT) = d
     LocalResources.current.configuration.locales[0])
 
 @Composable
-private fun dailyTitle(index: Int) = stringResource(R.string.daily_title, index + 1, weekday(index))
+private fun dailyTitle(index: Int, tier: Tier) =
+    stringResource(R.string.daily_title, index + 1, weekday(index)) + " · " + tier.title()
 
 @Composable
 internal fun Tier.title() = stringResource(when (this) {
