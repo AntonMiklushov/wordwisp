@@ -13,6 +13,7 @@ class BloomRunTest {
     private val engine by lazy { shippedEngine() }
     private val start = 1_780_000_000_000L
     private val tolerance = 1e-12
+    private val scoringRun by lazy { findBloomStart(engine, start, ::isScoringBoard) }
 
     @Test
     fun drainIncreasesLogarithmicallyWithStage() {
@@ -116,12 +117,13 @@ class BloomRunTest {
 
     @Test
     fun gridWordScoresWithDecayedFlowBeforeAddingItsOwnFlow() {
-        val run = freshRun().copy(hp = 0.1, flow = 0.6, bestFlow = 0.6)
-        val (after, event) = run.submit(engine, "LIVE", start + 10_000)
-        // Seed 0's common four-letter grid word rounds to 30 before the increment and 35 after it.
+        val run = scoringRun.copy(hp = 0.1, flow = 0.6, bestFlow = 0.6)
+        val word = run.stage.words[0].word
+        val (after, event) = run.submit(engine, word.uppercase(), start + 10_000)
+        // A common four-letter grid word rounds to 30 before the increment and 35 after it.
         assertEquals(BloomEvent(Trace.Grid(0), 30, false), event)
         assertEquals(30, after.score)
-        assertEquals(setOf("live"), after.found)
+        assertEquals(setOf(word), after.found)
         assertEquals(setOf(0), after.solved)
         assertEquals(run.hp - 10 * BloomRules.drainPerSecond(1) + BloomRules.restore(4, bonus = false, stage = 1), after.hp, tolerance)
         assertEquals(0.6 * exp(-1.0) + 0.105, after.flow, tolerance)
@@ -129,12 +131,13 @@ class BloomRunTest {
 
     @Test
     fun hpAndFlowCapAtOneAndGridWordsCannotScoreTwice() {
-        val run = freshRun().copy(hp = 0.97, flow = 0.97, bestFlow = 0.97)
-        val (after, first) = run.submit(engine, "live", start)
+        val run = scoringRun.copy(hp = 0.97, flow = 0.97, bestFlow = 0.97)
+        val word = run.stage.words[0].word
+        val (after, first) = run.submit(engine, word, start)
         assertTrue(first.points > 0)
         assertEquals(1.0, after.hp, 0.0)
         assertEquals(1.0, after.flow, 0.0)
-        val (repeated, event) = after.submit(engine, "LIVE", start + 1_000)
+        val (repeated, event) = after.submit(engine, word.uppercase(), start + 1_000)
         assertEquals(after.advance(start + 1_000), repeated)
         assertEquals(0, event.points)
         assertFalse(event.cleared)
@@ -169,32 +172,48 @@ class BloomRunTest {
 
     @Test
     fun lastGridWordAddsClearPointsAndLoadsTheEngineNextStage() {
-        val run = freshRun()
-        val (first, firstEvent) = run.submit(engine, "live", start)
+        val run = scoringRun
+        val (four, three) = run.stage.words.map(Placed::word)
+        val (first, firstEvent) = run.submit(engine, four, start)
         assertEquals(BloomEvent(Trace.Grid(0), 25, false), firstEvent)
         assertEquals(run.stage, first.stage)
-        val (next, lastEvent) = first.submit(engine, "lie", start + 60_000)
+        val (next, lastEvent) = first.submit(engine, three, start + 60_000)
         // The final word scores 10 and restores HP from 0.8 to 1.0, giving 20 clear points.
         assertEquals(BloomEvent(Trace.Grid(1), 30, true), lastEvent)
         assertEquals(55, next.score)
         assertEquals(1.0, next.hp, tolerance)
         assertEquals(engine.bloomNext(run.seed, run.stage), next.stage)
-        assertEquals(setOf("live", "lie"), next.found)
+        assertEquals(setOf(four, three), next.found)
     }
 
     @Test
     fun bonusWordScoresOnlyOnceAcrossStages() {
-        val (withBonus, first) = freshRun().copy(hp = 0.3).submit(engine, "evil", start)
+        val lexicon = Lexicon(asset("lexicon.bin"))
+        val mainBonuses = lexicon.words.indices.filter { id ->
+            lexicon.words[id].length == 4 && lexicon.has(id, MAIN) && lexicon.has(id, BONUS)
+        }.map { lexicon.words[it] }.groupBy(::letterKey)
+        fun bonusOnBothBoards(run: BloomRun): String? {
+            if (!isScoringBoard(run)) return null
+            val next = engine.bloomNext(run.seed, run.stage)
+            return mainBonuses[letterKey(run.stage.wheel)].orEmpty().firstOrNull { word ->
+                run.stage.words.none { it.word == word } && canSpell(word, next.wheel) &&
+                    next.words.none { it.word == word }
+            }
+        }
+        val run = findBloomStart(engine, start) { bonusOnBothBoards(it) != null }
+        val bonus = checkNotNull(bonusOnBothBoards(run))
+        val (four, three) = run.stage.words.map(Placed::word)
+        val (withBonus, first) = run.copy(hp = 0.3).submit(engine, bonus, start)
         assertEquals(BloomEvent(Trace.Bonus, 15, false), first)
         assertEquals(0.3 + BloomRules.restore(4, bonus = true, stage = 1), withBonus.hp, tolerance)
         assertEquals(0.0525, withBonus.flow, tolerance)
-        val (firstGrid, _) = withBonus.submit(engine, "live", start + 1_000)
-        val (nextStage, clear) = firstGrid.submit(engine, "lie", start + 2_000)
+        val (firstGrid, _) = withBonus.submit(engine, four, start + 1_000)
+        val (nextStage, clear) = firstGrid.submit(engine, three, start + 2_000)
         assertTrue(clear.cleared)
         assertEquals(2, nextStage.stage.stage)
-        assertTrue(canSpell("evil", nextStage.stage.wheel))
-        assertTrue(nextStage.stage.words.none { it.word == "evil" })
-        val (repeated, event) = nextStage.submit(engine, "EvIl", start + 3_000)
+        assertTrue(canSpell(bonus, nextStage.stage.wheel))
+        assertTrue(nextStage.stage.words.none { it.word == bonus })
+        val (repeated, event) = nextStage.submit(engine, bonus.replaceFirstChar { it.uppercaseChar() }, start + 3_000)
         assertEquals(BloomEvent(Trace.Found, 0, false), event)
         assertEquals(nextStage.advance(start + 3_000), repeated)
     }
@@ -211,9 +230,24 @@ class BloomRunTest {
         assertEquals(play(engine), play(shippedEngine()))
     }
 
+    private fun isScoringBoard(run: BloomRun): Boolean =
+        run.stage.words.map { it.word.length } == listOf(4, 3) &&
+            run.stage.words.all { engine.wordRank(it.word) in 0..1_000 }
+
     private fun freshRun(seed: Long = 0) = BloomRun(
         seed = seed, stage = engine.bloomStart(seed), startedAt = start, hp = 0.5, flow = 0.0,
         at = start, score = 0, found = emptySet(), solved = emptySet(), words = 0, longest = "",
         bestFlow = 0.0, ended = null,
     )
+}
+
+internal fun findBloomStart(engine: Engine, at: Long, matches: (BloomRun) -> Boolean): BloomRun =
+    (0L until 1_000).asSequence().map { BloomRun.start(engine, it, at) }.firstOrNull(matches)
+        ?: error("No matching Bloom opening in the first 1,000 ${engine.language} seeds")
+
+internal fun BloomRun.isNonClearingSlot(index: Int): Boolean {
+    val cells = stage.words[index].cells().toSet()
+    return index !in solved && stage.words.indices.any { other ->
+        other !in solved && stage.words[other].cells().any { it !in cells }
+    }
 }

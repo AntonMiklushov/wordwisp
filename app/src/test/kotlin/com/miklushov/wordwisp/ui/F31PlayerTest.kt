@@ -42,8 +42,15 @@ class F31PlayerTest {
             check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").commit())
             val engine = host.motionEngine()
             val now = 1_780_000_000_000L
-            val run = BloomRun.start(engine, 0, now).copy(hp = 0.25)
-            val word = "lie"
+            fun threeLetterSlot(run: BloomRun) = run.stage.words.firstOrNull { slot ->
+                slot.word.length == 3 && run.stage.words.any { other ->
+                    other.cells().any { it !in slot.cells() }
+                }
+            }
+            val run = (0L until 1_000).asSequence().map { BloomRun.start(engine, it, now) }
+                .firstOrNull { threeLetterSlot(it) != null }?.copy(hp = 0.25)
+                ?: error("No non-clearing three-letter slot in the first 1,000 English Bloom openings")
+            val word = checkNotNull(threeLetterSlot(run)).word
             check(run.stage.stage == 1 && run.stage.words.any { it.word == word })
             val stamp = Stamp(now, now, 1)
             checkNotNull(runBlocking { ProgressStore(prefs).saveBloom(BloomSave(run, stamp), false, null) })
@@ -52,14 +59,14 @@ class F31PlayerTest {
             motionTag("mode:bloom").performClick()
             waitUntil("Bloom is playable", 5_000) { motionTagExists("wheel") }
             waitForIdle()
-            assertEquals("HP before tracing LIE", 0.25f, hp(), 0.001f)
+            assertEquals("HP before tracing $word", 0.25f, hp(), 0.001f)
             val unfilled = hpPixelAt94Percent()
 
             val saved = prefs.getString("bloom-run", null)
             motionTrace(word, release = false)
             mainClock.autoAdvance = false
             motionTag("wheel").performTouchInput { up() }
-            waitUntil("LIE was accepted", 5_000) {
+            waitUntil("$word was accepted", 5_000) {
                 runOnUiThread { mainClock.scheduler.runCurrent() }
                 prefs.getString("bloom-run", null) != saved
             }
@@ -78,7 +85,7 @@ class F31PlayerTest {
             mainClock.advanceTimeBy(500)
             val after = hp()
             val filled = hpPixelAt94Percent() != unfilled
-            assertTrue("After LIE, expected HP >= 0.94, fill at 94%, and +65% to +75%; " +
+            assertTrue("After $word, expected HP >= 0.94, fill at 94%, and +65% to +75%; " +
                 "got HP $after, fill at 94% = $filled, and $labels",
                 after >= 0.94f && filled && (65..75).any { "+$it%" in labels })
         }

@@ -8,6 +8,10 @@ import org.junit.Test
 class F31RestoreTest {
     private val engine by lazy { shippedEngine() }
     private val tolerance = 1e-9
+    private val opening by lazy { findBloomStart(engine, 0) { slot(it) >= 0 } }
+
+    private fun slot(run: BloomRun) =
+        run.stage.words.indices.firstOrNull { run.stage.words[it].word.length == 3 && run.isNonClearingSlot(it) } ?: -1
 
     @Test fun restoreMatchesTheStageAndLengthSchedule() {
         val stages = listOf(1, 2, 5, 10, 20, 50)
@@ -37,21 +41,23 @@ class F31RestoreTest {
     }
 
     @Test fun threeLetterGridWordNearlyFillsTheDrainedStageOneBar() {
-        val run = BloomRun.start(engine, 0, 0).advance(90_000)
+        val run = opening.advance(90_000)
         assertEquals(1, run.stage.stage)
         assertEquals(0.2, run.hp, tolerance)
 
-        val (after, event) = run.submit(engine, "lie", 90_000)
-        assertTrue("LIE must solve a grid slot", event.trace is Trace.Grid)
-        assertTrue("Expected HP in 0.94..1.0 after LIE, got ${after.hp}", after.hp in 0.94..1.0)
+        val word = run.stage.words[slot(run)].word
+        val (after, event) = run.submit(engine, word, 90_000)
+        assertTrue("$word must solve a grid slot", event.trace is Trace.Grid)
+        assertTrue("Expected HP in 0.94..1.0 after $word, got ${after.hp}", after.hp in 0.94..1.0)
     }
 
     @Test fun threeLetterGridWordCapsStageOneHpAtOne() {
-        val run = BloomRun.start(engine, 0, 0)
+        val run = opening
         assertEquals(0.5, run.hp, tolerance)
 
-        val (after, event) = run.submit(engine, "lie", 0)
-        assertTrue("LIE must solve a grid slot", event.trace is Trace.Grid)
-        assertEquals("Expected capped HP after LIE", 1.0, after.hp, 0.0)
+        val word = run.stage.words[slot(run)].word
+        val (after, event) = run.submit(engine, word, 0)
+        assertTrue("$word must solve a grid slot", event.trace is Trace.Grid)
+        assertEquals("Expected capped HP after $word", 1.0, after.hp, 0.0)
     }
 }
