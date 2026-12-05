@@ -1,6 +1,7 @@
 package com.miklushov.wordwisp.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -50,5 +51,24 @@ class D19BloomPriorityTest {
                 previous = chosen
             }
         }
+    }
+
+    @Test fun aPlaceableGrowthWheelBeatsAFormOnlyGrowthWheel() {
+        val lexicon = Lexicon(asset("lexicon.bin"))
+        val words = listOf(
+            Placed("year", 0, 0, 0), Placed("ray", -1, 2, 1), Placed("aye", -1, 0, 1),
+            Placed("dare", 1, -3, 0), Placed("read", -1, -2, 1), Placed("layer", -1, -6, 0),
+            Placed("early", -2, -5, 1), Placed("rye", 2, -6, 0),
+        )
+        val previous = BloomStage(3, BloomKind.GROW, "adelry", words, listOf("layer", "early", "rye"),
+            emptyList(), listOf("aery", "adery", "adelry"), words.map(Placed::word), 0, 0)
+        val chosen = Bloom(lexicon).next(1, previous)
+        assertEquals(BloomKind.GROW, chosen.kind)
+        val placeableAnswer = lexicon.byKey[chosen.wheel]?.any { id ->
+            lexicon.classic(id) && lexicon.rank[id] in 1..25_000 &&
+                lexicon.scowl[id] <= 50 && lexicon.words[id] !in previous.used
+        } == true
+        assertTrue("Stage 4 GROW chose ${chosen.wheel} with ${chosen.added}. ADEILRY is growable, " +
+            "spells READILY and can add DIE, IDEA and REAL on this board", placeableAnswer)
     }
 }

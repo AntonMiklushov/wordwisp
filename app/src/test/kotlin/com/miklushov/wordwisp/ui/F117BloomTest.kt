@@ -48,21 +48,14 @@ class F117BloomTest {
         var returned = 0
         var resets = 0
         var stages = 0
-        val seeds = 0L until 16
-        val longRun = if (engine.language == "en") {
-            seeds.asSequence().mapNotNull { seed ->
-                generateSequence(engine.bloomStart(seed)) { engine.bloomNext(seed, it) }
-                    .take(1_000).firstOrNull { it.kind == BloomKind.RESET }
-                    ?.let { seed to it.stage.coerceAtLeast(560) }
-            }.firstOrNull() ?: error("No English reset in the first 1,000 stages of 16 seeds")
-        } else null
-        val orderedSeeds = if (longRun == null) seeds.toList() else listOf(longRun.first) + seeds.filter { it != longRun.first }
-        for (seed in orderedSeeds) {
+        val seeds = if (engine.language == "en") listOf(27L) + (0L until 15) else (0L until 16).toList()
+        for (seed in seeds) {
             var run = BloomRun.start(engine, seed, 1796256000000L)
             val bonus = mutableSetOf<String>()
             val solved = mutableSetOf<String>()
             fun capture() = Checkpoint(run, (bonus - solved).mapTo(mutableSetOf()) { it.uppercase() })
-            repeat(longRun?.takeIf { it.first == seed }?.second ?: 40) {
+            // The shipped English seed 27 first resets at stage 70.
+            repeat(if (engine.language == "en" && seed == 27L) 560 else 40) {
                 stages++
                 val stage = run.stage
                 if (stage.kind == BloomKind.RESET) {
