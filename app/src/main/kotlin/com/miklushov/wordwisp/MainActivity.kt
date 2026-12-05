@@ -20,6 +20,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -171,6 +172,8 @@ private fun BloomRun.scoreEntry() = BloomScore(score,
 private val bloomFields = listOf("bloom-run", "bloom-confirmed", "bloom-top")
 private val bloomKeys = listOf("", "ru:").flatMap { prefix -> bloomFields.map { prefix + it } }
 private val bloomWrites = Mutex()
+// One generation in flight per board and language, also across Activity instances; other boards never wait.
+private val boardLoads = ConcurrentHashMap<String, Mutex>()
 private val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 internal class ProgressStore(
@@ -180,7 +183,6 @@ internal class ProgressStore(
     val isRussian = language == "ru"
     private val prefix = if (language == "en") "" else "$language:"
     private fun prefKey(name: String) = prefix + name
-    private val boardLoad = Mutex()
 
     companion object {
         @JvmField @Volatile internal var endlessSaltForTests: (() -> Long)? = null
@@ -373,7 +375,8 @@ internal class ProgressStore(
     }
     /** A Daily is made once, stored under [key] and kept: what was seen never changes. */
     suspend fun daily(engine: Engine, tier: Tier, day: Int, key: String) = board(key) { engine.daily(tier, day) }
-    private suspend fun board(key: String, before: () -> Unit = {}, make: () -> Level): Level = boardLoad.withLock {
+    private suspend fun board(key: String, before: () -> Unit = {}, make: () -> Level): Level =
+        boardLoads.getOrPut(prefKey(key), ::Mutex).withLock {
         withContext(Dispatchers.Default + NonCancellable) {
             before()
             level(key) ?: make().also { rememberLevel(key, it) }
