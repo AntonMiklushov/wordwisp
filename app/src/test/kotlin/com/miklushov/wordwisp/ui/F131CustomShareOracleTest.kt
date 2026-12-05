@@ -97,8 +97,9 @@ class F131CustomShareOracleTest {
 
     private fun codeShare(language: String, fromResult: Boolean) =
         custom(language, if (fromResult) "result" else "editor") { fixture ->
-            val action = if (fromResult || exists("share-code")) "share-code" else "share"
-            val message = share(tag(action))
+            val action = tag("share-code")
+            action.assertTextContains(fixture.label(R.string.share_code))
+            val message = share(action)
             assertShareInstructions(fixture, message)
         }
 

@@ -207,7 +207,7 @@ class F108InterfaceTest {
             for (tag in listOf("home", "share", "bloom-again")) measure("Bloom result", tag, scroll = false)
             f101Tap("home")
             f101Tap("custom")
-            for (tag in listOf("generate", "share", "play-custom")) measure("Custom grid", tag, scroll = false)
+            for (tag in listOf("generate", "share-code", "play-custom")) measure("Custom grid", tag, scroll = false)
             runOnUiThread { host.onBackPressedDispatcher.onBackPressed() }
             waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5_000)
             f101Tap("mode:endless")

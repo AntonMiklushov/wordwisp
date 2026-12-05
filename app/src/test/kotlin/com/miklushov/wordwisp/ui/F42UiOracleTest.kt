@@ -107,7 +107,7 @@ class F42UiOracleTest {
             Screen("About", "about", "about-screen", listOf("home")),
             Screen("Licences", "notices", "notices", listOf("home")),
             archive,
-            Screen("Custom", "custom", "custom-screen", listOf("generate", "play-custom", "share", "import")),
+            Screen("Custom", "custom", "custom-screen", listOf("generate", "play-custom", "share-code", "import")),
         )
         val errors = mutableListOf<String>()
         for (screen in screens) {
