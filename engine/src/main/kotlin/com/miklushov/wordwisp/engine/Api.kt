@@ -49,11 +49,13 @@ data class BloomStage(
     val ops: Int, val tried: Int,
 )
 
-class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
+// Every phone makes the same Dailies: one salt, never the install's.
+private const val DAILY_SALT = 0x4441494c5bL
+
+class Engine(lexicon: ByteArray, certified: ByteArray) {
     private val lex = Lexicon(lexicon)
     val language: String get() = if (lex.alphabet == Alphabet.RUSSIAN) "ru" else "en"
     private val pools = readCertified(certified, lex)
-    private val calendar = DailyArchive(dailies, lex.alphabet)
     private val bloom by lazy { Bloom(lex) }
     private var nextBloom: Pair<Pair<Long, BloomStage>, Lazy<BloomStage>>? = null
 
@@ -62,11 +64,12 @@ class Engine(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
     fun endless(tier: Tier, index: Int, salt: Long): Level =
         generate(lex, tier, pools[tier.ordinal], index, salt)
 
-    /**
-     * Returns a shipped Daily by zero-based index (0–3,649, with day 0 a Monday).
-     * @throws IllegalArgumentException if [day] is outside the loaded archive.
-     */
-    fun daily(day: Int): Level = calendar[day]
+    /** The Daily of zero-based [day] (day 0 is a Monday), the same wherever generator and dictionary versions are. */
+    fun daily(tier: Tier, day: Int): Level {
+        require(day >= 0) { "Daily day out of range: $day" }
+        // No gentle openings: their shuffled first cycle would also bring a wheel back within 60 days.
+        return generate(lex, tier, pools[tier.ordinal].copy(openingCount = 0), day, DAILY_SALT)
+    }
     fun classify(level: Level, traced: String, found: Set<String>): Trace = lex.classify(level.words, level.wheel, traced, found)
     /** Whether the dictionary alone takes [word] as a bonus word, whatever the board. */
     fun accepts(word: String): Boolean = normalize(word).let { lex.classify(emptyList(), it, it, emptySet()) == Trace.Bonus }
