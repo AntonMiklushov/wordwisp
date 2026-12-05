@@ -332,11 +332,14 @@ class F115UpgradeTest {
         val board = app.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
         val scores = app.bloomPreferences(board)
         val failures = mutableListOf<String>()
+        val commitFailures = listOf(true to false, false to false, false to true)
         for (language in languages) for (kind in listOf("daily", "endless", "custom", "bloom")) {
-            for (failBloom in listOf(true, false)) for (hasState in listOf(false, true)) {
+            for ((failBloom, expiredAtLaunch) in commitFailures) for (hasState in listOf(false, true)) {
+                if (expiredAtLaunch && kind != "bloom") continue
                 val other = languages.single { it != language }
                 val file = if (failBloom) "Bloom" else "board"
-                val label = "$language/$kind/$file/savedState=$hasState"
+                val label = "$language/$kind/$file/savedState=$hasState" +
+                    if (kind == "bloom") "/expired=$expiredAtLaunch" else ""
                 fun route(code: String) = when (kind) {
                     "daily" -> "daily:2"
                     "endless" -> endless(code)
@@ -349,15 +352,25 @@ class F115UpgradeTest {
                 prepare(board, scores, language, route(language))
                 assertTrue(board.edit().putString("${prefix(other)}active-board", route(other))
                     .remove("ru:bloom-run").commit())
-                val legacyRun = if (kind == "bloom") {
+                val bloomStore = ProgressStore(scores, language)
+                val legacySave = if (kind == "bloom") {
                     val packed = if (language == "ru") old.getJSONObject("prefs").getString("ru:bloom-run")
                         else RELEASE_EN_BLOOM
-                    val payload = JSONArray(packed).put(13, wallTimeMillis()).put(16, JSONObject.NULL)
+                    val savedWall = wallTimeMillis() - if (expiredAtLaunch) 360_000 else 0
+                    val payload = JSONArray(packed).put(13, savedWall).put(16, JSONObject.NULL)
                     assertTrue(scores.edit().putString("${prefix(language)}bloom-run", payload.toString()).commit())
-                    checkNotNull(runBlocking { ProgressStore(scores, language).bloom() }).run.also {
-                        assertTrue("$label live Bloom fixture has earnings", it.score > 0 && it.ended == null)
-                    }
+                    checkNotNull(runBlocking { bloomStore.bloom() })
                 } else null
+                val legacyRun = legacySave?.run
+                val earnedScore = legacySave?.let { save ->
+                    assertTrue("$label Bloom fixture has unrecorded earnings", save.run.score > 0 && save.run.ended == null)
+                    val launch = Stamp(wallTimeMillis(), SystemClock.elapsedRealtime(), null)
+                    assertEquals("$label fixture is expired at launch", expiredAtLaunch,
+                        save.run.advance(save.time(launch)).ended != null)
+                    val ended = checkNotNull(save.run.advance(save.run.at + 360_000).ended)
+                    BloomScore(save.run.score, java.time.Instant.ofEpochMilli(ended)
+                        .atZone(ZoneId.systemDefault()).toLocalDate().toString())
+                }
 
                 val activity = Robolectric.buildActivity(MainActivity::class.java)
                 activity.use {
@@ -373,6 +386,19 @@ class F115UpgradeTest {
                     } finally {
                         F115StartupCommitFailure.target = null
                     }
+                    if (legacyRun != null) {
+                        val retained = runBlocking { bloomStore.bloom() }?.run
+                        if (failBloom) {
+                            assertEquals("$label failed Bloom commit retained the live run", legacyRun, retained)
+                            assertEquals("$label failed Bloom commit banked no score", emptyList<BloomScore>(),
+                                bloomStore.bloomScores())
+                        } else {
+                            assertNull("$label successful Bloom commit closed the old run", retained)
+                            assertEquals("$label score history immediately after the failed board commit",
+                                expectedBloomScores(language, earnedScore.takeIf { expiredAtLaunch }),
+                                bloomStore.bloomScores())
+                        }
+                    }
                     activity.start().resume().visible()
                     fun returnHome() {
                         runOnUiThread { activity.get().onBackPressedDispatcher.onBackPressed() }
@@ -383,18 +409,18 @@ class F115UpgradeTest {
                         failures += "$label first screen $first, expected Home"
                         returnHome()
                     }
-                    if (legacyRun != null) {
+                    if (legacyRun != null && failBloom) {
                         val store = ProgressStore(board, language, scores)
-                        val retained = runBlocking { store.bloom() }?.run?.takeIf { it.ended == null }
-                        f101Tap("mode:bloom")
-                        awaitTag("stage")
-                        if (retained?.seed == legacyRun.seed) {
+                        val retained = runBlocking { store.bloom() }?.run
+                        if (retained?.seed == legacyRun.seed && retained.ended == null) {
+                            f101Tap("mode:bloom")
+                            awaitTag("stage")
                             val resumed = checkNotNull(runBlocking { store.bloom() }).run
                             if (resumed.seed != legacyRun.seed || resumed.score != legacyRun.score) {
                                 failures += "$label explicit Bloom open lost the retained run"
                             }
-                        }
-                        returnHome()
+                            returnHome()
+                        } else failures += "$label old Bloom run unavailable for explicit reopening"
                     }
                     f101Tap("settings")
                     awaitTag("settings-screen")
@@ -407,24 +433,28 @@ class F115UpgradeTest {
                     }
                 }
 
-                if (legacyRun != null) ShadowSystemClock.advanceBy(Duration.ofMinutes(6))
-                Robolectric.buildActivity(MainActivity::class.java).setup().use {
-                    val next = restoredScreen()
-                    if (next != "home-screen") failures += "$label retry screen $next, expected Home"
-                    else {
-                        f101Tap("archive")
-                        awaitTag("archive-screen")
-                    }
-                    if (legacyRun != null) {
-                        val store = ProgressStore(board, language, scores)
-                        val recorded = store.bloomScores().count { it.score == legacyRun.score }
-                        if (recorded != 1) failures += "$label retry recorded Bloom score ${legacyRun.score} $recorded times"
-                        assertNull("$label retry ended the former run", runBlocking { store.bloom() })
-                    }
-                    try {
-                        verifyKept(board, scores, other, additionalBloomScore = legacyRun?.let { language to it.score })
-                    } catch (failure: AssertionError) {
-                        failures += "$label retry kept data: ${failure.message}"
+                if (legacyRun != null && failBloom) ShadowSystemClock.advanceBy(Duration.ofMinutes(6))
+                val expectedScore = earnedScore.takeIf { expiredAtLaunch || failBloom }
+                repeat(if (expiredAtLaunch) 2 else 1) { attempt ->
+                    val launch = if (attempt == 0) "retry" else "one more start"
+                    Robolectric.buildActivity(MainActivity::class.java).setup().use {
+                        val next = restoredScreen()
+                        if (next != "home-screen") failures += "$label $launch screen $next, expected Home"
+                        else {
+                            f101Tap("archive")
+                            awaitTag("archive-screen")
+                        }
+                        if (legacyRun != null) {
+                            val store = ProgressStore(board, language, scores)
+                            assertNull("$label $launch closed the former run", runBlocking { store.bloom() })
+                            assertEquals("$label $launch Bloom scores",
+                                expectedBloomScores(language, expectedScore), store.bloomScores())
+                        }
+                        try {
+                            verifyKept(board, scores, other, additionalBloomScore = expectedScore?.let { language to it })
+                        } catch (failure: AssertionError) {
+                            failures += "$label $launch kept data: ${failure.message}"
+                        }
                     }
                 }
             }
@@ -785,7 +815,7 @@ class F115UpgradeTest {
 
     private fun verifyKept(
         board: SharedPreferences = prefs, scoresFile: SharedPreferences = bloom, selected: String = "ru",
-        beforeStart: Boolean = false, additionalBloomScore: Pair<String, Int>? = null,
+        beforeStart: Boolean = false, additionalBloomScore: Pair<String, BloomScore>? = null,
     ) {
         assertEquals(selected, board.gameLanguage(scoresFile))
         for (language in languages) {
@@ -806,12 +836,14 @@ class F115UpgradeTest {
             val progress = store.progress("daily:$day", level)
             assertEquals(level.words.flatMap(Placed::cells).toSet(), progress.revealed)
             assertEquals(listOf(result.getString("shown"), result.getString("word")), progress.bonus)
-            val retainedScores = if (additionalBloomScore?.first == language) {
-                scores.filterNot { it.score == additionalBloomScore.second }
-            } else scores
-            assertEquals(listOf(BloomScore(if (language == "ru") 275 else 321, "2026-12-02")), retainedScores)
+            val additional = additionalBloomScore?.takeIf { it.first == language }?.second
+            assertEquals(expectedBloomScores(language, additional), scores)
         }
     }
+
+    private fun expectedBloomScores(language: String, earned: BloomScore? = null) =
+        (listOf(BloomScore(if (language == "ru") 275 else 321, "2026-12-02")) + listOfNotNull(earned))
+            .sortedByDescending(BloomScore::score)
 
     private fun verifyDropped(allowNewBoards: Boolean = false) {
         for (language in languages) {
