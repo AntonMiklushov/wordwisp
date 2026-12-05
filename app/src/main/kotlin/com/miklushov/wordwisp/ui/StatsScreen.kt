@@ -56,44 +56,45 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
             store.history(today) to store.dailyActivity(first.dailyIndex()..today.dailyIndex())
         }
     }
-    val (history, activity) = loaded?.getOrThrow() ?: return Loading(R.string.loading)
-    val (played, hintFreeByDay) = activity
-    val (daily, times) = history
-    val entrance = remember { Animatable(0f) }
-    LaunchedEffect(entrance) { entrance.animateTo(1f, tween(620, easing = LinearEasing)) }
-    val timeBars = remember(times) {
-        val counts = IntArray(timeStarts.size)
-        for (seconds in times) counts[timeStarts.indexOfLast { seconds >= it }.coerceAtLeast(0)]++
-        timeIds.indices.map { Bar(timeIds[it], counts[it], timeLabels[it]) }
-    }
-    val tierTitles = Tier.entries.map { it.title() }
-    val endlessBars = remember(store, tierTitles) {
-        Tier.entries.zip(tierTitles) { tier, title -> Bar(tier.name, store.endlessSolved(tier), title) }
-    }
-    val scores = remember(store) { store.bloomScores() }
+    Arriving(loaded?.getOrThrow(), loader = { Loading(R.string.loading) }) { (history, activity) ->
+        val (played, hintFreeByDay) = activity
+        val (daily, times) = history
+        val entrance = remember { Animatable(0f) }
+        LaunchedEffect(entrance) { entrance.animateTo(1f, tween(620, easing = LinearEasing)) }
+        val timeBars = remember(times) {
+            val counts = IntArray(timeStarts.size)
+            for (seconds in times) counts[timeStarts.indexOfLast { seconds >= it }.coerceAtLeast(0)]++
+            timeIds.indices.map { Bar(timeIds[it], counts[it], timeLabels[it]) }
+        }
+        val tierTitles = Tier.entries.map { it.title() }
+        val endlessBars = remember(store, tierTitles) {
+            Tier.entries.zip(tierTitles) { tier, title -> Bar(tier.name, store.endlessSolved(tier), title) }
+        }
+        val scores = remember(store) { store.bloomScores() }
 
-    Page("stats-screen", p, stringResource(R.string.stats), home) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            DailyTiles(daily, p, entrance)
-            Calendar(first, today, played, hintFreeByDay, p, entrance)
-            Chart("time", R.string.stats_time, R.string.stats_empty_time, timeBars, p) {
-                VerticalBars("time", timeBars, p, entrance.value, height = 94.dp, labeled = true)
-            }
-            Chart("endless", R.string.endless, R.string.stats_empty_endless, endlessBars, p) {
-                val (max, peak) = peak(endlessBars)
-                for ((i, bar) in endlessBars.withIndex()) {
-                    val progress = entrance.value.phase(i, .08f)
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        Label(bar.label, 14, p.ink, Modifier.weight(1f), multiline = true)
-                        Label((bar.value * progress).roundToInt().toString(), 14, p.ink, bold = true, multiline = true)
-                    }
-                    BoxWithConstraints(Modifier.fillMaxWidth().height(8.dp).background(p.bg, CircleShape)) {
-                        ChartBar("endless", bar, i == peak, p,
-                            Modifier.width(bar.length(maxWidth, max, progress)).fillMaxHeight())
+        Page("stats-screen", p, stringResource(R.string.stats), home) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                DailyTiles(daily, p, entrance)
+                Calendar(first, today, played, hintFreeByDay, p, entrance)
+                Chart("time", R.string.stats_time, R.string.stats_empty_time, timeBars, p) {
+                    VerticalBars("time", timeBars, p, entrance.value, height = 94.dp, labeled = true)
+                }
+                Chart("endless", R.string.endless, R.string.stats_empty_endless, endlessBars, p) {
+                    val (max, peak) = peak(endlessBars)
+                    for ((i, bar) in endlessBars.withIndex()) {
+                        val progress = entrance.value.phase(i, .08f)
+                        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                            Label(bar.label, 14, p.ink, Modifier.weight(1f), multiline = true)
+                            Label((bar.value * progress).roundToInt().toString(), 14, p.ink, bold = true, multiline = true)
+                        }
+                        BoxWithConstraints(Modifier.fillMaxWidth().height(8.dp).background(p.bg, CircleShape)) {
+                            ChartBar("endless", bar, i == peak, p,
+                                Modifier.width(bar.length(maxWidth, max, progress)).fillMaxHeight())
+                        }
                     }
                 }
+                BloomHistoryChart(scores, p, entrance.asState())
             }
-            BloomHistoryChart(scores, p, entrance.asState())
         }
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -275,165 +276,171 @@ private fun PuzzleScreen(
             else -> checkNotNull(store.level(progressKey))
         }
     }
-    val level = loaded?.getOrNull() ?: return Loading(loaded, R.string.puzzle_unavailable)
-    if (tier != null) LaunchedEffect(engine, tier, index) {
+    val board = loaded?.getOrNull()
+    if (tier != null && board != null) LaunchedEffect(engine, tier, index) {
         try { store.endless(engine, tier, index + 1) }
         catch (failure: Exception) { if (failure is CancellationException) throw failure }
     }
-    val boardEngine = if (code != null && level.language != engine.language) {
+    var matching: Result<Engine>? = null
+    val dictionary = if (code != null && board != null && board.language != engine.language) {
         val context = LocalContext.current
-        val matching by load(level.language, Dispatchers.IO) {
-            EngineAssets.load(context, level.language).await().getOrThrow()
-        }
-        matching?.getOrNull() ?: return Loading(matching, R.string.custom_dictionary_unavailable)
+        matching = load(board.language, Dispatchers.IO) {
+            EngineAssets.load(context, board.language).await().getOrThrow()
+        }.value
+        matching?.getOrNull()
     } else engine
 
-    val progressState = remember {
-        val saved = store.progress(progressKey, level)
-        // A finished board of an older version may list words that are no longer accepted.
-        mutableStateOf(if (store.result(progressKey) == null) saved
-            else saved.copy(bonus = saved.bonus.filter(boardEngine::accepts)))
-    }
-    val progress by progressState
-    var result by remember { mutableStateOf(store.result(progressKey)) }
-    val fresh = remember { result == null }
-    val reducedMotion = reducedBoardMotion()
-    var showResult by remember { mutableStateOf(result != null) }
-    val resultMotion = remember { Animatable(if (showResult) 1f else 0f) }
-    LaunchedEffect(showResult) {
-        if (showResult && resultMotion.value < 1f) {
-            if (reducedMotion) withContext(FadeDuration) { resultMotion.animateTo(1f, tween(150)) }
-            else resultMotion.animateTo(1f, spring(1f, 440f, visibilityThreshold = .001f))
+    Arriving(board?.let { level -> dictionary?.let { level to it } }, loader = {
+        if (board == null) Loading(loaded, R.string.puzzle_unavailable)
+        else Loading(matching, R.string.custom_dictionary_unavailable)
+    }) { (level, boardEngine) ->
+        val progressState = remember {
+            val saved = store.progress(progressKey, level)
+            // A finished board of an older version may list words that are no longer accepted.
+            mutableStateOf(if (store.result(progressKey) == null) saved
+                else saved.copy(bonus = saved.bonus.filter(boardEngine::accepts)))
         }
-    }
-    val boardVisible by remember { derivedStateOf { resultMotion.value < 1f } }
-    if (boardVisible) {
-        val lifecycle = activityLifecycle()
-        var elapsed by remember { mutableLongStateOf(store.elapsed(progressKey)) }
-        var started by remember { mutableStateOf<Long?>(null) }
-        fun currentElapsed() = elapsed + (started?.let { SystemClock.uptimeMillis() - it } ?: 0L)
-        fun pause() {
-            if (started == null) return
-            elapsed = currentElapsed()
-            started = null
-            store.saveElapsed(progressKey, elapsed)
-        }
-        fun finish(final: GameProgress) {
-            elapsed = currentElapsed()
-            started = null
-            result = store.finish(progressKey, day.takeIf { final.dailyEligible }, final.inputDate ?: today(), final, elapsed)
-        }
-        DisposableEffect(lifecycle) {
-            observe(lifecycle, dispose = ::pause) { event ->
-                when (event) {
-                    Lifecycle.Event.ON_RESUME -> { if (result == null) started = SystemClock.uptimeMillis() }
-                    Lifecycle.Event.ON_PAUSE -> pause()
-                    else -> Unit
-                }
+        val progress by progressState
+        var result by remember { mutableStateOf(store.result(progressKey)) }
+        val fresh = remember { result == null }
+        val reducedMotion = reducedBoardMotion()
+        var showResult by remember { mutableStateOf(result != null) }
+        val resultMotion = remember { Animatable(if (showResult) 1f else 0f) }
+        LaunchedEffect(showResult) {
+            if (showResult && resultMotion.value < 1f) {
+                if (reducedMotion) withContext(FadeDuration) { resultMotion.animateTo(1f, tween(150)) }
+                else resultMotion.animateTo(1f, spring(1f, 440f, visibilityThreshold = .001f))
             }
         }
-        var restarts by rememberSaveable { mutableIntStateOf(0) }
-        val restartMotion = eventMotion(restarts.takeIf { it > 0 }, .45f, 1f, tween(185))
-        PlayGame(level, Modifier.testTag("game").graphicsLayer {
-            alpha = (1f - resultMotion.value.coerceIn(0f, 1f)) * restartMotion.value
-        }, progressState, hints = !calendar, restartKey = restarts, onHome = home, onRestart = {
-            store.restartBoard(progressKey)
-            progressState.value = GameProgress(level.reveal.toSet())
-            elapsed = 0L
-            started = SystemClock.uptimeMillis().takeUnless {
-                lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false
+        val boardVisible by remember { derivedStateOf { resultMotion.value < 1f } }
+        if (boardVisible) {
+            val lifecycle = activityLifecycle()
+            var elapsed by remember { mutableLongStateOf(store.elapsed(progressKey)) }
+            var started by remember { mutableStateOf<Long?>(null) }
+            fun currentElapsed() = elapsed + (started?.let { SystemClock.uptimeMillis() - it } ?: 0L)
+            fun pause() {
+                if (started == null) return
+                elapsed = currentElapsed()
+                started = null
+                store.saveElapsed(progressKey, elapsed)
             }
-            restarts++
-        },
-            onProgress = { next, solved ->
-                val stamped = next.copy(inputDate = today(), dailyEligible = kind == "daily")
-                progressState.value = stamped
-                if (solved) finish(stamped)
-                else store.saveProgress(progressKey, stamped, route, currentElapsed())
-            },
-            onSolved = { if (result == null) finish(progress) },
-            onCelebrated = { showResult = result != null }) { word, found, respond ->
-            val bonuses = progress.bonus.map(String::lowercase)
-            respond(boardEngine.classify(level, word, found + bonuses))
-        }
-    }
-    if (showResult) {
-        val subtitle = when {
-            code != null -> stringResource(R.string.custom_grid)
-            tier != null -> tier.levelTitle(index)
-            else -> stringResource(R.string.daily, dailyTitle(index, dailyTier))
-        }
-        val solved = checkNotNull(result)
-        val definitions = remember { Definitions() }
-        var layer by remember { mutableStateOf<LayoutCoordinates?>(null) }
-        DefinitionLayer(definitions, level.language, palette, Modifier.fillMaxSize().onGloballyPositioned { layer = it }) {
-        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
-            alpha = resultMotion.value
-            if (!reducedMotion) translationY = 36.dp.toPx() * (1f - resultMotion.value)
-        }, contentAlignment = Alignment.TopCenter) {
-            val total = level.words.size
-            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val roomy = maxHeight >= 480.dp * scale
-            val scrollBody = progress.bonus.isEmpty() || !roomy
-            // A taller grid keeps its letters readable where the window allows it.
-            val gridHeight = if (maxHeight >= 640.dp * scale) 200.dp else 132.dp
-            val hints = progress.hinted.size
-            val entrance = remember { Animatable(0f) }
-            LaunchedEffect(entrance) { entrance.animateTo(1f, tween(620, easing = LinearEasing)) }
-            val streakPop = remember { Animatable(1f) }
-            val feedback = rememberFeedback()
-            if (fresh && kind == "daily") LaunchedEffect(Unit) {
-                snapshotFlow { entrance.value >= .64f }.first { it }
-                // The streak tile lands with one firm click.
-                feedback(Beat.Hint, 0)
-                streakPop.animateTo(1.14f, tween(70))
-                streakPop.animateTo(1f, spring(.45f, 420f))
+            fun finish(final: GameProgress) {
+                elapsed = currentElapsed()
+                started = null
+                result = store.finish(progressKey, day.takeIf { final.dailyEligible }, final.inputDate ?: today(), final, elapsed)
             }
-            Page("result", palette, stringResource(R.string.solved), home, scroll = scrollBody, tiles = {
-                if (code != null) ShareMenu(palette, level.shareCode(code), code = true) else if (calendar) {
-                    val squares = level.words.joinToString("") { word ->
-                        if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
+            DisposableEffect(lifecycle) {
+                observe(lifecycle, dispose = ::pause) { event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> { if (result == null) started = SystemClock.uptimeMillis() }
+                        Lifecycle.Event.ON_PAUSE -> pause()
+                        else -> Unit
                     }
-                    val tail = listOfNotNull(
-                        pluralStringResource(R.plurals.bonus_count, progress.bonus.size, progress.bonus.size),
-                        // Dailies solved before 0.6.2 may carry hints.
-                        pluralStringResource(R.plurals.hints, hints, hints).takeIf { hints > 0 },
-                        pluralStringResource(R.plurals.share_streak, solved.streak, solved.streak))
-                    ShareMenu(palette, stringResource(R.string.daily_share, subtitle, squares,
-                        stringResource(R.string.count_out_of, total, total), tail.joinToString(" · ")))
-                } else if (tier != null) ActionTile("next", "next", stringResource(R.string.next), palette, main = true) {
-                    store.advance(tier, index, route)
-                    store.closeBoard()
-                    navigate("endless:${tier.name}:${index + 1}")
                 }
-            }) {
-                Label(subtitle, 17, palette.muted, multiline = true)
-                // Every result has all its words, so the tiles show what varies.
-                ResultTiles(listOfNotNull(
-                    ResultTile(R.string.result_hints, hints) { "$it" }.takeIf { !calendar || hints > 0 },
-                    ResultTile(R.string.result_bonus, progress.bonus.size) { "+$it" },
-                    ResultTile(R.string.result_time, solved.seconds.toInt()) { it.toLong().minutesSeconds() },
-                    ResultTile(R.string.stats_streak, solved.streak, streakPop.asState()) { "$it" }.takeIf { kind == "daily" },
-                ), palette, entrance.asState())
-                val solvedGrid: @Composable () -> Unit = {
-                    SolvedGrid(level, gridHeight, palette, entrance.asState()) { words, grid, cells ->
-                        layer?.let { outer ->
-                            val origin = outer.localBoundingBoxOf(grid, false).topLeft
-                            feedback(definitions.show(words, cells.map { it.translate(origin) }), 0)
+            }
+            var restarts by rememberSaveable { mutableIntStateOf(0) }
+            val restartMotion = eventMotion(restarts.takeIf { it > 0 }, .45f, 1f, tween(185))
+            PlayGame(level, Modifier.testTag("game").graphicsLayer {
+                alpha = (1f - resultMotion.value.coerceIn(0f, 1f)) * restartMotion.value
+            }, progressState, hints = !calendar, restartKey = restarts, onHome = home, onRestart = {
+                store.restartBoard(progressKey)
+                progressState.value = GameProgress(level.reveal.toSet())
+                elapsed = 0L
+                started = SystemClock.uptimeMillis().takeUnless {
+                    lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false
+                }
+                restarts++
+            },
+                onProgress = { next, solved ->
+                    val stamped = next.copy(inputDate = today(), dailyEligible = kind == "daily")
+                    progressState.value = stamped
+                    if (solved) finish(stamped)
+                    else store.saveProgress(progressKey, stamped, route, currentElapsed())
+                },
+                onSolved = { if (result == null) finish(progress) },
+                onCelebrated = { showResult = result != null }) { word, found, respond ->
+                val bonuses = progress.bonus.map(String::lowercase)
+                respond(boardEngine.classify(level, word, found + bonuses))
+            }
+        }
+        if (showResult) {
+            val subtitle = when {
+                code != null -> stringResource(R.string.custom_grid)
+                tier != null -> tier.levelTitle(index)
+                else -> stringResource(R.string.daily, dailyTitle(index, dailyTier))
+            }
+            val solved = checkNotNull(result)
+            val definitions = remember { Definitions() }
+            var layer by remember { mutableStateOf<LayoutCoordinates?>(null) }
+            DefinitionLayer(definitions, level.language, palette, Modifier.fillMaxSize().onGloballyPositioned { layer = it }) {
+            BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
+                alpha = resultMotion.value
+                if (!reducedMotion) translationY = 36.dp.toPx() * (1f - resultMotion.value)
+            }, contentAlignment = Alignment.TopCenter) {
+                val total = level.words.size
+                val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val roomy = maxHeight >= 480.dp * scale
+                val scrollBody = progress.bonus.isEmpty() || !roomy
+                // A taller grid keeps its letters readable where the window allows it.
+                val gridHeight = if (maxHeight >= 640.dp * scale) 200.dp else 132.dp
+                val hints = progress.hinted.size
+                val entrance = remember { Animatable(0f) }
+                LaunchedEffect(entrance) { entrance.animateTo(1f, tween(620, easing = LinearEasing)) }
+                val streakPop = remember { Animatable(1f) }
+                val feedback = rememberFeedback()
+                if (fresh && kind == "daily") LaunchedEffect(Unit) {
+                    snapshotFlow { entrance.value >= .64f }.first { it }
+                    // The streak tile lands with one firm click.
+                    feedback(Beat.Hint, 0)
+                    streakPop.animateTo(1.14f, tween(70))
+                    streakPop.animateTo(1f, spring(.45f, 420f))
+                }
+                Page("result", palette, stringResource(R.string.solved), home, scroll = scrollBody, tiles = {
+                    if (code != null) ShareMenu(palette, level.shareCode(code), code = true) else if (calendar) {
+                        val squares = level.words.joinToString("") { word ->
+                            if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
+                        }
+                        val tail = listOfNotNull(
+                            pluralStringResource(R.plurals.bonus_count, progress.bonus.size, progress.bonus.size),
+                            // Dailies solved before 0.6.2 may carry hints.
+                            pluralStringResource(R.plurals.hints, hints, hints).takeIf { hints > 0 },
+                            pluralStringResource(R.plurals.share_streak, solved.streak, solved.streak))
+                        ShareMenu(palette, stringResource(R.string.daily_share, subtitle, squares,
+                            stringResource(R.string.count_out_of, total, total), tail.joinToString(" · ")))
+                    } else if (tier != null) ActionTile("next", "next", stringResource(R.string.next), palette, main = true) {
+                        store.advance(tier, index, route)
+                        store.closeBoard()
+                        navigate("endless:${tier.name}:${index + 1}")
+                    }
+                }) {
+                    Label(subtitle, 17, palette.muted, multiline = true)
+                    // Every result has all its words, so the tiles show what varies.
+                    ResultTiles(listOfNotNull(
+                        ResultTile(R.string.result_hints, hints) { "$it" }.takeIf { !calendar || hints > 0 },
+                        ResultTile(R.string.result_bonus, progress.bonus.size) { "+$it" },
+                        ResultTile(R.string.result_time, solved.seconds.toInt()) { it.toLong().minutesSeconds() },
+                        ResultTile(R.string.stats_streak, solved.streak, streakPop.asState()) { "$it" }.takeIf { kind == "daily" },
+                    ), palette, entrance.asState())
+                    val solvedGrid: @Composable () -> Unit = {
+                        SolvedGrid(level, gridHeight, palette, entrance.asState()) { words, grid, cells ->
+                            layer?.let { outer ->
+                                val origin = outer.localBoundingBoxOf(grid, false).topLeft
+                                feedback(definitions.show(words, cells.map { it.translate(origin) }), 0)
+                            }
                         }
                     }
+                    if (roomy) solvedGrid()
+                    if (progress.bonus.isNotEmpty()) BonusWords(progress.bonus, palette,
+                        Modifier.fillMaxWidth().testTag("result-bonus")
+                            .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
+                        scroll = !scrollBody, wordTag = "result-bonus-word", language = level.language) {
+                        definitions.show(listOf(it))
+                    }
+                    // A short window keeps the bonus words in sight; the grid is a scroll away.
+                    if (!roomy) solvedGrid()
                 }
-                if (roomy) solvedGrid()
-                if (progress.bonus.isNotEmpty()) BonusWords(progress.bonus, palette,
-                    Modifier.fillMaxWidth().testTag("result-bonus")
-                        .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
-                    scroll = !scrollBody, wordTag = "result-bonus-word", language = level.language) {
-                    definitions.show(listOf(it))
-                }
-                // A short window keeps the bonus words in sight; the grid is a scroll away.
-                if (!roomy) solvedGrid()
             }
-        }
+            }
         }
     }
 }
@@ -493,6 +500,13 @@ internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = n
         val result = if (initial != null) Result.success(initial) else withContext(dispatcher) { runCatching { read() } }
         result.onSuccess(onLoaded)
         value = result
+    }
+
+/** [content] that was not there at once crossfades in from its [loader]; the page's own entrance is left alone. */
+@Composable
+internal fun <T : Any> Arriving(value: T?, loader: @Composable () -> Unit, content: @Composable (T) -> Unit) =
+    Crossfade(value, Modifier.fillMaxSize(), tween(180)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { if (it == null) loader() else content(it) }
     }
 
 @Composable
