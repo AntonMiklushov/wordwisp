@@ -162,7 +162,7 @@ internal fun CustomScreen(
                 fill(shape, Random.nextInt(1 shl 24))
             }
             filled?.let { (level, canonical) ->
-                ShareMenu(palette, codeMessage(level.shareCode(canonical)), main = false)
+                ShareMenu(palette, codeMessage(level.shareCode(canonical)), code = true, main = false)
                 ActionTile("play-custom", "next", stringResource(R.string.play), palette, main = true) { play(level, canonical) }
             }
         }

@@ -223,7 +223,12 @@ internal fun App(
                             Toast.makeText(context, resources.getString(R.string.no_browser), Toast.LENGTH_SHORT).show()
                         }
                     }
-                    Page("about-screen", palette, stringResource(R.string.app_name), home, tiles = {
+                    // The URL is a control, so it is pinned within thumb reach, not left in the page text.
+                    Page("about-screen", palette, stringResource(R.string.app_name), home, actions = {
+                        Label(SOURCE_URL, 14, palette.muted,
+                            Modifier.menuClick("source-url", onClick = ::openSource).wrapContentSize(Alignment.CenterStart),
+                            multiline = true)
+                    }, tiles = {
                         ActionTile("source-code", "source", stringResource(R.string.source_code), palette, onClick = ::openSource)
                     }) {
                         @Suppress("DEPRECATION")
@@ -231,9 +236,6 @@ internal fun App(
                         Label(stringResource(R.string.tagline), 19, palette.ink)
                         Label(stringResource(R.string.version, version.orEmpty()), 16, palette.ink, multiline = true)
                         Label(stringResource(R.string.offline), 16, palette.ink, multiline = true)
-                        Label(SOURCE_URL, 14, palette.muted,
-                            Modifier.menuClick("source-url", onClick = ::openSource).wrapContentSize(Alignment.CenterStart),
-                            multiline = true)
                     }
                 }
                 "notices" -> Page("notices", palette, stringResource(R.string.licences), home) {
