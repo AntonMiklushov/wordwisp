@@ -430,7 +430,7 @@ class F42UiOracleTest {
         var navBottom = 0
 
         fun open(route: String, language: String? = "en", seed: (SharedPreferences.Editor) -> Unit = {}) {
-            val edit = prefs.edit().putString("game-language", language)
+            val edit = prefs.edit().currentTestInstall().putString("game-language", language)
             val prefix = if (language == "ru") "ru:" else ""
             if (route == "home") edit.remove("${prefix}active-board") else edit.putString("${prefix}active-board", route)
             seed(edit)

@@ -374,7 +374,7 @@ internal fun f101Window(
         })) {
             val host = requireNotNull(activity)
             val prefs = host.getSharedPreferences("f101", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().putString("game-language", window.language)
+            check(prefs.edit().clear().currentTestInstall().putString("game-language", window.language)
                 .putLong(ENDLESS_SALT_KEY, 1L).putBoolean("sound", false).putBoolean("haptics", false).commit())
             test(prefs)
             assertEquals(finalWidth, host.window.decorView.width)

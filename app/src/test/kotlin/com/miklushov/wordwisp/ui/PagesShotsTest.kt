@@ -56,7 +56,7 @@ class PagesShotsTest {
                         runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
                         val prefs = languages.associateWith { language ->
                             host.getSharedPreferences("page-shots-$page-$language", Context.MODE_PRIVATE).also {
-                                check(it.edit().clear().putString(LANGUAGE_KEY, language).commit())
+                                check(it.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language).commit())
                                 val store = ProgressStore(it, language)
                                 store.saveSettings(GameSettings(tapMode = false, sound = true, haptics = true, theme = theme))
                                 if (page == "archive") {

@@ -98,7 +98,7 @@ class F25PlayerTest {
     @Test fun aFirstRussianPuzzleHasNoRuleHintAndAcceptsBonusesInAnEnglishApp() = runAndroidComposeUiTest<ComponentActivity> {
         val host = requireNotNull(activity)
         val prefs = host.getSharedPreferences("F25", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("sound", false)
+        check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, "en").putBoolean("sound", false)
             .putBoolean("haptics", false).commit())
         val shape = (0..3).flatMap { listOf(Cell(0, it), Cell(it, 0)) }.toSet()
         val seed = 0

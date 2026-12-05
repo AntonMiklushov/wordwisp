@@ -339,7 +339,7 @@ class F6PlayerTest {
     ) = runAndroidComposeUiTest<ComponentActivity> {
         val host = requireNotNull(activity)
         val prefs = host.getSharedPreferences("F6", Context.MODE_PRIVATE)
-        prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("tapMode", true).putBoolean("sound", false).putBoolean("haptics", false).commit()
+        prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, "en").putBoolean("tapMode", true).putBoolean("sound", false).putBoolean("haptics", false).commit()
         val session = Session(realEngine(host), prefs, date)
         val observedPrefs = if (!observeStatsReads) prefs else object : SharedPreferences by prefs {
             override fun getString(key: String, defValue: String?): String? {

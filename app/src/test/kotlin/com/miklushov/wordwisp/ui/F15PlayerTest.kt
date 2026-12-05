@@ -45,6 +45,7 @@ class F15PlayerTest {
     @Test fun touchingTheVisibleBloomLetterSelectsThatLetterDuringGrowth() = withWindow { host ->
         val engine = host.motionEngine()
         val prefs = host.getSharedPreferences("f15-bloom", Context.MODE_PRIVATE)
+        check(prefs.edit().currentTestInstall().commit())
         val store = ProgressStore(prefs)
         val now = 12_000L
         val seed = checkNotNull((0L..500L).firstOrNull { seed ->
@@ -105,6 +106,7 @@ class F15PlayerTest {
     @Test fun solvedWheelDoesNotLetPlayersTraceAWordItWillDiscard() = withWindow { host ->
         val engine = host.motionEngine()
         val prefs = host.getSharedPreferences("f15-win", Context.MODE_PRIVATE)
+        check(prefs.edit().currentTestInstall().commit())
         val store = ProgressStore(prefs)
         val level = Level(Tier.MEDIUM, "stone", "stone",
             listOf(Placed("stone", 0, 0, 0), Placed("note", 0, 3, 1)),
