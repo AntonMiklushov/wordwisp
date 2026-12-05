@@ -65,10 +65,13 @@ internal class Bloom(private val lex: Lexicon) {
         for (minNew in minimums) {
             for ((mode, wheels) in chain) {
                 if (mode == DISSOLVE) firstFit?.let { return it.copy(ops = ops.count, tried = tried) }
-                // Wheels that an answer spells first: only there can a grid word use the whole wheel.
+                // English: wheels that a placeable answer spells first, as only there can a grid word use the whole wheel.
+                fun spelled(key: String) = russian || lex.byKey[key]?.any { id ->
+                    lex.has(id, GROWABLE) && rules.allows(lex, id, ranks[key.length - 4]) && lex.words[id] !in ban
+                } == true
                 for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels).map { it to rng.unit() }
-                    .sortedWith(compareBy({ lex.byKey[it.first.first]?.any { id -> lex.has(id, GROWABLE) } != true },
-                        { it.second })).take(NEXT_MAX).map { it.first }) {
+                    .sortedWith(compareBy({ !spelled(it.first.first) }, { it.second }))
+                    .take(NEXT_MAX).map { it.first }) {
                     tried++
                     var board = prev.words
                     val gone = ArrayList<String>()
