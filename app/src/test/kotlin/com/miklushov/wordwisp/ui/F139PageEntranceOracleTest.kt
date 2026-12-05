@@ -7,7 +7,6 @@ import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,8 +43,18 @@ class F139PageEntranceOracleTest {
         }
         f101App(prefs)
         fun home() = onAllNodes(hasTestTag("home"), useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
+        // The 235 ms tween rounds up to 15 frames. Allow four more for composition and semantics.
+        val entranceBudgetMs = 19 * 16L
+        fun <T : Any> awaitPage(from: Long, find: () -> T?): T? {
+            while (mainClock.currentTime - from < entranceBudgetMs) {
+                mainClock.advanceTimeByFrame()
+                find()?.let { return it }
+            }
+            return null
+        }
         mainClock.autoAdvance = false
         try {
+            val settingsOpenedAt = mainClock.currentTime
             motionTag("settings").performClick()
             val incoming = (1..12).firstNotNullOf {
                 mainClock.advanceTimeByFrame()
@@ -62,22 +71,35 @@ class F139PageEntranceOracleTest {
                 println("Settings alpha=$alpha, visibleToUser=$visible, accessibilityFocus=$focus, click=$click")
                 focus to click
             }
-            mainClock.advanceTimeBy(256)
-            val settingsStayed = home() != null
-            if (settingsStayed) {
-                val settled = checkNotNull(home())
-                runOnUiThread {
-                    check(settled.computeEffectiveAlpha() >= .99f)
-                    val provider = requireNotNull(view.accessibilityNodeProvider)
-                    provider.performAction(settled.id, AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS, null)
-                    assertTrue(provider.performAction(settled.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
-                    assertTrue(provider.performAction(settled.id, AccessibilityNodeInfo.ACTION_CLICK, null))
+            assertTrue("Android accessibility during Settings entrance: focus=$focused, click=$clicked",
+                !focused && !clicked)
+            val settled = awaitPage(settingsOpenedAt) {
+                home()?.takeIf { node ->
+                    runOnUiThread {
+                        val provider = requireNotNull(view.accessibilityNodeProvider)
+                        node.computeEffectiveAlpha() >= .99f &&
+                            provider.createAccessibilityNodeInfo(node.id)?.isVisibleToUser == true
+                    }
                 }
-                mainClock.advanceTimeBy(256)
-                waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5_000)
             }
-            assertTrue("Android accessibility during Settings entrance: focus=$focused, click=$clicked, " +
-                "Settings stayed open=$settingsStayed", !focused && !clicked && settingsStayed)
+            assertTrue("Settings Home was not accessible within ${entranceBudgetMs} ms", settled != null)
+            val settingsSettledMs = mainClock.currentTime - settingsOpenedAt
+            val homeOpenedAt = mainClock.currentTime
+            runOnUiThread {
+                val id = checkNotNull(settled).id
+                val provider = requireNotNull(view.accessibilityNodeProvider)
+                provider.performAction(id, AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS, null)
+                assertTrue("Settled Home accepts accessibility focus",
+                    provider.performAction(id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+                assertTrue("Settled Home accepts an accessibility click",
+                    provider.performAction(id, AccessibilityNodeInfo.ACTION_CLICK, null))
+            }
+            val homeScreen = awaitPage(homeOpenedAt) {
+                onAllNodes(hasTestTag("home-screen")).fetchSemanticsNodes().singleOrNull()
+            }
+            assertTrue("Home screen did not return within ${entranceBudgetMs} ms of the accessibility click", homeScreen != null)
+            println("Settings Home accessible at ${settingsSettledMs} ms, Home screen returned at " +
+                "${mainClock.currentTime - homeOpenedAt} ms")
         } finally {
             mainClock.autoAdvance = true
         }

@@ -98,7 +98,7 @@ class LateContentMotionOracleTest {
                     now = { stamp.wall }, monotonic = { stamp.mono }, bootCount = { 1 })
             }
             waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5_000)
-            sampleHandoff("Bloom", hasTestTag("game"), release = gate::release) {
+            sampleHandoff("Bloom", hasTestTag("game"), release = gate::release, awaitContent = true) {
                 onNodeWithTag("mode:bloom", useUnmergedTree = true).performClick()
             }
         } finally {
@@ -162,6 +162,7 @@ class LateContentMotionOracleTest {
         loader: SemanticsMatcher = hasTestTag("loading"),
         replacement: SemanticsMatcher? = null,
         release: () -> Unit,
+        awaitContent: Boolean = false,
         start: () -> Unit,
     ) {
         fun frame(): Frame {
@@ -184,7 +185,17 @@ class LateContentMotionOracleTest {
             assertTrue("$label did not show the loader without the content after 608 ms: $before",
                 before.loaderAlpha >= .99f && before.content == null)
             release()
-            val handoff = listOf(before) + List(24) { mainClock.advanceTimeByFrame(); frame() }
+            val handoff = mutableListOf(before)
+            fun sample() {
+                mainClock.advanceTimeByFrame()
+                handoff += frame()
+            }
+            // The worker can finish before Bloom publishes its board on the main dispatcher.
+            if (awaitContent) waitUntil("$label published its content", 5_000) {
+                sample()
+                handoff.last().content != null
+            }
+            repeat(24) { sample() }
             val loaderCut = handoff.zipWithNext().maxBy { (a, b) -> a.loaderAlpha - b.loaderAlpha }
             val loaderDrop = loaderCut.first.loaderAlpha - loaderCut.second.loaderAlpha
             val pageFrames = held.dropWhile { it.loader == null } + handoff.drop(1)

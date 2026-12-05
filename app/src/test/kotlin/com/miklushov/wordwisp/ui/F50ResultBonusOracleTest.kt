@@ -39,23 +39,29 @@ class F50ResultBonusOracleTest {
     private val stone = Level(Tier.MEDIUM, "stone", "stone",
         listOf(Placed("stone", 0, 0, 0), Placed("note", 0, 3, 1)),
         emptyList(), emptyList(), 0.0, 0, 0)
+    private val stare = stone.copy(wheel = "stare", root = "stare",
+        words = listOf(Placed("stare", 0, 0, 0), Placed("seat", 0, 0, 1)))
+    private val many = ("ens eon eons nest net nets noes nos nose not notes oes one ones ons onset ose sen sent " +
+        "set seton snot son sone sot steno ten tens toe toes").split(' ').map(String::uppercase)
     private val daily = dailyKey(0, Tier.MEDIUM)
     private val endless = "endless:MEDIUM:0"
     private val foundOrder = listOf("TONE", "NEST")
     private val section = "result-bonus"
     private val row = "result-bonus-word"
 
-    @Test fun dailyListsExactlyTheFoundBonusesInUppercaseAndInFindOrder() = withApp { store ->
-        store.rememberLevel(daily, stone)
+    @Test fun dailyListsExactlyTheFoundBonusesInUppercaseAndInFindOrder() = withApp(setup = {
+        it.rememberLevel(daily, stone)
+    }) { store ->
         open("daily")
         solve(stone, foundOrder)
         assertEquals("The player found both bonuses", foundOrder, runOnIdle { store.progress(daily, stone).bonus })
         expectBonus("Daily", foundOrder)
     }
 
-    @Test fun zeroFoundHidesTheSectionWhileOneFoundShowsIt() = withApp { store ->
+    @Test fun zeroFoundHidesTheSectionWhileOneFoundShowsIt() = withApp(setup = { store ->
         store.rememberLevel(daily, stone)
         store.rememberLevel(endless, stone)
+    }) {
         open("daily")
         solve(stone, emptyList())
         motionTag(section).assertDoesNotExist()
@@ -67,10 +73,7 @@ class F50ResultBonusOracleTest {
         expectBonus("One found after verifying the empty result", listOf("TONE"))
     }
 
-    @Test fun crudeBonusIsListedOnTheResult() = withApp { store ->
-        val stare = stone.copy(wheel = "stare", root = "stare",
-            words = listOf(Placed("stare", 0, 0, 0), Placed("seat", 0, 0, 1)))
-        store.rememberLevel(daily, stare)
+    @Test fun crudeBonusIsListedOnTheResult() = withApp(setup = { it.rememberLevel(daily, stare) }) { store ->
         open("daily")
         solve(stare, listOf("ARSE", "EAST"))
         val saved = runOnIdle { store.progress(daily, stare) }
@@ -80,16 +83,16 @@ class F50ResultBonusOracleTest {
         onNode(hasText("+2") and hasAnyAncestor(hasTestTag("result")), useUnmergedTree = true).assertIsDisplayed()
     }
 
-    @Test fun archiveDailyListsTheFoundBonuses() = withApp(today = launchDate.plusDays(1)) { store ->
-        store.rememberLevel(daily, stone)
+    @Test fun archiveDailyListsTheFoundBonuses() = withApp(today = launchDate.plusDays(1), setup = {
+        it.rememberLevel(daily, stone)
+    }) {
         open("archive")
         open("archive:1")
         solve(stone, foundOrder)
         expectBonus("Archived Daily", foundOrder)
     }
 
-    @Test fun endlessListsTheFoundBonuses() = withApp { store ->
-        store.rememberLevel(endless, stone)
+    @Test fun endlessListsTheFoundBonuses() = withApp(setup = { it.rememberLevel(endless, stone) }) {
         open(f101Route("tier:MEDIUM"))
         solve(stone, foundOrder)
         expectBonus("Endless", foundOrder)
@@ -125,13 +128,12 @@ class F50ResultBonusOracleTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h400dp-port-notnight-mdpi")
-    fun aLongListScrollsBetweenTheTitleAndTheFullyVisibleButtons() = withApp { store ->
-        val many = ("ens eon eons nest net nets noes nos nose not notes oes one ones ons onset ose sen sent " +
-            "set seton snot son sone sot steno ten tens toe toes").split(' ').map(String::uppercase)
+    fun aLongListScrollsBetweenTheTitleAndTheFullyVisibleButtons() = withApp(setup = { store ->
         val engine = RuntimeEnvironment.getApplication().assets.readEngine("en")
         assertEquals(30, many.distinct().size)
         many.forEach { assertEquals("Long-list fixture word $it", Trace.Bonus, engine.classify(stone, it, emptySet())) }
         store.rememberLevel(daily, stone)
+    }) { store ->
         store.saveProgress(daily, GameProgress(emptySet(), bonus = many), daily, 0)
         open("daily")
         solve(stone, emptyList())
