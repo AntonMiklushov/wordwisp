@@ -61,19 +61,19 @@ class F6PlayerTest {
 
     @Test fun previewSolveDoesNotConsumeLaunchDayStreak() = withApp(launch.minusDays(1)) { session ->
         open("daily", "game")
-        motionSolve(session.engine.daily(0))
+        motionSolve(session.engine.daily(Tier.MEDIUM, 0))
         session.date = launch
         tag("home").performClick()
         tag("daily").performClick()
         waitUntil(timeoutMillis = 5_000) { exists("game") || exists("result") }
-        if (exists("game")) motionSolve(session.engine.daily(0))
+        if (exists("game")) motionSolve(session.engine.daily(Tier.MEDIUM, 0))
         tag("home").performClick()
         assertEquals("The launch-day puzzle must still be eligible for a streak", "Streak 1", tag("streak").text())
     }
 
     @Test fun finalInputBeforeMidnightGetsCreditEvenIfTheResultRendersAfterMidnight() = withApp { session ->
         open("daily", "game")
-        val lastWord = motionSelect(motionSolveAllButLast(session.engine.daily(0)))
+        val lastWord = motionSelect(motionSolveAllButLast(session.engine.daily(Tier.MEDIUM, 0)))
         runOnIdle {
             lastWord()
             session.date = launch.plusDays(1)
@@ -86,7 +86,7 @@ class F6PlayerTest {
     @Test fun anArchiveSolveCountsInStatsButDoesNotExtendTheStreak() = withApp(launch.plusDays(1)) { session ->
         open("archive", "archive-screen")
         open("archive:1", "game")
-        motionSolve(session.engine.daily(0))
+        motionSolve(session.engine.daily(Tier.MEDIUM, 0))
         tag("home").performClick()
         open("stats", "stats-screen")
         for ((id, value) in mapOf("played" to "1", "completed" to "1", "streak" to "0")) {
@@ -183,7 +183,7 @@ class F6PlayerTest {
 
     @Test fun emptyCrosswordCellsIdentifyTheirPositionToTalkBack() = withApp { session ->
         open("daily", "game")
-        val cell = session.engine.daily(0).let { level -> level.words.flatMap { it.cells() }.first { it !in level.reveal } }
+        val cell = session.engine.daily(Tier.MEDIUM, 0).let { level -> level.words.flatMap { it.cells() }.first { it !in level.reveal } }
         val node = tag("cell:${cell.r}:${cell.c}").fetchSemanticsNode()
         val label = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
         val state = node.config.getOrNull(SemanticsProperties.StateDescription)
@@ -361,7 +361,7 @@ class F6PlayerTest {
 
     private fun realEngine(context: Context): Engine {
         fun read(name: String) = context.assets.open("$name.bin").use { it.readBytes() }
-        return Engine(read("lexicon"), read("certified"), read("dailies"))
+        return Engine(read("lexicon"), read("certified"))
     }
 
     private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)

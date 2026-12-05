@@ -108,7 +108,7 @@ class D1UpgradeTest {
             for (route in listOf(daily, endless, custom)) {
                 if (store.level(route) != null) failures += "First start kept old $route board"
                 if (store.elapsed(route) != 0L) failures += "First start kept old $route elapsed time"
-                val blankLevel = engine.daily(2).copy(reveal = emptyList())
+                val blankLevel = engine.daily(Tier.MEDIUM, 2).copy(reveal = emptyList())
                 if (store.progress(route, blankLevel) != GameProgress(emptySet())) {
                     failures += "First start kept old $route letters or hints"
                 }
@@ -119,7 +119,7 @@ class D1UpgradeTest {
             tap("archive:2")
             await("result")
             tag("wheel").assertDoesNotExist()
-            val finished = engine.daily(1)
+            val finished = engine.daily(Tier.MEDIUM, 1)
             assertEquals("Finished Daily has every current cell filled",
                 finished.words.flatMap(Placed::cells).toSet(), store.progress("daily:1", finished).revealed)
             tap("home")
@@ -138,7 +138,7 @@ class D1UpgradeTest {
             tag("cell:${cell.r}:${cell.c}").assertTextContains(word.word.first().uppercase())
         }
 
-        val board = engine.daily(2)
+        val board = engine.daily(Tier.MEDIUM, 2)
         val solved = GameProgress(board.words.flatMap(Placed::cells).toSet())
         val result = requireNotNull(store.finish(daily, 2, today, solved, 41_000))
         assertEquals(GameResult(41, 3), result)

@@ -103,10 +103,10 @@ class F24PlayerTest {
         runAndroidComposeUiTest<ComponentActivity> {
             val host = requireNotNull(activity)
             fun load(directory: String): Engine {
-                val parts = listOf("lexicon", "certified", "dailies").map { name ->
+                val parts = listOf("lexicon", "certified").map { name ->
                     host.assets.open("$directory$name.bin").use { it.readBytes() }
                 }
-                return Engine(parts[0], parts[1], parts[2])
+                return Engine(parts[0], parts[1])
             }
             val shape = (0..4).flatMap { listOf(Cell(2, it), Cell(it, 2)) }.toSet()
             val expected = (load("").custom(shape, 1) as CustomResult.Filled).level

@@ -138,7 +138,7 @@ class F108InterfaceTest {
             val engine = host.assets.readEngine("en")
             val store = ProgressStore(prefs, "en", host.bloomPreferences(prefs))
             seedBloom(store, BloomRun.start(engine, seed = 60L, now = 1000L), ended = true)
-            val result = GameProgress(engine.daily(5).words.flatMap(Placed::cells).toSet())
+            val result = GameProgress(engine.daily(Tier.MEDIUM, 5).words.flatMap(Placed::cells).toSet())
             store.finish("daily:5", 5, launchDate.plusDays(5), result, 1_000)
             val gate = F111ReadGate()
             F108DailyPreviewShadow.gate = gate
@@ -167,7 +167,7 @@ class F108InterfaceTest {
             val engine = host.assets.readEngine(language)
             val store = ProgressStore(prefs, language, host.bloomPreferences(prefs))
             seedBloom(store, BloomRun.start(engine, seed = 60L, now = 1000L), ended = true)
-            val level = engine.daily(5)
+            val level = engine.daily(Tier.MEDIUM, 5)
             val progress = GameProgress(level.words.flatMap(Placed::cells).toSet())
             store.saveProgress("daily:5", progress, "daily:5", 1000)
             store.finish("daily:5", 5, launchDate.plusDays(5), progress, 1000)
@@ -567,10 +567,10 @@ class F108DailyPreviewShadow {
     @RealObject private lateinit var engine: Engine
 
     @Implementation
-    protected fun daily(day: Int): Level {
+    protected fun daily(tier: Tier, day: Int): Level {
         gate?.hold()
         return Shadow.directlyOn(engine, Engine::class.java, "daily",
-            ClassParameter.from(Int::class.javaPrimitiveType!!, day))
+            ClassParameter.from(Tier::class.java, tier), ClassParameter.from(Int::class.javaPrimitiveType!!, day))
     }
 
     companion object {

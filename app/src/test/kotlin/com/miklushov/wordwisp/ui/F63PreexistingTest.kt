@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.app.Activity
 import android.content.Context
 import android.graphics.Rect
@@ -51,7 +52,7 @@ class F63PreexistingTest {
     @Test fun coldStartInfersRussianFromRussianOnlyLegacyData() = runEmptyComposeUiTest {
         check(prefs.edit().remove(LANGUAGE_KEY).commit())
         val russian = ProgressStore(prefs, "ru", bloom)
-        val board = app.assets.readEngine("ru").daily(1)
+        val board = app.assets.readEngine("ru").daily(Tier.MEDIUM, 1)
         russian.rememberLevel("daily:1", board)
         russian.saveProgress("daily:1", GameProgress(board.reveal.toSet()), "daily:1", 6200)
 
@@ -76,7 +77,7 @@ class F63PreexistingTest {
     private fun landscapeHudProblems(language: String): List<String> {
         val problems = mutableListOf<String>()
         val engine = app.assets.readEngine(language)
-        val board = engine.daily(1)
+        val board = engine.daily(Tier.MEDIUM, 1)
         val boardStore = ProgressStore(prefs, language, bloom)
         val shape = board.words.flatMap(Placed::cells).toSet()
         val custom = "custom:${ShareCode.encode(shape, seed = 63, language = language)}"

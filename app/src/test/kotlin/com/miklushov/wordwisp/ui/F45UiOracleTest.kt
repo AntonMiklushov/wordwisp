@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Insets
@@ -297,7 +298,7 @@ class F45UiOracleTest {
         val prefs = host.getSharedPreferences("f45-player", Context.MODE_PRIVATE)
         check(prefs.edit().clear().putString("game-language", language).putBoolean("sound", false)
             .putBoolean("haptics", false).also(seed).commit())
-        val fixture = Fixture(prefs, engine.daily(0))
+        val fixture = Fixture(prefs, engine.daily(Tier.MEDIUM, 0))
         setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, fontScale)

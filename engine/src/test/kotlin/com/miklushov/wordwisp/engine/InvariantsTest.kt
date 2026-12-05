@@ -2,7 +2,6 @@ package com.miklushov.wordwisp.engine
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,17 +25,16 @@ class InvariantsTest {
 
     @Test
     fun dailyLevelsMeetTheTierInvariants() {
-        val engine = shippedEngine()
-        for (day in 0..59) {
-            val context = "Daily[$day]"
-            val level = engine.daily(day)
-            assertEquals("$context tier", Tier.MEDIUM, level.tier)
+        val engine = dailyEngine("en")
+        for (tier in Tier.entries) for ((day, level) in dailySurvey("en", tier).take(60).withIndex()) {
+            val context = "Daily $tier[$day]"
+            assertEquals("$context tier", tier, level.tier)
             checkLevel(engine, level, context)
         }
     }
 
     @Test
-    fun endlessAndDailyAreRepeatableInTheSameJvmAndInReverseOrder() {
+    fun endlessIsRepeatableInTheSameJvmAndInReverseOrder() {
         val forward = shippedEngine()
         val inputs = Tier.entries.flatMap { tier -> (50..249).map { tier to it } }
         val endless = inputs.map { (tier, index) ->
@@ -44,33 +42,10 @@ class InvariantsTest {
                 assertEquals("repeat Endless $tier[$index]", first, forward.endless(tier, index))
             }
         }
-        val dailies = (0..59).map { day ->
-            forward.daily(day).snapshot().also { first ->
-                assertEquals("repeat Daily[$day]", first, forward.daily(day))
-            }
-        }
         val reverse = shippedEngine()
-        for (day in dailies.indices.reversed()) {
-            assertEquals("reversed Daily[$day]", dailies[day], reverse.daily(day))
-        }
         for (position in inputs.indices.reversed()) {
             val (tier, index) = inputs[position]
             assertEquals("reversed Endless $tier[$index]", endless[position], reverse.endless(tier, index))
-        }
-    }
-
-    @Test
-    fun dailiesRejectMismatchedGeneratorAndDictionaryVersions() {
-        val dailies = asset("dailies.bin")
-        val lexicon = asset("lexicon.bin")
-        val certified = asset("certified.bin")
-        assertEquals("Daily magic", "WWDL", dailies.copyOf(4).toString(Charsets.US_ASCII))
-        assertNotNull(Engine(lexicon, certified, dailies).daily(0))
-        for (versionOffset in listOf(4, 5)) {
-            val corrupt = dailies.copyOf().apply { this[versionOffset] = (this[versionOffset].toInt() xor 128).toByte() }
-            assertThrows("Daily version at byte $versionOffset", IllegalArgumentException::class.java) {
-                Engine(lexicon, certified, corrupt).daily(0)
-            }
         }
     }
 }

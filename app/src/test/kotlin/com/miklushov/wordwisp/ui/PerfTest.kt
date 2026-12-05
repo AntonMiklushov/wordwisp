@@ -252,15 +252,17 @@ class PerfTest {
             prefs.all.keys.filter(::isBloomKey).toSet())
     }
 
-    @Test fun solvingDailyDropsItsStoredLevelAndKeepsTheResult() = withApp { engine, prefs, _ ->
+    @Test fun solvingDailyKeepsItsStoredLevelAndResult() = withApp { engine, prefs, _ ->
+        val board = engine.daily(Tier.MEDIUM, 0)
         open("daily", "wheel")
-        assertTrue("The in-progress Daily level must be stored", prefs.contains("level:daily:0"))
-        solve(engine.daily(0))
-        assertTrue("The solved Daily must keep its result", prefs.contains("result:daily:0"))
-        assertFalse("The solved Daily still has level:daily:0", prefs.contains("level:daily:0"))
+        val levelKey = prefs.all.keys.single { it.startsWith("level:daily:") }
+        val stored = requireNotNull(prefs.getString(levelKey, null))
+        solve(board)
+        assertTrue("The solved Daily must keep its result", prefs.contains(levelKey.replaceFirst("level:", "result:")))
+        assertEquals("The solved Daily keeps its stored puzzle", stored, prefs.getString(levelKey, null))
         motionTag("home").performClick()
         open("daily", "result")
-        assertFalse("Reopening the solved Daily restored level:daily:0", prefs.contains("level:daily:0"))
+        assertEquals("Reopening a Daily retains the same puzzle", stored, prefs.getString(levelKey, null))
     }
 
     private val hapticRequests = AtomicInteger()

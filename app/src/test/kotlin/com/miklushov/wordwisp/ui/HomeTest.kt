@@ -176,7 +176,7 @@ class HomeTest {
     }
 
     @Test fun homeTextDoesNotContainTodaysGridWords() = withApp { app ->
-        val words = app.engine.daily(2).words.map { it.word }
+        val words = app.engine.daily(Tier.MEDIUM, 2).words.map { it.word }
         val texts = tag("home-screen").fetchSemanticsNode().subtree().flatMap { it.text() }
         assertTrue("Home text must be present", texts.isNotEmpty())
         val spoilers = words.mapNotNull { word ->
@@ -267,7 +267,7 @@ class HomeTest {
             val prefs = host.getSharedPreferences("home-oracle", Context.MODE_PRIVATE)
             check(prefs.edit().clear().commit())
             fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
-            val engine = Engine(asset("lexicon"), asset("certified"), asset("dailies"))
+            val engine = Engine(asset("lexicon"), asset("certified"))
             val store = ProgressStore(prefs)
             store.saveSettings(GameSettings(sound = false, haptics = false))
             store.markPlayed(0)

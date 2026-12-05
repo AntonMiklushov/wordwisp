@@ -56,7 +56,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 private const val TEST_ENDLESS_SALT = 1L
 private val launch = LocalDate.of(2026, 11, 30)
-private val engineAssets = listOf("lexicon.bin", "certified.bin", "dailies.bin")
+private val engineAssets = listOf("lexicon.bin", "certified.bin")
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -94,7 +94,7 @@ class AppShellTest {
     }
 
     @Test fun launchDayClampsAndTheSameDateReopensTheSameDaily() = withApp(launch.minusDays(2)) { shell ->
-        val first = shell.engine.daily(0)
+        val first = shell.engine.daily(Tier.MEDIUM, 0)
         assertHome()
         assertDailyCard(1, "Mon")
         assertClickableTargets()
@@ -112,7 +112,7 @@ class AppShellTest {
         shell.restart(launch.plusDays(1))
         assertDailyCard(2, "Tue")
         openPuzzle("daily")
-        assertBoard(shell.engine.daily(1))
+        assertBoard(shell.engine.daily(Tier.MEDIUM, 1))
         backToHome()
         click("archive")
         tag("archive:1").assertIsDisplayed()
@@ -159,7 +159,7 @@ class AppShellTest {
     }
 
     @Test fun dailyHistoryShareAndArchiveApplyLocalDateAndHintRules() = withApp { shell ->
-        val first = shell.engine.daily(0)
+        val first = shell.engine.daily(Tier.MEDIUM, 0)
         val firstWord = first.words.first()
         openPuzzle("daily")
         drag(firstWord.word, first)
@@ -177,7 +177,7 @@ class AppShellTest {
         assertClickableTargets()
         backToHome()
 
-        val second = shell.engine.daily(1)
+        val second = shell.engine.daily(Tier.MEDIUM, 1)
         shell.restart(launch.plusDays(1))
         openPuzzle("daily")
         solve(second)
@@ -185,7 +185,7 @@ class AppShellTest {
         assertEquals(Stats(2, 2, 2, 2), stats())
         backToHome()
 
-        val third = shell.engine.daily(2)
+        val third = shell.engine.daily(Tier.MEDIUM, 2)
         shell.restart(launch.plusDays(2))
         openPuzzle("daily")
         // Owner decision 2026-12-02: a Daily has no hints, so every Daily solve is clean.
@@ -207,7 +207,7 @@ class AppShellTest {
         tag("archive:5").assertDoesNotExist()
         openPuzzle("archive:4")
         tag("hint").assertDoesNotExist()
-        val archived = shell.engine.daily(3)
+        val archived = shell.engine.daily(Tier.MEDIUM, 3)
         assertBoard(archived)
         solve(archived)
         tag("result").assertIsDisplayed()
@@ -247,7 +247,7 @@ class AppShellTest {
         if (!toggle("tapMode")) click("setting:tapMode")
         backToHome()
         openPuzzle("daily")
-        val level = shell.engine.daily(0)
+        val level = shell.engine.daily(Tier.MEDIUM, 0)
         // Tap mode: tap a word, undo its last letter by tapping it again, re-add it, submit; then drag another.
         val (tapped, dragged) = level.words.filter { !level.reveal.containsAll(it.cells()) }.take(2)
         val slots = slots(tapped.word, level)
@@ -282,7 +282,7 @@ class AppShellTest {
             check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, "en")
                 .putLong(ENDLESS_SALT_KEY, TEST_ENDLESS_SALT).commit())
             val assets = engineAssets.map { host.assets.open(it).use(InputStream::readBytes) }
-            val engine = Engine(assets[0], assets[1], assets[2])
+            val engine = Engine(assets[0], assets[1])
             val mounted = mutableStateOf(true)
             var today = date
             setContent { if (mounted.value) App(engine = engine, prefs = prefs, today = { today }) }
@@ -481,12 +481,12 @@ class BootEngineShadow {
     @RealObject private lateinit var engine: Engine
 
     @Implementation
-    protected fun __constructor__(lexicon: ByteArray, certified: ByteArray, dailies: ByteArray) {
+    protected fun __constructor__(lexicon: ByteArray, certified: ByteArray) {
         val onMain = Looper.myLooper() == Looper.getMainLooper()
-        builds.add(Build(onMain, listOf(lexicon, certified, dailies)))
+        builds.add(Build(onMain, listOf(lexicon, certified)))
         if (!onMain) check(gate?.await(15, TimeUnit.SECONDS) != false) { "Timed out waiting for loading assertion" }
         Shadow.invokeConstructor(Engine::class.java, engine, ClassParameter.from(ByteArray::class.java, lexicon),
-            ClassParameter.from(ByteArray::class.java, certified), ClassParameter.from(ByteArray::class.java, dailies))
+            ClassParameter.from(ByteArray::class.java, certified))
     }
 
     data class Build(val onMain: Boolean, val assets: List<ByteArray>)

@@ -44,7 +44,7 @@ class F4ContractsTest {
     @Test
     fun classifyAcceptsWheelDisplayCaseAndPrioritizesTheGrid() {
         val engine = shippedEngine()
-        val level = engine.daily(0)
+        val level = engine.daily(Tier.MEDIUM, 0)
         val displayed = level.root.uppercase()
         assertEquals(Trace.Grid(0), engine.classify(level, displayed, setOf(level.root)))
     }

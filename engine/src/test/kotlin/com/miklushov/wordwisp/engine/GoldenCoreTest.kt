@@ -207,7 +207,7 @@ internal fun asset(name: String): ByteArray {
     return file.readBytes()
 }
 
-internal fun shippedEngine() = Engine(asset("lexicon.bin"), asset("certified.bin"), asset("dailies.bin"))
+internal fun shippedEngine() = Engine(asset("lexicon.bin"), asset("certified.bin"))
 
 // :tools writes big-endian assets. Each begins with four ASCII magic bytes, then u8 generator
 // version and u8 dictionary version. WWLX: u24 count, then lexicographic rows

@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.activity.ComponentActivity
@@ -24,7 +25,7 @@ import org.robolectric.annotation.Config
 class F7PlayerTest {
     @Test fun backingOutAfterFinalInputStillCreditsDaily() = withApp { session ->
         open("daily", "game")
-        val lastWord = motionSelect(motionSolveAllButLast(session.engine.daily(0)))
+        val lastWord = motionSelect(motionSolveAllButLast(session.engine.daily(Tier.MEDIUM, 0)))
         runOnIdle {
             lastWord()
             requireNotNull(activity).onBackPressedDispatcher.onBackPressed()
@@ -74,7 +75,7 @@ class F7PlayerTest {
             val prefs = host.getSharedPreferences("F7", Context.MODE_PRIVATE)
             prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, "en").putBoolean("tapMode", true).putBoolean("sound", false).putBoolean("haptics", false).commit()
             fun read(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
-            val session = Session(Engine(read("lexicon"), read("certified"), read("dailies")), prefs)
+            val session = Session(Engine(read("lexicon"), read("certified")), prefs)
             val mounted = mutableStateOf(true)
             setContent {
                 if (mounted.value) App(session.engine, session.prefs, { session.date }, { session.wall }, { session.uptime })

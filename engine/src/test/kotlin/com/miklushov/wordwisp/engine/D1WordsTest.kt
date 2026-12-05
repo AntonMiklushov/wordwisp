@@ -121,7 +121,7 @@ internal val d1Repo = generateSequence(File(".").canonicalFile) { it.parentFile 
 
 internal fun d1Asset(language: String, name: String) = asset(if (language == "en") name else "ru/$name")
 internal fun d1Engine(language: String) =
-    Engine(d1Asset(language, "lexicon.bin"), d1Asset(language, "certified.bin"), d1Asset(language, "dailies.bin"))
+    Engine(d1Asset(language, "lexicon.bin"), d1Asset(language, "certified.bin"))
 internal fun d1Builder(language: String) = AssetBuilder(d1Asset(language, "lexicon.bin"))
 internal fun gems(language: String) = reviewedGems(language) - demoted(language) - never(language)
 private fun reviewedGems(language: String) = gridWords("rare-$language.txt")

@@ -52,7 +52,7 @@ class F10PlayerTest {
         check(prefs.edit().clear().currentTestInstall().putString("active-board", "bloom").putBoolean("sound", false)
             .putBoolean("haptics", false).commit())
         fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
-        val engine = Engine(asset("lexicon"), asset("certified"), asset("dailies"))
+        val engine = Engine(asset("lexicon"), asset("certified"))
         val session = mutableIntStateOf(0)
         var wall = 1_800_000_000_000L
         var monotonic = 100_000L

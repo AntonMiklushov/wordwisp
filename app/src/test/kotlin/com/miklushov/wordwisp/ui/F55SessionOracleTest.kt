@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -247,7 +248,7 @@ class F55SessionOracleTest {
             await("home-screen")
             for (language in listOf("en", "ru")) {
                 val engine = app.assets.readEngine(language)
-                val level = if (language == "en") board else engine.daily(1)
+                val level = if (language == "en") board else engine.daily(Tier.MEDIUM, 1)
                 val store = store(language)
                 val partial = if (language == "en") progress else GameProgress(level.reveal.toSet(),
                     bonus = listOf("МИР"))
@@ -453,7 +454,7 @@ class F55SessionOracleTest {
     private fun seedPersistent(language: String) {
         val store = store(language)
         val name = prefix(language)
-        val level = if (language == "en") board else app.assets.readEngine("ru").daily(1)
+        val level = if (language == "en") board else app.assets.readEngine("ru").daily(Tier.MEDIUM, 1)
         val finished = GameProgress(level.words.flatMap(Placed::cells).toSet(),
             hinted = setOf(level.words.first().cells().first()), bonus = listOf(if (language == "en") "EAST" else "МИР"))
         val shape = board.words.flatMap(Placed::cells).toSet()

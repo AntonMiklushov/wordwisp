@@ -132,7 +132,7 @@ class F40BloomTest(private val language: String) {
         private val engines = languages().associateWith { language ->
             lazy {
                 if (language == "en") shippedEngine() else
-                    Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"), asset("ru/dailies.bin"))
+                    Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"))
             }
         }
 
@@ -166,7 +166,7 @@ class F43BloomAnswersTest {
     }
 
     @Test fun russianBloomNeverPlacesOwnerHiddenWords() {
-        val engine = Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"), asset("ru/dailies.bin"))
+        val engine = Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"))
         val placements = (0L until 30).flatMap { index ->
             // The app uses the start time in epoch milliseconds as the run seed.
             val seed = 1796040000000L + index * 792163L

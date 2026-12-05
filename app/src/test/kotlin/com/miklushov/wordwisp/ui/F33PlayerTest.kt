@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
@@ -36,8 +37,8 @@ class F33PlayerTest {
         val prefs = prepare("ru")
         val store = ProgressStore(prefs, "ru")
         val key = "daily:0"
-        val old = engine("en").daily(0)
-        val fresh = engine("ru").daily(0)
+        val old = engine("en").daily(Tier.MEDIUM, 0)
+        val fresh = engine("ru").daily(Tier.MEDIUM, 0)
         val stale = hintFor(old, fresh)
         store.rememberLevel(key, old, key)
         store.saveProgress(key, stale, key, 999_000)
@@ -122,12 +123,12 @@ class F33PlayerTest {
     @Test fun englishRejectsRussianDailyAndPreservesExistingEnglishSave() {
         val prefs = prepare("en")
         val store = ProgressStore(prefs)
-        val daily = engine("en").daily(0)
+        val daily = engine("en").daily(Tier.MEDIUM, 0)
         val endless = "endless:EASY:0"
         store.rememberLevel(endless, engine("en").endless(Tier.EASY, 0))
         store.saveProgress(endless, GameProgress(setOf(Cell(0, 0))), endless, 61_000)
         val existing = prefs.all.filterKeys { it.endsWith(endless) }
-        store.rememberLevel("daily:0", engine("ru").daily(0), "daily:0")
+        store.rememberLevel("daily:0", engine("ru").daily(Tier.MEDIUM, 0), "daily:0")
         runEmptyComposeUiTest {
             restoreActivityWithSeededRoute().use {
                 assertWheel(daily.wheel)
@@ -194,7 +195,7 @@ class F33PlayerTest {
 
     @Test fun mixedAlphabetDailyWheelIsAbsent() {
         val store = ProgressStore(prepare("ru"), "ru", bloomPrefs)
-        val daily = engine("ru").daily(0)
+        val daily = engine("ru").daily(Tier.MEDIUM, 0)
         store.rememberLevel("daily:0", daily.copy(wheel = "a" + daily.wheel.drop(1)))
         assertNull("Daily accepted a wheel containing a Latin letter", store.level("daily:0"))
     }

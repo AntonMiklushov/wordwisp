@@ -40,7 +40,7 @@ class F101ActionTilesOracleTest {
         for (window in f101Windows) f101Window(window) { prefs ->
             val engine = requireNotNull(activity).assets.readEngine(window.language)
             val store = ProgressStore(prefs, window.language)
-            val solved = GameProgress(engine.daily(5).words.flatMap { it.cells() }.toSet())
+            val solved = GameProgress(engine.daily(Tier.MEDIUM, 5).words.flatMap { it.cells() }.toSet())
             store.saveProgress("daily:5", solved, "daily:5", 10_000)
             store.finish("daily:5", 5, launchDate.plusDays(5), solved, 10_000)
             store.closeBoard()
@@ -94,7 +94,7 @@ class F101ActionTilesOracleTest {
     @Test fun resultsAndCustomEditorPutActionsInTheBottomRow() = f101Window { prefs ->
         val engine = requireNotNull(activity).assets.readEngine("en")
         val store = ProgressStore(prefs)
-        val level = engine.daily(5)
+        val level = engine.daily(Tier.MEDIUM, 5)
         val cells = level.words.flatMap { it.cells() }.toSet()
         val solved = GameProgress(cells)
         store.saveProgress("daily:5", solved, "daily:5", 10_000)

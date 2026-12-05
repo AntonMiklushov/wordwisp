@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Insets
@@ -122,14 +123,14 @@ class F62PagesFinalTest {
             click("archive:1")
             await("wheel")
             motionTag("hint").assertDoesNotExist()
-            motionTrace(engine.daily(0).words.first().word)
+            motionTrace(engine.daily(Tier.MEDIUM, 0).words.first().word)
             back()
             click("archive")
             archiveState(1, "Started")
             archiveState(2, "Unplayed")
             click("archive:1")
             await("wheel")
-            for (word in engine.daily(0).words) {
+            for (word in engine.daily(Tier.MEDIUM, 0).words) {
                 if (motionTagExists("result")) break
                 motionTrace(word.word)
             }
@@ -141,7 +142,7 @@ class F62PagesFinalTest {
             click("home")
             click("daily")
             await("wheel")
-            motionTrace(engine.daily(2).words.first().word)
+            motionTrace(engine.daily(Tier.MEDIUM, 2).words.first().word)
             runOnIdle { date = date.plusDays(1) }
             back()
             click("archive")

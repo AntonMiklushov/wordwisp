@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -126,7 +127,7 @@ class D18DailyBonusUpgradeTest {
             await("home-screen")
             tap("daily")
             await("wheel")
-            val fresh = app.assets.readEngine(language).daily(day)
+            val fresh = app.assets.readEngine(language).daily(Tier.MEDIUM, day)
             val progress = ProgressStore(prefs, language).progress(route, fresh)
             assertEquals("$language reopened Daily bonus words", emptyList<String>(), progress.bonus)
             assertEquals("$language reopened Daily initial cells", fresh.reveal.toSet(), progress.revealed)
@@ -143,7 +144,7 @@ class D18DailyBonusUpgradeTest {
         val store = ProgressStore(prefs, language)
         ActivityScenario.launch(MainActivity::class.java).use {
             await("home-screen")
-            val level = app.assets.readEngine(language).daily(day)
+            val level = app.assets.readEngine(language).daily(Tier.MEDIUM, day)
             val solved = GameProgress(level.words.flatMap(Placed::cells).toSet(), bonus = listOf(word))
             checkNotNull(store.finish(route, day, dailyDate(day), solved, 12_000))
         }
@@ -169,7 +170,7 @@ class D18DailyBonusUpgradeTest {
         }
         assertEquals("$language 0.6.5 dictionary entry for $word", "$oldMarker${word.lowercase()}", entry)
         val engine = app.assets.readEngine(language)
-        val dictionaryOnly = engine.daily(0).copy(wheel = word.lowercase(), words = emptyList())
+        val dictionaryOnly = engine.daily(Tier.MEDIUM, 0).copy(wheel = word.lowercase(), words = emptyList())
         assertEquals("$language current dictionary verdict for $word", expected,
             engine.classify(dictionaryOnly, word, emptySet()))
     }

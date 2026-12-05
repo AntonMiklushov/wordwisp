@@ -7,10 +7,12 @@ import org.junit.Test
 class F25Test {
     private val bytes = asset("ru/lexicon.bin")
     private val lexicon = Lexicon(bytes)
-    private val engine = Engine(bytes, asset("ru/certified.bin"), asset("ru/dailies.bin"))
+    private val engine = Engine(bytes, asset("ru/certified.bin"))
     private val levels by lazy {
         Tier.entries.flatMap { tier -> List(20) { "$tier[${it + 1}]" to engine.endless(tier, it) } } +
-            List(21) { "Daily[${it + 1}]" to engine.daily(it) }
+            Tier.entries.flatMap { tier ->
+                dailySurvey("ru", tier).take(21).mapIndexed { day, level -> "Daily $tier[${day + 1}]" to level }
+            }
     }
 
     @Test fun sampledGridsUseCommonRussianNouns() {
@@ -53,20 +55,18 @@ class F25Test {
 
     @Test fun vulgarKherIsAListedBonus() {
         val word = "хер"
-        val day = (0 until 3650).first {
-            val level = engine.daily(it)
-            canSpell(word, level.wheel) && level.words.none { answer -> answer.word == word }
+        val level = Tier.entries.asSequence().flatMap { dailySurvey("ru", it).asSequence() }.first {
+            canSpell(word, it.wheel) && it.words.none { answer -> answer.word == word }
         }
-        val level = engine.daily(day)
         val actual = engine.classify(level, word, emptySet())
-        assertEquals("Daily #${day + 1} wheel ${level.wheel}: $word", Trace.Bonus, actual)
+        assertEquals("Daily ${level.tier} wheel ${level.wheel}: $word", Trace.Bonus, actual)
     }
 
     @Test fun vulgarKherIsNotGridEligible() {
         val word = "хер"
-        val day = (0 until 3650).firstOrNull { engine.daily(it).words.any { answer -> answer.word == word } }
-        val example = day?.let { " (Daily #${it + 1}, wheel ${engine.daily(it).wheel})" }.orEmpty()
-        assertTrue("$word is grid-eligible$example", !lexicon.has(lexicon.id(word), ANSWER) && day == null)
+        val hit = Tier.entries.asSequence().flatMap { dailySurvey("ru", it).asSequence() }
+            .firstOrNull { level -> level.words.any { it.word == word } }
+        assertTrue("$word is grid-eligible; example $hit", !lexicon.has(lexicon.id(word), ANSWER) && hit == null)
     }
 
     private fun traceOnMatchingWheel(word: String): Trace {

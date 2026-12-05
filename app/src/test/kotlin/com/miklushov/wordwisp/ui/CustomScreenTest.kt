@@ -186,7 +186,7 @@ class CustomScreenTest {
             val host = requireNotNull(activity)
             runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
             fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
-            test(Engine(asset("lexicon"), asset("certified"), asset("dailies")))
+            test(Engine(asset("lexicon"), asset("certified")))
         }
     }
 

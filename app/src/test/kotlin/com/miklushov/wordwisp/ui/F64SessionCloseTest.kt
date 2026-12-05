@@ -52,7 +52,7 @@ class F64SessionCloseTest {
 
     @Test fun boardSolveIsAtomicAtEveryPrefix() = runEmptyComposeUiTest {
         fixture()
-        val level = app.assets.readEngine("en").daily(1)
+        val level = app.assets.readEngine("en").daily(Tier.MEDIUM, 1)
         val cells = level.words.flatMap(Placed::cells).toSet()
         val (word, missing) = level.words.firstNotNullOf { placed ->
             placed.cells().firstOrNull { cell -> cell !in level.reveal &&
@@ -91,7 +91,7 @@ class F64SessionCloseTest {
 
     @Test fun boardRestartDraftAndAdvancePreserveDurableData() = runEmptyComposeUiTest {
         fixture()
-        val level = app.assets.readEngine("en").daily(0)
+        val level = app.assets.readEngine("en").daily(Tier.MEDIUM, 0)
         val custom = "custom:fixture"
         val endless = "endless:EASY:0"
         val progress = GameProgress(level.reveal.toSet(), bonus = listOf("DRAFT"))
@@ -168,11 +168,11 @@ class F64SessionCloseTest {
 
     @Test fun coldCloseIsSynchronousAndDurableAtEveryPrefix() = runEmptyComposeUiTest {
         fixture()
-        val level = app.assets.readEngine("en").daily(1)
+        val level = app.assets.readEngine("en").daily(Tier.MEDIUM, 1)
         store.rememberLevel("daily:1", level, "daily:1")
         store.saveProgress("daily:1", GameProgress(level.reveal.toSet(), bonus = listOf("OLD")), "daily:1", 10_000)
         val russian = ProgressStore(boardPrefs, "ru", bloomPrefs)
-        val russianLevel = app.assets.readEngine("ru").daily(1)
+        val russianLevel = app.assets.readEngine("ru").daily(Tier.MEDIUM, 1)
         russian.rememberLevel("daily:1", russianLevel, "daily:1")
         russian.saveProgress("daily:1", GameProgress(russianLevel.reveal.toSet()), "daily:1", 10_000)
         seedBloom(643, wall - 160_000)
@@ -311,7 +311,7 @@ class F64SessionCloseTest {
         check(SystemClock.setCurrentTimeMillis(wall))
         returningPlayer()
         check(boardPrefs.edit().putInt("generator", GEN_VERSION).commit())
-        val level = app.assets.readEngine("en").daily(0)
+        val level = app.assets.readEngine("en").daily(Tier.MEDIUM, 0)
         val progress = GameProgress(level.words.flatMap(Placed::cells).toSet(), inputDate = launchDate, dailyEligible = true)
         store.saveProgress("daily:0", progress, "daily:0", 44_000)
         store.markPlayed(0)

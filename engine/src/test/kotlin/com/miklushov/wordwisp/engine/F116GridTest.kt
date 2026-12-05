@@ -12,7 +12,7 @@ class F116GridTest {
     private fun bytes(path: String) = File(root, "app/src/main/assets/$path").readBytes()
     private fun engine(l: String): Engine {
         val d = if (l == "en") "" else "ru/"
-        return Engine(bytes("${d}lexicon.bin"), bytes("${d}certified.bin"), bytes("${d}dailies.bin"))
+        return Engine(bytes("${d}lexicon.bin"), bytes("${d}certified.bin"))
     }
 
     /** insult-forms-*.txt is made by d1/insult_forms.py; only the homographs the Director kept stay accepted. */
@@ -95,15 +95,6 @@ class F116GridTest {
             }
             println("F116 $language boards=$boards custom=$filled digest=$digest problems=${problems.size}")
             assertEquals(emptyList<String>(), problems.take(20))
-        }
-    }
-
-    @Test fun oldDailyArchiveExclusionCount() {
-        for (language in listOf("en", "ru")) {
-            val engine = engine(language)
-            val insult = list("insult-$language")
-            val hits = (0 until 3650).flatMap { d -> engine.daily(d).words.filter { it.word in insult }.map { d to it.word } }
-            println("F116 $language daily insults=${hits.size} first=${hits.take(8)}")
         }
     }
 }

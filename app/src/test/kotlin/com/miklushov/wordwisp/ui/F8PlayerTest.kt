@@ -92,7 +92,7 @@ class F8PlayerTest {
             val prefs = host.getSharedPreferences("F8", Context.MODE_PRIVATE)
             check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("sound", false).putBoolean("haptics", false).commit())
             fun read(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
-            val engine = Engine(read("lexicon"), read("certified"), read("dailies"))
+            val engine = Engine(read("lexicon"), read("certified"))
             val session = Session(prefs)
             setContent {
                 val view = LocalView.current

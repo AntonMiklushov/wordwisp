@@ -166,7 +166,7 @@ class F52ResultLayoutOracleTest {
         val prefs = preferences(host, language, "$mode-$count")
         val store = ProgressStore(prefs, language)
         val daily = if (language == "en") 10 else 2
-        val level = engine.daily(daily)
+        val level = engine.daily(Tier.MEDIUM, daily)
         val shape = level.words.flatMap { it.cells() }.toSet()
         val route = when (mode) {
             "daily" -> "daily:$daily"

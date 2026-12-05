@@ -192,14 +192,16 @@ class RussianTest {
     }
 
     @Test fun r4DailyDeliversDays0Through59WithDifferentWheels() {
-        val seen = mutableMapOf<String, Int>()
-        for (day in 0 until 60) {
-            val level = russianEngine.daily(day)
-            assertEquals("Daily $day tier", Tier.MEDIUM, level.tier)
-            checkTierRanges("Daily $day", level)
-            assertTrue("Daily $day non-folded or non-Cyrillic wheel '${level.wheel}'", russianWord.matches(level.wheel))
-            val earlier = seen.put(letterKey(level.wheel), day)
-            assertEquals("Daily $day repeated the wheel from day $earlier", null, earlier)
+        for (tier in Tier.entries) {
+            val seen = mutableMapOf<String, Int>()
+            for ((day, level) in dailySurvey("ru", tier).take(60).withIndex()) {
+                val where = "Russian Daily $tier[$day]"
+                assertEquals("$where tier", tier, level.tier)
+                checkTierRanges(where, level)
+                assertTrue("$where non-folded or non-Cyrillic wheel '${level.wheel}'", russianWord.matches(level.wheel))
+                val earlier = seen.put(letterKey(level.wheel), day)
+                assertEquals("$where repeated the wheel from day $earlier", null, earlier)
+            }
         }
     }
 
@@ -239,7 +241,7 @@ class RussianTest {
         private val repo = generateSequence(File(".").canonicalFile) { it.parentFile }
             .first { it.resolve("design/russian/README.md").isFile }
         private val russianWord = Regex("[а-я]+")
-        private val russianEngine by lazy { Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"), asset("ru/dailies.bin")) }
+        private val russianEngine by lazy { Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin")) }
         private val endlessSample by lazy { Tier.entries.associateWith { tier -> List(200) { russianEngine.endless(tier, it) } } }
         private val russianExpertPoolSize by lazy {
             val lexicon = Lexicon(asset("ru/lexicon.bin"))

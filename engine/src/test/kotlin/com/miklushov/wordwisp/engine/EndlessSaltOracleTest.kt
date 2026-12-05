@@ -172,7 +172,6 @@ class EndlessSaltOracleTest {
         private val prefix = if (language == "en") "" else "ru/"
         private val lexicon = asset("${prefix}lexicon.bin")
         private val certified = asset("${prefix}certified.bin")
-        private val dailies = asset("${prefix}dailies.bin")
         private val lex = Lexicon(lexicon)
         val engine = newEngine()
         val pools = readCertified(certified, lex)
@@ -187,7 +186,7 @@ class EndlessSaltOracleTest {
             }.also { assertEquals("$language $tier opening effort order", it.sorted(), it) }
         }
 
-        fun newEngine() = Engine(lexicon, certified, dailies)
+        fun newEngine() = Engine(lexicon, certified)
 
         // CONCEPT.md, Level generator §3. Russian Expert uses the primary noun ranks.
         fun obviousAnswers(tier: Tier): List<String> {

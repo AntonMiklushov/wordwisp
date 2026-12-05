@@ -354,7 +354,7 @@ class F106DefinitionOracleTest {
             service.setTouchExplorationEnabled(true)
             val data = definitions("ru")
             val engine = requireNotNull(activity).assets.readEngine("ru")
-            val (level, word) = (0..60).asSequence().map { engine.daily(it) }.firstNotNullOf { candidate ->
+            val (level, word) = (0..60).asSequence().map { engine.daily(Tier.MEDIUM, it) }.firstNotNullOf { candidate ->
                 candidate.words.firstOrNull {
                     (data[it.word.lowercase()]?.second?.length ?: 0) >= 130 && exclusive(candidate, it).isNotEmpty()
                 }?.let { candidate to it }

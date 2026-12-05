@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -39,14 +40,14 @@ class HomeShotsTest {
             val host = requireNotNull(activity)
             runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
             fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
-            val engine = Engine(asset("lexicon"), asset("certified"), asset("dailies"))
+            val engine = Engine(asset("lexicon"), asset("certified"))
             val prefs = host.getSharedPreferences("home-shot", Context.MODE_PRIVATE)
             val store = ProgressStore(prefs)
             store.saveSettings(GameSettings(theme = theme, sound = false, haptics = false))
             store.markPlayed(0)
             store.finish("daily:0", 0, launchDate, GameProgress(emptySet()), 31_000)
             val date = launchDate.plusDays(2)
-            val daily = engine.daily(2)
+            val daily = engine.daily(Tier.MEDIUM, 2)
             val progress = GameProgress((daily.reveal + daily.words.first().cells()).toSet(), inputDate = date)
             store.saveProgress("daily:2", progress, "daily:2", 9_000)
             store.closeBoard()

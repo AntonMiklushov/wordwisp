@@ -129,7 +129,7 @@ class LanguageTest {
         inspect("Bloom result", "bloom-result", longest = end.longest)
         home()
         click("daily")
-        val daily = app.engine.daily(1)
+        val daily = app.engine.daily(Tier.MEDIUM, 1)
         inspect("Daily puzzle", "wheel", daily)
         solve(daily)
         inspect("Daily result", "result", daily)
@@ -153,7 +153,7 @@ class LanguageTest {
             await("wheel")
             // Owner decision 2026-12-02: a Daily has no hints.
             assertFalse("A Daily must not offer a hint", exists("hint"))
-            solve(app.engine.daily(day - 1))
+            solve(app.engine.daily(Tier.MEDIUM, day - 1))
             if (day in days) {
                 for ((where, text) in listOf("Daily result" to texts("result").joinToString(" "), "Daily share" to share())) {
                     if (dayCount.containsMatchIn(text)) {
@@ -242,7 +242,7 @@ class LanguageTest {
         await("wheel")
         home()
         click("daily")
-        solve(app.engine.daily(1))
+        solve(app.engine.daily(Tier.MEDIUM, 1))
         home()
         val russianScore = finishBloom(app, startBloom(app), 1).score
         home()
@@ -280,7 +280,7 @@ class LanguageTest {
         for (language in listOf("en", "ru")) {
             if (language == "ru") switchFromHome(language)
             click("daily")
-            solve(app.engine.daily(0))
+            solve(app.engine.daily(Tier.MEDIUM, 0))
             val daily = share()
             home()
             finishBloom(app, startBloom(app), 1)

@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -30,7 +31,7 @@ class F77CaptionsOracleTest {
     private fun checkBoards(language: String) {
         val app = RuntimeEnvironment.getApplication()
         val engine = app.assets.readEngine(language)
-        val board = engine.daily(1)
+        val board = engine.daily(Tier.MEDIUM, 1)
         val shape = board.words.flatMap(Placed::cells).toSet()
         val custom = "custom:${ShareCode.encode(shape, seed = 77, language = language)}"
         val failures = mutableListOf<String>()

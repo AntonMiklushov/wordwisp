@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class F27Test {
-    private fun russian() = Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"), asset("ru/dailies.bin"))
+    private fun russian() = Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"))
 
     @Test fun freshBloomEndsAt150SecondsWithRealisticPollingJitter() {
         val engine = shippedEngine()
@@ -39,7 +39,7 @@ class F27Test {
         val engine = russian()
         val placements = buildList {
             for (tier in Tier.entries) for (i in 0..9) add("Endless $tier ${i + 1}" to engine.endless(tier, i))
-            for (i in 0..13) add("Daily ${i + 1}" to engine.daily(i))
+            for (tier in Tier.entries) for (i in 0..13) add("Daily $tier ${i + 1}" to engine.daily(tier, i))
         }
         val excluded = setOf("валек", "стрит", "барк")
         val matches = placements.flatMap { (name, level) ->

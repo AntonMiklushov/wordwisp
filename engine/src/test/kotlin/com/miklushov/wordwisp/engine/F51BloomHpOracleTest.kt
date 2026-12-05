@@ -71,7 +71,7 @@ class F51BloomHpOracleTest {
         private val basePoints: Int, private val baseFlowGain: Double,
     ) {
         val engine = if (language == "en") shippedEngine()
-            else Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"), asset("ru/dailies.bin"))
+            else Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"))
         val lexicon = Lexicon(asset(if (language == "en") "lexicon.bin" else "ru/lexicon.bin"))
         val run = run {
             assertEquals(language, engine.language)

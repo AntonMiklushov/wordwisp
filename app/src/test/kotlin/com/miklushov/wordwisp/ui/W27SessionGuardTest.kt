@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -81,7 +82,7 @@ class W27SessionGuardTest {
     }
 
     @Test fun theMenuStateStaysWithTheBoardWhileItsControlsAreHidden() = runAndroidComposeUiTest<ComponentActivity> {
-        val level = app.assets.readEngine("en").daily(1)
+        val level = app.assets.readEngine("en").daily(Tier.MEDIUM, 1)
         val progress = mutableStateOf(GameProgress(level.reveal.toSet()))
         val showControls = mutableStateOf(true)
         setContent {

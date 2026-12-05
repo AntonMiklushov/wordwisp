@@ -692,7 +692,7 @@ class F115UpgradeTest {
         val engine = engines.getValue(language).value
         val legacy = releasedLevel(language, route)
         val fresh = when {
-            route.startsWith("daily:") -> engine.daily(2)
+            route.startsWith("daily:") -> engine.daily(Tier.MEDIUM, 2)
             route.startsWith("endless:") -> engine.endless(Tier.MEDIUM, lastIndex(language), 104)
             else -> {
                 val code = ShareCode.decode(route.substringAfter("custom:"))
@@ -834,7 +834,7 @@ class F115UpgradeTest {
             assertEquals(DailyStats(2, expectedTimes.size, 1, 1), stats)
             assertEquals(expectedTimes, times.sorted())
             assertEquals(GameResult(83, 1), store.result("daily:$day"))
-            val level = engines.getValue(language).value.daily(day)
+            val level = engines.getValue(language).value.daily(Tier.MEDIUM, day)
             val progress = store.progress("daily:$day", level)
             assertEquals(level.words.flatMap(Placed::cells).toSet(), progress.revealed)
             assertEquals(listOf(result.getString("shown"), result.getString("word")), progress.bonus)

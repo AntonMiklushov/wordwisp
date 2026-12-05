@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import android.media.AudioTrack
 import android.os.SystemClock
@@ -252,7 +253,7 @@ class F60SessionVerifyTest {
         val qualifiers = RuntimeEnvironment.getQualifiers()
         val fontScale = RuntimeEnvironment.getFontScale()
         val problems = mutableListOf<String>()
-        val board = app.assets.readEngine(language).daily(1)
+        val board = app.assets.readEngine(language).daily(Tier.MEDIUM, 1)
         val shape = board.words.flatMap(Placed::cells).toSet()
         val custom = "custom:${ShareCode.encode(shape, seed = 60, language = language)}"
         val gameStore = ProgressStore(prefs, language, bloomPrefs)
@@ -329,7 +330,7 @@ class F60SessionVerifyTest {
         for (language in listOf("en", "ru")) {
             check(prefs.edit().putString(LANGUAGE_KEY, language).commit())
             val gameStore = ProgressStore(prefs, language, bloomPrefs)
-            val board = app.assets.readEngine(language).daily(1)
+            val board = app.assets.readEngine(language).daily(Tier.MEDIUM, 1)
             ActivityScenario.launch(MainActivity::class.java).use {
                 tap("daily")
                 await("wheel")

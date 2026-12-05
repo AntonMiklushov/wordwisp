@@ -16,7 +16,7 @@ class F115EngineTest {
             val insults = gridWords("insult-$language.txt")
             assertTrue(insults.isNotEmpty() && never.containsAll(insults))
             assertTrue((never intersect previous).isNotEmpty())
-            val source = engine.daily(0)
+            val source = engine.daily(Tier.MEDIUM, 0)
             for (word in never + if (language == "en") setOf("dyke") else emptySet()) {
                 val accepted = word in previous && word !in insults && word != "dyke"
                 val emptyGrid = source.copy(wheel = word, words = emptyList())
@@ -148,7 +148,7 @@ object F115BoardSnapshot {
         for (language in listOf("en", "ru")) {
             val dir = File(args.single()).let { if (language == "en") it else it.resolve(language) }
             fun read(name: String) = dir.resolve("$name.bin").readBytes()
-            val engine = Engine(read("lexicon"), read("certified"), read("dailies"))
+            val engine = Engine(read("lexicon"), read("certified"))
             for (tier in Tier.entries) for (seed in 0 until 8) println(engine.endless(tier, seed, 987654321L))
             for (seed in 0 until 8) println((engine.custom(
                 (0..4).map { Cell(0, it) }.toSet(), seed,

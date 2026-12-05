@@ -1,8 +1,5 @@
 package com.miklushov.wordwisp.engine
 
-import java.security.MessageDigest
-import java.util.HexFormat
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,22 +35,5 @@ class RampTest {
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
-    }
-
-    @Test
-    fun firstSixtyDailiesAreRegenerated() {
-        val engine = shippedEngine()
-        val snapshot = (0..59).joinToString("\n") { day ->
-            val level = engine.daily(day)
-            listOf(
-                level.tier.name, level.wheel, level.root,
-                level.words.joinToString(",") { "${it.word}:${it.r}:${it.c}:${it.dir}" },
-                level.reveal.joinToString(",") { "${it.r}:${it.c}" },
-                level.autoFound.joinToString(","), level.difficulty.toRawBits(), level.step, level.ops,
-            ).joinToString("|")
-        }
-        val actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(snapshot.toByteArray()))
-        // The 0.6.5 snapshot predates the Medium-only archive.
-        assertNotEquals("Daily days 0–59", "cceb844254dbc80a99dd0fc29c77ab870b2c5dc29223bb2aa3993f4a866902f8", actual)
     }
 }

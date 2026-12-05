@@ -2,7 +2,6 @@ package com.miklushov.wordwisp.tools
 
 import com.google.gson.JsonParser
 import com.miklushov.wordwisp.engine.AssetBuilder
-import com.miklushov.wordwisp.engine.DailyAssetBuilder
 import java.io.DataInputStream
 import java.io.File
 import java.nio.file.Files
@@ -17,13 +16,13 @@ class F40BloomAssetsTest {
         .first { it.resolve("tools/data").isDirectory }
     private val assets = "app/src/main/assets"
     private val russianLexicon = "ru/lexicon.bin"
-    private val english = listOf("certified.bin", "dailies.bin", "lexicon.bin")
+    private val english = listOf("certified.bin", "lexicon.bin")
     // Owner ruling 2026-12-01: these words stay bonus-only in every mode.
     private val demoted = setOf("очко", "оргия", "кал", "рвота", "труп", "наркотик", "оспа", "попка")
     private val indexedBonus = "негр"
 
     @Test fun o5OnlyApprovedRussianChangesInThe065Release() {
-        // English lexicon and Dailies stay byte-identical. certified.bin may differ in both languages:
+        // The English lexicon stays byte-identical. certified.bin may differ in both languages:
         // owner decision 2026-12-01 widened Endless openings to 40 roots (covered by EndlessSaltOracleTest).
         for (name in english - "certified.bin") {
             assertArrayEquals(name, committed(BASE, name), committed("040f378", name))
@@ -54,7 +53,7 @@ class F40BloomAssetsTest {
             if ((row.flags xor actual.flags) and GROWABLE != 0) growableChanges++
         }
         assertArrayEquals("Russian bonus forms", base.bonusForms, current.bonusForms)
-        println("O5: 3 English assets byte-identical to d2e109c, ${base.rows.size} Russian rows checked, " +
+        println("O5: English lexicon byte-identical to d2e109c, ${base.rows.size} Russian rows checked, " +
             "${demoted.size} ANSWER demotions, 1 indexed bonus, $growableChanges GROWABLE changes")
     }
 
@@ -66,17 +65,14 @@ class F40BloomAssetsTest {
                 assertTrue("Missing $input", project.resolve(input).isDirectory)
                 assertTrue("Could not copy $input", project.resolve(input).copyRecursively(scratch.resolve(input)))
             }
-            val expected = (english + listOf(russianLexicon, "ru/certified.bin", "ru/dailies.bin"))
+            val expected = (english + listOf(russianLexicon, "ru/certified.bin"))
                 .associateWith { committed("HEAD", it) }
-            for (name in listOf("dailies.bin", "ru/dailies.bin")) {
-                assertEquals(name, 3650, DailyAssetBuilder(expected.getValue(name), russian = name.startsWith("ru/")).count)
-            }
 
             val cli = "com.miklushov.wordwisp.tools.MainKt"
             val classpath = listOf(Class.forName(cli), AssetBuilder::class.java, JsonParser::class.java, Unit::class.java)
                 .joinToString(File.pathSeparator) { File(it.protectionDomain.codeSource.location.toURI()).path }
             val generator = ProcessBuilder("${System.getProperty("java.home")}/bin/java", "-Xmx1g", "-cp", classpath,
-                cli, "--regenerate-dailies")
+                cli)
                 .directory(scratch).redirectErrorStream(true).start()
             val output = generator.inputStream.bufferedReader().use { it.readText() }
             println(output)
@@ -85,7 +81,7 @@ class F40BloomAssetsTest {
             for ((name, bytes) in expected) {
                 assertArrayEquals("Generated $name differs from HEAD", bytes, scratch.resolve("$assets/$name").readBytes())
             }
-            println("O5: all six generated assets match HEAD in ${(System.nanoTime() - start) / 1_000_000} ms")
+            println("O5: all four generated assets match HEAD in ${(System.nanoTime() - start) / 1_000_000} ms")
         } finally {
             scratch.deleteRecursively()
         }

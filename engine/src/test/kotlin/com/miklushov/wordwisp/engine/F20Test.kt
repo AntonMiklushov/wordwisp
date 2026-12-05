@@ -1,6 +1,5 @@
 package com.miklushov.wordwisp.engine
 
-import java.io.DataInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -23,25 +22,21 @@ class F20Test {
 
     @Test
     fun consecutiveDailiesUseDifferentLetterMultisets() {
-        val days = DataInputStream(asset("dailies.bin").inputStream()).use {
-            it.skipNBytes(6)
-            it.readUnsignedShort()
-        }
-        for (day in 1 until days) {
-            val previous = engine.daily(day - 1)
-            val current = engine.daily(day)
-            assertNotEquals("Dailies #$day and #${day + 1} (${previous.root}/${current.root})",
-                letterKey(previous.wheel), letterKey(current.wheel))
+        for (tier in Tier.entries) {
+            for ((previous, current) in dailySurvey("en", tier).zipWithNext()) {
+                assertNotEquals("$tier Dailies ${previous.root}/${current.root}",
+                    letterKey(previous.wheel), letterKey(current.wheel))
+            }
         }
     }
 
     @Test
     fun dailyKeepsArchaicWordsOutOfTheGrid() {
-        val level = engine.daily(6)
-        // Collins labels TWAIN archaic. WAIT is a current word from the same wheel.
-        val twain = engine.classify(level, "twain", emptySet())
-        assertFalse("Daily #7 ${level.root}; TWAIN is $twain, WAIT is ${engine.classify(level, "wait", emptySet())}",
-            twain is Trace.Grid)
+        // Collins labels TWAIN archaic.
+        for (tier in Tier.entries) for ((day, level) in dailySurvey("en", tier).withIndex()) {
+            assertFalse("$tier Daily #${day + 1} ${level.root} places TWAIN",
+                engine.classify(level, "twain", emptySet()) is Trace.Grid)
+        }
     }
 
     @Test

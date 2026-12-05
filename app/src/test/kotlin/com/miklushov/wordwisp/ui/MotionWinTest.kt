@@ -213,7 +213,7 @@ class MotionWinTest {
 
 internal fun Context.motionEngine(): Engine {
     fun asset(name: String) = assets.open("$name.bin").use { it.readBytes() }
-    return Engine(asset("lexicon"), asset("certified"), asset("dailies"))
+    return Engine(asset("lexicon"), asset("certified"))
 }
 
 internal fun ComposeUiTest.motionTag(tag: String) = onNodeWithTag(tag, useUnmergedTree = true)

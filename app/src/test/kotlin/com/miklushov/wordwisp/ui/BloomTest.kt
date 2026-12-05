@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
@@ -162,7 +163,7 @@ class BloomTest {
             val prefs = host.getSharedPreferences("bloom-oracle", Context.MODE_PRIVATE)
             check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").commit())
             fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
-            val engine = Engine(asset("lexicon"), asset("certified"), asset("dailies"))
+            val engine = Engine(asset("lexicon"), asset("certified"))
             val mounted = mutableStateOf(true)
             val clock = Clock(bloomLaunchDate.noonMillis(), bloomLaunchDate)
             setContent {
@@ -256,7 +257,7 @@ class BloomTest {
     private fun AndroidComposeUiTest<ComponentActivity>.completeDailyAndReadStats(engine: Engine): List<String> {
         click("daily")
         awaitBoard()
-        solve(engine.daily(0))
+        solve(engine.daily(Tier.MEDIUM, 0))
         home()
         val stats = readStats()
         assertEquals("1 Streak", text("stats-tile:streak"))

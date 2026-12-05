@@ -87,7 +87,7 @@ class F32PlayerTest {
 
     private fun chooseRussianWithEmptyListing(tag: String, mode: String) {
         check(assets.list("ru").isNullOrEmpty())
-        for (name in listOf("lexicon", "certified", "dailies")) {
+        for (name in listOf("lexicon", "certified")) {
             check(assets.open("ru/$name.bin").use { it.read() } >= 0)
         }
         app {
@@ -99,7 +99,7 @@ class F32PlayerTest {
 
     private fun staleDaily(active: Boolean) = russianApp(seed = { store ->
         val key = "daily:0"
-        store.rememberLevel(key, assets.readEngine("en").daily(0), route = key.takeIf { active })
+        store.rememberLevel(key, assets.readEngine("en").daily(Tier.MEDIUM, 0), route = key.takeIf { active })
     }) {
         waitUntilAtLeastOneExists(hasTestTag("home-screen") or hasTestTag("wheel"),
             timeoutMillis = 10_000, useUnmergedTree = true)

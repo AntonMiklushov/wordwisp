@@ -70,7 +70,7 @@ class BloomV2Test {
     @Test fun englishStagesMeetTheBloomV2Targets() = checkStages(shippedEngine())
 
     @Test fun russianStagesMeetTheBloomV2Targets() =
-        checkStages(Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"), asset("ru/dailies.bin")))
+        checkStages(Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin")))
 
     private fun checkStages(engine: Engine) {
         val added = Array(20) { mutableListOf<Int>() }

@@ -199,7 +199,7 @@ class BloomRegressionTest {
             android.provider.Settings.Global.putInt(host.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 1)
             check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").commit())
             fun asset(name: String) = host.assets.open("$name.bin").use { it.readBytes() }
-            val engine = Engine(asset("lexicon"), asset("certified"), asset("dailies"))
+            val engine = Engine(asset("lexicon"), asset("certified"))
             val mounted = mutableStateOf(true)
             val clock = Clock(wallStart, 100_000)
             setContent {
