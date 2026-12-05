@@ -159,6 +159,12 @@
         <item quantity="many">+%1$d бонусных слов</item>
         <item quantity="other">+%1$d бонусного слова</item>
     </plurals>
+    <plurals name="custom_bonus_count">
+        <item quantity="one">+%1$d бонус</item>
+        <item quantity="few">+%1$d бонуса</item>
+        <item quantity="many">+%1$d бонусов</item>
+        <item quantity="other">+%1$d бонуса</item>
+    </plurals>
     <plurals name="words_found">
         <item quantity="other">Найдено слов: %1$d из %2$d</item>
     </plurals>

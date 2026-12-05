@@ -402,7 +402,8 @@ private fun PuzzleScreen(
                         if (word.cells().any { it in progress.hinted }) "🟨" else "🟩"
                     }
                     val counts = listOfNotNull(
-                        pluralStringResource(R.plurals.bonus_count, progress.bonus.size, progress.bonus.size),
+                        pluralStringResource(if (code != null) R.plurals.custom_bonus_count else R.plurals.bonus_count,
+                            progress.bonus.size, progress.bonus.size),
                         // Custom always names its hints; Dailies solved before 0.6.2 may carry some.
                         pluralStringResource(R.plurals.hints, hints, hints).takeIf { code != null || hints > 0 })
                     if (code != null) {

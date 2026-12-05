@@ -154,6 +154,10 @@
         <item quantity="one">+%1$d bonus</item>
         <item quantity="other">+%1$d bonus</item>
     </plurals>
+    <plurals name="custom_bonus_count">
+        <item quantity="one">+%1$d bonus</item>
+        <item quantity="other">+%1$d bonus</item>
+    </plurals>
     <plurals name="words_found">
         <item quantity="one">%1$d of %2$d word found</item>
         <item quantity="other">%1$d of %2$d words found</item>
