@@ -20,7 +20,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.WeakHashMap
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -173,7 +172,18 @@ private val bloomFields = listOf("bloom-run", "bloom-confirmed", "bloom-top")
 private val bloomKeys = listOf("", "ru:").flatMap { prefix -> bloomFields.map { prefix + it } }
 private val bloomWrites = Mutex()
 // One generation in flight per board and language, also across Activity instances; other boards never wait.
-private val boardLoads = ConcurrentHashMap<String, Mutex>()
+private class BoardLoad { val lock = Mutex(); var users = 0 }
+private val boardLoads = HashMap<String, BoardLoad>()
+
+/** An entry lives while someone holds or awaits its lock. */
+private suspend fun <T> boardLoad(name: String, block: suspend () -> T): T {
+    val load = synchronized(boardLoads) { boardLoads.getOrPut(name, ::BoardLoad).also { it.users++ } }
+    try {
+        return load.lock.withLock { block() }
+    } finally {
+        synchronized(boardLoads) { if (--load.users == 0) boardLoads.remove(name) }
+    }
+}
 private val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 internal class ProgressStore(
@@ -375,13 +385,16 @@ internal class ProgressStore(
     }
     /** A Daily is made once, stored under [key] and kept: what was seen never changes. */
     suspend fun daily(engine: Engine, tier: Tier, day: Int, key: String) = board(key) { engine.daily(tier, day) }
+    // Locked and released off the caller's thread: a caller that is never resumed must not keep the lock.
     private suspend fun board(key: String, before: () -> Unit = {}, make: () -> Level): Level =
-        boardLoads.getOrPut(prefKey(key), ::Mutex).withLock {
-        withContext(Dispatchers.Default + NonCancellable) {
-            before()
-            level(key) ?: make().also { rememberLevel(key, it) }
+        withContext(Dispatchers.Default) {
+            boardLoad(prefKey(key)) {
+                withContext(NonCancellable) {
+                    before()
+                    level(key) ?: make().also { rememberLevel(key, it) }
+                }
+            }
         }
-    }
     // A route stored under another generator (a failed first start) counts as absent: Home.
     fun activeRoute() = if (prefs.getInt(GENERATOR_KEY, 0) == GEN_VERSION) read("active-board") { it } else null
     fun openBoard(route: String) = inSession { prefs.edit().putString(prefKey("active-board"), route).apply() }
