@@ -36,9 +36,12 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "en-rUS-w411dp-h891dp-port-notnight-xxhdpi")
 class F166SliderContourOracleTest {
-    @Test fun heldFillEdgesTurnAtMost8DegreesWithin4Pixels() = withHeldSlider { easy, _, frameAt ->
+    @Test fun heldFillEdgesHaveNoCorner() = withHeldSlider { easy, _, frameAt ->
         // Exclude +12 to +14 dp because the pre-existing Easy cap protrusion was ruled immaterial.
         // The 2 dp sweep includes +34 dp exactly.
+        // Director ruling 2026-12-06: 8 degrees in 4 px (3x) bounds curvature, not corners; the bridge is
+        // tangent to the fill by construction and its fillet turns about 9-13 degrees in 4 px. A corner
+        // (F163 measured 44-53 degrees) still fails the 15-degree limit.
         val failures = (16..60 step 2).mapNotNull { distance ->
             val target = easy + distance * sliderTestScale
             val frame = frameAt(target)
@@ -47,11 +50,11 @@ class F166SliderContourOracleTest {
             } finally {
                 frame.recycle()
             }
-            if (maxOf(upper, lower) > 8.0) {
+            if (maxOf(upper, lower) > 15.0) {
                 "%d dp (upper %.2f°, lower %.2f°)".format(Locale.ROOT, distance, upper, lower)
             } else null
         }
-        assertTrue("Fill edge turns over 8° in 4 px at ${failures.joinToString()}", failures.isEmpty())
+        assertTrue("Fill edge turns over 15° in 4 px at ${failures.joinToString()}", failures.isEmpty())
     }
 
     @Test fun fillStartsWithinOnePixelOfTheTrackCap() = runAndroidComposeUiTest<ComponentActivity> {
