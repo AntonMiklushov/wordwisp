@@ -158,6 +158,14 @@ internal fun PlayArea(
             currentFeedback(Beat.Select, selection.lastIndex)
         }
     }
+    fun growCap(point: Offset) {
+        val first = selection.firstOrNull() ?: return
+        if (cap.entranceFinished || cap.entrance != null ||
+            (drawnCenters[first] - point).getDistanceSquared() <= capExposure * capExposure) return
+        val entrance = Animatable(.04f)
+        cap.entrance = entrance
+        scope.launch { entrance.animateTo(1f, capGrowth) }
+    }
     fun withSelection(action: () -> Unit): Boolean {
         if (!currentAcceptsInput() || selection.isEmpty()) return false
         action()
@@ -432,6 +440,7 @@ internal fun PlayArea(
                 // A held finger stays where it is in the window while the wheel moves under it.
                 finger = finger?.minus(at - wheelOrigin)
                 wheelOrigin = at
+                if (!currentTapMode) finger?.let(::growCap)
             }.pointerInput(inputEnabled) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -442,13 +451,6 @@ internal fun PlayArea(
                     fun dragRadius(slot: Int) = if (slot == first) startDragHit else dragHit
                     fun dragHitAt(point: Offset, allowance: Float = 1.3f) =
                         hitAt(point, visibleSlots) { allowance * dragRadius(it) }
-                    fun growCap(point: Offset) {
-                        if (cap.entranceFinished || cap.entrance != null ||
-                            (drawnCenters[first] - point).getDistanceSquared() <= capExposure * capExposure) return
-                        val entrance = Animatable(.04f)
-                        cap.entrance = entrance
-                        scope.launch { entrance.animateTo(1f, capGrowth) }
-                    }
                     dismissed = null
                     finger = down.position
                     var dragging = !currentTapMode
@@ -473,14 +475,9 @@ internal fun PlayArea(
                                 dragging = true
                                 startTrace(first)
                             }
-                            if (dragging && (centers !== previousCenters || origin != previousOrigin)) {
-                                // Avoid sweeping from a pre-resize finger position.
-                                dwell?.cancel()
-                                if (point.position != point.previousPosition)
-                                    hitAt(point.position, visibleSlots)?.let {
-                                        if ((drawnCenters[it] - point.position).getDistance() <= dragRadius(it)) select(it)
-                                    }
-                            } else if (dragging) {
+                            if (dragging) {
+                                val resized = centers !== previousCenters || origin != previousOrigin
+                                if (resized) dwell?.cancel()
                                 val positions = drawnCenters
                                 point.segments { from, to ->
                                     val move = to - from
@@ -495,6 +492,10 @@ internal fun PlayArea(
                                         }
                                     }
                                 }
+                                if (resized && point.position != point.previousPosition)
+                                    hitAt(point.position, visibleSlots)?.let {
+                                        if ((drawnCenters[it] - point.position).getDistance() <= dragRadius(it)) select(it)
+                                    }
                             }
                             val slot = if (dragging) dragHitAt(point.position) else null
                             val movingAway = slot?.let {
