@@ -17,7 +17,8 @@ object BloomRules {
     private val base = intArrayOf(10, 25, 40, 55, 75, 95)
 
     /** HP lost per second at [stage]. A full bar lasts 300 s at stage 1. */
-    fun drainPerSecond(stage: Int): Double = (1 + 2.5 * ln(stage.toDouble())) / 300.0
+    fun drainPerSecond(stage: Int, tier: Tier = Tier.MEDIUM): Double =
+        (1 + 2.5 * ln(stage.toDouble())) / 300.0 * doubleArrayOf(0.7, 1.0, 1.25, 1.5)[tier.ordinal]
 
     /** HP gain of a grid word, or with [bonus] of an off-grid answer-list word. */
     fun restore(length: Int, bonus: Boolean, stage: Int): Double =
@@ -51,11 +52,12 @@ data class BloomRun(
     val hp: Double, val flow: Double, val at: Long,
     val score: Int, val found: Set<String>, val solved: Set<Int>,
     val words: Int, val longest: String, val bestFlow: Double, val ended: Long?,
+    val tier: Tier = Tier.MEDIUM,
 ) {
     /** State at [now]: drains HP and decays flow (time constant 10 s); ends the run when HP hits 0. */
     fun advance(now: Long): BloomRun {
         if (ended != null || now < at || (now == at && hp > 0.0)) return this
-        val rate = BloomRules.drainPerSecond(stage.stage)
+        val rate = BloomRules.drainPerSecond(stage.stage, tier)
         val ticksPerSecond = 1_000.0 * PICOSECONDS_PER_MS
         val untilEmpty = (hp / rate * ticksPerSecond).roundToLong()
         val deadline = (untilEmpty + PICOSECONDS_PER_MS - 1) / PICOSECONDS_PER_MS
@@ -98,7 +100,7 @@ data class BloomRun(
         }
         val foundHere = if (grid == null) found + text else found + (solvedHere - solved).map { stage.words[it].word }
         val cleared = grid != null && solvedHere.size == stage.words.size
-        val next = if (cleared) engine.bloomNext(seed, stage) else stage
+        val next = if (cleared) engine.bloomNext(seed, stage, tier) else stage
         if (cleared) points += BloomRules.stageClear(stage.stage, hp)
         return run.copy(stage = next, hp = hp, flow = flow, score = score + points, found = foundHere,
             solved = if (cleared) next.words.indices.filterTo(HashSet()) { next.words[it].word !in next.added } else solvedHere,
@@ -107,7 +109,7 @@ data class BloomRun(
     }
 
     companion object {
-        fun start(engine: Engine, seed: Long, now: Long): BloomRun =
-            BloomRun(seed, engine.bloomStart(seed), now, 0.5, 0.0, now, 0, emptySet(), emptySet(), 0, "", 0.0, null)
+        fun start(engine: Engine, seed: Long, now: Long, tier: Tier = Tier.MEDIUM): BloomRun =
+            BloomRun(seed, engine.bloomStart(seed, tier), now, 0.5, 0.0, now, 0, emptySet(), emptySet(), 0, "", 0.0, null, tier)
     }
 }

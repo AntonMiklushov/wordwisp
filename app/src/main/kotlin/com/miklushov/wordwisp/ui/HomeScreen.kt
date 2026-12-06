@@ -92,7 +92,7 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
         remember(store, key) { store.started(key) } -> stringResource(R.string.continue_game)
         else -> stringResource(R.string.play)
     }
-    val best = remember(store) { store.bloomScores().firstOrNull()?.score }
+    val best = remember(store, difficulty) { store.bloomScores(difficulty).firstOrNull()?.score }
     val dark = LocalGameSettings.current.dark()
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(entrance) { entrance.animateTo(1f, tween(240, easing = LinearEasing)) }
@@ -281,7 +281,9 @@ private fun ModeTile(name: String, label: Int, detail: String?, p: Palette, dark
         HomeGlyph(name, p.tileGlyph(dark), Modifier.size(60.dp))
         Column(Modifier.padding(top = 8.dp)) {
             Label(stringResource(label), 20, p.ink, bold = true, multiline = true, autoSize = WholeWords(20))
-            if (detail != null) Label(detail, 13, p.tileDetail, multiline = true, autoSize = WholeWords(13))
+            Crossfade(detail, animationSpec = tween(145)) {
+                if (it != null) Label(it, 13, p.tileDetail, multiline = true, autoSize = WholeWords(13))
+            }
         }
     }
 }

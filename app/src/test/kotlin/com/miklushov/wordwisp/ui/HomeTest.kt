@@ -146,6 +146,8 @@ class HomeTest {
                 failures += "Endless should show next $tier level $level: $labels"
             }
         }
+        // The legacy 925 is a Medium record, and the loop above leaves the slider on Expert.
+        f101SelectTier(Tier.MEDIUM)
         val bloom = find("mode:bloom")?.subtree().orEmpty().flatMap { it.text() }
         if (bloom.none { Regex("\\b925\\b").containsMatchIn(it) }) failures += "Bloom should show personal best 925: $bloom"
         assertTrue(failures.joinToString("\n"), failures.isEmpty())

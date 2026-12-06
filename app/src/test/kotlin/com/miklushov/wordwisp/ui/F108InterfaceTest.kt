@@ -72,7 +72,8 @@ class F108InterfaceTest {
             val host = requireNotNull(activity)
             val store = ProgressStore(prefs, "en", host.bloomPreferences(prefs))
             val engine = host.assets.readEngine("en")
-            seedBloom(store, BloomRun.start(engine, seed = 60L, now = 1000L), ended = true)
+            // Each tier keeps its own best, so every slider stop needs its own record.
+            for (tier in Tier.entries) seedBloom(store, BloomRun.start(engine, 60L, 1000L, tier), ended = true)
             f101App(prefs)
             for (tier in Tier.entries) {
                 f101SelectTier(tier)
@@ -561,7 +562,8 @@ class F108InterfaceTest {
 
     private fun seedBloom(store: ProgressStore, run: BloomRun, ended: Boolean): BloomSave {
         val scored = run.copy(hp = .1, score = 175)
-        val at = if (ended) 41_000L else 1000L
+        // 0.1 HP lasts 30 s at Medium and longer on Easy; the Medium value stays 41 s.
+        val at = if (ended) 11_000L + kotlin.math.ceil(scored.hp / com.miklushov.wordwisp.engine.BloomRules.drainPerSecond(1, run.tier) * 1000).toLong() else 1000L
         val save = BloomSave(if (ended) scored.advance(at) else scored, Stamp(at, at, 42))
         assertNotNull(runBlocking { store.saveBloom(save, ended, null) })
         return save

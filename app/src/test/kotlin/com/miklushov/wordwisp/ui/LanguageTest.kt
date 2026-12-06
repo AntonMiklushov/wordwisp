@@ -225,7 +225,8 @@ class LanguageTest {
                 .putStringSet("daily:completed", setOf("0"))
                 .putStringSet("daily:clean", setOf("0"))
                 .putString("result:daily:0", "[31,1]")
-                .putString("bloom-top", """[[925,"2026-11-30"]]""")
+                // The home slider rests on Easy here, and each tier keeps its own best.
+                .putString("bloom-top:easy", """[[925,"2026-11-30"]]""")
         },
     ) { app ->
         assertHomeProgress("English legacy", 4, 1, 925)
@@ -419,7 +420,10 @@ class LanguageTest {
     private fun ComposeUiTest.startBloom(app: Session): BloomRun {
         click("mode:bloom")
         await("wheel")
-        return BloomRun.start(app.engine, app.clock.value, app.clock.value)
+        // The app starts its run at the slider's saved tier.
+        val saved = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getSharedPreferences("language-oracle", android.content.Context.MODE_PRIVATE).getString("difficulty", null)
+        return BloomRun.start(app.engine, app.clock.value, app.clock.value, Tier.entries.firstOrNull { it.name == saved } ?: Tier.MEDIUM)
     }
 
     private fun ComposeUiTest.finishBloom(app: Session, start: BloomRun, words: Int): BloomRun {

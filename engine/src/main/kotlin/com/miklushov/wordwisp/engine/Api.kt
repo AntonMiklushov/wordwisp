@@ -56,8 +56,8 @@ class Engine(lexicon: ByteArray, certified: ByteArray) {
     private val lex = Lexicon(lexicon)
     val language: String get() = if (lex.alphabet == Alphabet.RUSSIAN) "ru" else "en"
     private val pools = readCertified(certified, lex)
-    private val bloom by lazy { Bloom(lex) }
-    private var nextBloom: Pair<Pair<Long, BloomStage>, Lazy<BloomStage>>? = null
+    private val blooms = Tier.entries.map { tier -> lazy { Bloom(lex, tier) } }
+    private var nextBloom: Pair<Triple<Long, BloomStage, Tier>, Lazy<BloomStage>>? = null
 
     fun endless(tier: Tier, index: Int): Level = endless(tier, index, 0L)
 
@@ -83,12 +83,12 @@ class Engine(lexicon: ByteArray, certified: ByteArray) {
     ) { 0 }
     fun shapeErrors(shape: Set<Cell>): List<ShapeError> = findShapeErrors(shape)
     fun custom(shape: Set<Cell>, seed: Int): CustomResult = customFill(lex, shape, seed)
-    fun bloomStart(seed: Long): BloomStage = bloom.start(seed)
-    fun bloomNext(seed: Long, prev: BloomStage): BloomStage {
-        val key = seed to prev
+    fun bloomStart(seed: Long, tier: Tier = Tier.MEDIUM): BloomStage = blooms[tier.ordinal].value.start(seed)
+    fun bloomNext(seed: Long, prev: BloomStage, tier: Tier = Tier.MEDIUM): BloomStage {
+        val key = Triple(seed, prev, tier)
         val next = synchronized(this) {
             nextBloom?.takeIf { it.first == key }?.second
-                ?: lazy { bloom.next(seed, prev) }.also { nextBloom = key to it }
+                ?: lazy { blooms[tier.ordinal].value.next(seed, prev) }.also { nextBloom = key to it }
         }
         return next.value
     }

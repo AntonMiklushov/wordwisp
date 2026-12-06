@@ -255,7 +255,7 @@ internal fun App(
                             } else open(destination)
                         } }
                         "bloom" -> WithEngine(engineResult, R.string.bloom_unavailable) { engine ->
-                            BloomScreen(engine, store, now, monotonic, bootCount, home) { open("home", dismissBloom = true) }
+                            BloomScreen(engine, store, now, monotonic, bootCount, home, { open("home", dismissBloom = true) }, difficulty)
                         }
                         "custom" -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine -> CustomScreen(engine, onPlay = { level, code ->
                             val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"

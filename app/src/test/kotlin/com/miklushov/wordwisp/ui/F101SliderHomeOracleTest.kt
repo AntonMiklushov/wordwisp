@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.miklushov.wordwisp.ENDLESS_SALT_KEY
 import com.miklushov.wordwisp.GameProgress
 import com.miklushov.wordwisp.ProgressStore
+import com.miklushov.wordwisp.engine.BloomRules
 import com.miklushov.wordwisp.engine.ShareCode
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.launchDate
@@ -136,7 +137,8 @@ class F101SliderHomeOracleTest {
                 if (tag in listOf("daily", "mode:bloom")) waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000)
                 checkHue(screen, hue)
                 if (tag == "mode:bloom") {
-                    runOnIdle { millis.longValue += 180_000L }
+                    // Stage 1 starts at 0.5 HP; expiry takes 0.5 / drain seconds in this tier, plus the old 30 s margin.
+                    runOnIdle { millis.longValue += (500 / BloomRules.drainPerSecond(1, Tier.entries[index])).toLong() + 30_000L }
                     waitUntilAtLeastOneExists(hasTestTag("bloom-result"), 5_000)
                     checkHue("Bloom result", hue)
                 }

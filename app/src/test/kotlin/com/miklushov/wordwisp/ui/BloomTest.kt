@@ -49,7 +49,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-internal fun BloomRun.msUntilEmpty() = ceil(hp / BloomRules.drainPerSecond(stage.stage) * 1_000).toLong()
+internal fun BloomRun.msUntilEmpty() = ceil(hp / BloomRules.drainPerSecond(stage.stage, tier) * 1_000).toLong()
 
 private val bloomLaunchDate = LocalDate.of(2026, 11, 30)
 private fun LocalDate.noonMillis() = atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()

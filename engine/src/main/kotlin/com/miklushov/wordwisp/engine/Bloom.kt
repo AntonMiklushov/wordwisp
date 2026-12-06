@@ -20,11 +20,20 @@ private val englishRules = Rules(
 // words, each with at most 4 × 4 candidate crossings on the initial word.
 private const val START_MOVES = 48 * 16
 
-internal class Bloom(private val lex: Lexicon) {
+// Easy scales the rank schedule by 3/5; Hard allows RARE words and Expert also prefers them.
+internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MEDIUM) {
     private val russian = lex.alphabet == Alphabet.RUSSIAN
-    private val ranks = if (russian) intArrayOf(17_000, 25_000, 32_000, 40_000, 40_000)
-        else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
-    private val bloomRules = if (russian) englishRules.copy(rank = ranks[0], rootRank = 12_000) else englishRules
+    private val easy = if (tier == Tier.EASY) 3 else 5
+    private fun scaled(rank: Int) = rank * easy / 5
+    private val ranks = (if (russian) intArrayOf(17_000, 25_000, 32_000, 40_000, 40_000)
+        else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)).map(::scaled).toIntArray()
+    private val bloomRules = (if (russian) englishRules.copy(rank = ranks[0], rootRank = scaled(12_000)) else englishRules).let {
+        when (tier) {
+            Tier.HARD -> it.copy(classic = false, rareBonus = 0.01)
+            Tier.EXPERT -> it.copy(classic = false, rare = 1, rareBonus = 10.0)
+            else -> it
+        }
+    }
     private val alphabet = lex.alphabet.letters
     private val pairs = alphabet.flatMap { a -> (a..alphabet.last).map { b -> "$a$b" } }
     // Not byKey: a wheel may be growable through a form, which no grid holds.

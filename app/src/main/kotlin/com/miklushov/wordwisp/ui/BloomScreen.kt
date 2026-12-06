@@ -43,7 +43,7 @@ private const val TICK_MS = 250L
 @Composable
 internal fun BloomScreen(
     engine: Engine, store: ProgressStore, now: () -> Long, monotonic: () -> Long, bootCount: () -> Int?,
-    home: () -> Unit, dismiss: () -> Unit,
+    home: () -> Unit, dismiss: () -> Unit, tier: Tier = Tier.MEDIUM,
 ) {
     val menu = remember { GameMenuState() }
     var restarting by remember { mutableStateOf(false) }
@@ -64,7 +64,7 @@ internal fun BloomScreen(
         val loaded = withContext(Dispatchers.Default) {
             runCatching {
                 val saved = store.bloom()
-                (saved ?: BloomSave(BloomRun.start(engine, start.wall, start.wall), start)) to (saved == null)
+                (saved ?: BloomSave(BloomRun.start(engine, start.wall, start.wall, tier), start)) to (saved == null)
             }
         }
         val (initial, fresh) = loaded.getOrElse { failed = true; return@LaunchedEffect }
@@ -103,7 +103,7 @@ internal fun BloomScreen(
             if (input.restart) {
                 val stamp = clock()
                 val seed = if (stamp.wall == run.seed) stamp.wall + 1 else stamp.wall
-                val freshRun = withContext(Dispatchers.Default) { BloomRun.start(engine, seed, stamp.wall) }
+                val freshRun = withContext(Dispatchers.Default) { BloomRun.start(engine, seed, stamp.wall, tier) }
                 points.value = Points()
                 hpGain.value = null
                 restarted = true
@@ -250,7 +250,7 @@ private fun BloomContent(
             ShareMenu(p, stringResource(R.string.bloom_share, run.score, stage, words), main = false)
             ActionTile("bloom-again", "restart", stringResource(R.string.bloom_again), p, main = true, onClick = again)
         }) {
-            val scores = remember(run) { store.bloomScores() }
+            val scores = remember(run) { store.bloomScores(run.tier) }
             Label((run.score * entrance.value.phase(0, 0f)).roundToInt().toString(), 30, p.ink, Modifier.testTag("score"), bold = true)
             Label(stringResource(R.string.bloom_best, scores.firstOrNull()?.score ?: run.score), 18, p.muted, Modifier.testTag("best"))
             if (save.personalBest) {

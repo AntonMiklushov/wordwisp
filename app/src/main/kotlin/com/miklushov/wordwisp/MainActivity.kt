@@ -177,7 +177,9 @@ internal data class BloomScore(val score: Int, val date: String)
 private fun BloomRun.scoreEntry() = BloomScore(score,
     Instant.ofEpochMilli(checkNotNull(ended)).atZone(ZoneId.systemDefault()).toLocalDate().toString())
 
-private val bloomFields = listOf("bloom-run", "bloom-confirmed", "bloom-top")
+/** Medium keeps the 0.6.5 key, so its scores need no migration; the other tiers add a suffix, which "bloom-" still marks as progress. */
+private fun topKey(tier: Tier) = if (tier == Tier.MEDIUM) "bloom-top" else "bloom-top:${tier.name.lowercase()}"
+private val bloomFields = listOf("bloom-run", "bloom-confirmed") + Tier.entries.map(::topKey)
 private val bloomKeys = listOf("", "ru:").flatMap { prefix -> bloomFields.map { prefix + it } }
 private val bloomWrites = Mutex()
 // One generation in flight per board and language, also across Activity instances; other boards never wait.
@@ -256,7 +258,7 @@ internal class ProgressStore(
                 bloomEdit.putBoolean("migrated", true)
                 legacy.forEach(edit::remove)
                 if (bloom["migrated"] != true) for (key in legacy) {
-                    if (key.endsWith("bloom-top") && key !in bloom) bloomEdit.putString(key, board[key] as? String)
+                    if ("bloom-top" in key && key !in bloom) bloomEdit.putString(key, board[key] as? String)
                 }
             }
             val now by lazy(clock)
@@ -575,8 +577,8 @@ internal class ProgressStore(
     }
 
     /** Throws when the scores cannot be read; [bloomScores] shows none instead. */
-    fun readBloomScores() = synchronized(prefs) { decodeScores(bloomFile.getString(prefKey("bloom-top"), null)) }
-    fun bloomScores() = runCatching { readBloomScores() }.getOrDefault(emptyList())
+    fun readBloomScores(tier: Tier = Tier.MEDIUM) = synchronized(prefs) { decodeScores(bloomFile.getString(prefKey(topKey(tier)), null)) }
+    fun bloomScores(tier: Tier = Tier.MEDIUM) = runCatching { readBloomScores(tier) }.getOrDefault(emptyList())
 
     suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
         bloomWrites.withLock {
@@ -635,14 +637,14 @@ internal class ProgressStore(
         if (run?.run?.ended != null) return
         val current = decodeBloom(read(prefKey("bloom-confirmed"))) ?: run ?: return
         val ended = if (current.run.ended != null) current.run else current.run.advance(current.time(clock()))
-        if (ended.ended != null) edit.recordBloom(ended, decodeScores(read(prefKey("bloom-top"))))
+        if (ended.ended != null) edit.recordBloom(ended, decodeScores(read(prefKey(topKey(ended.tier)))))
     }
 
     private fun SharedPreferences.Editor.dropBloom() = remove(prefKey("bloom-run")).remove(prefKey("bloom-confirmed"))
 
     private fun SharedPreferences.Editor.recordBloom(run: BloomRun, top: List<BloomScore>) {
         val scores = (top + run.scoreEntry()).sortedByDescending { it.score }.take(10)
-        putString(prefKey("bloom-top"), JSONArray(scores.map { json(it.score, it.date) }).toString())
+        putString(prefKey(topKey(run.tier)), JSONArray(scores.map { json(it.score, it.date) }).toString())
     }
 
     private fun decodeScores(text: String?) = decodeArray(text) {
@@ -654,7 +656,7 @@ internal class ProgressStore(
     private fun writeBloom(
         state: BloomSave, record: Boolean, durable: Boolean = true, consume: Boolean = false,
     ): BloomSave? {
-        val top = if (record) decodeScores(bloomValue("bloom-top")) else emptyList()
+        val top = if (record) decodeScores(bloomValue(topKey(state.run.tier))) else emptyList()
         val save = state.copy(personalBest = state.personalBest ||
             (record && state.run.score > (top.firstOrNull()?.score ?: 0)))
         val file = bloomFile
@@ -754,15 +756,17 @@ internal fun Level.encode() = json(tier.name, wheel, root, words.packWords(), re
 
 private fun BloomSave.pack() = with(run) {
     json(seed, stage.pack(), startedAt, hp, flow, at, score, JSONArray(found), JSONArray(solved),
-        words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest)
+        words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest, tier.name)
 }
 
 private fun JSONArray.bloomSave(): BloomSave {
     val run = BloomRun(getLong(0), getJSONArray(1).bloomStage(), getLong(2), getDouble(3), getDouble(4),
         getLong(5), getInt(6), getJSONArray(7).strings().toSet(), getJSONArray(8).ints().toSet(),
-        getInt(9), getString(10), getDouble(11), if (isNull(12)) null else getLong(12))
+        getInt(9), getString(10), getDouble(11), if (isNull(12)) null else getLong(12),
+        // A save without a tier is from 0.6.5 or the first 0.7 builds: Medium.
+        if (length() > 18) Tier.valueOf(getString(18)) else Tier.MEDIUM)
     val stage = run.stage
-    require(stage.stage > 0 && BloomRules.drainPerSecond(stage.stage).isFinite() && stage.wheel.isWord(4))
+    require(stage.stage > 0 && BloomRules.drainPerSecond(stage.stage, run.tier).isFinite() && stage.wheel.isWord(4))
     require(stage.words.size in 1..80 && stage.words.all {
         it.word.isWord(3) && it.dir in 0..1 && it.r in -100_000..100_000 && it.c in -100_000..100_000
     })

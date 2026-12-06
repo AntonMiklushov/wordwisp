@@ -26,10 +26,13 @@ internal data class Rules(
         return length >= minLen && !lex.has(id, RARE) && allows(lex, id, if (length >= 5) 12_000 else 5_000)
     }
 
-    fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean =
-        // On the rare tiers they are grid words whatever their frequency rank or spelling-list size.
-        if (lex.has(id, RARE) && !(classic && lex.classic(id))) rare > 0 else lex.answerRank(id, russianPrimary) in 1..rankCap &&
+    fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean {
+        val common = lex.answerRank(id, russianPrimary) in 1..rankCap &&
             (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl))
+        // On the rare tiers they are grid words whatever their frequency rank or spelling-list size;
+        // a bonus without [rare] (Bloom Hard) only lets them compete under the ordinary cap.
+        return if (lex.has(id, RARE) && !(classic && lex.classic(id))) rare > 0 || (rareBonus > 0 && common) else common
+    }
 }
 
 internal val Tier.rules: Rules get() = tiers[ordinal]
