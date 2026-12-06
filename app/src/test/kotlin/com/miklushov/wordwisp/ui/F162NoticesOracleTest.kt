@@ -51,15 +51,35 @@ class F162NoticesFileOracleTest {
     }
 
     @Test fun proseHasNoHardWraps() {
+        val email = Regex("""\S+@\S+""")
         val wraps = asset.readLines().zipWithNext().mapIndexedNotNull { index, (line, next) ->
             val last = line.lastOrNull()
             val continuation = next.trimStart()
             if (last != null && (last.isLetterOrDigit() || last == ',' || last == '-') &&
                 !continuation.startsWith("http") && !continuation.startsWith("<") &&
+                !email.matches(continuation.trimEnd()) &&
                 continuation.firstOrNull()?.isLowerCase() == true
             ) "${index + 1}/${index + 2}: '${line.takeLast(48)}' / '${next.take(48)}'" else null
         }
         assertTrue("${wraps.size} hard-wrap candidates. First: ${wraps.take(3)}", wraps.isEmpty())
+    }
+
+    @Test fun intentionalLineBreaksAreKept() {
+        val groups = listOf(
+            listOf("Grady Ward", "3449 Martha Ct.", "Arcata, CA  95521-4884"),
+            listOf("grady@netcom.com", "grady@northcoast.com"),
+            listOf(
+                "OpenCorpora dictionary, revision 417127, © OpenCorpora contributors.",
+                "https://opencorpora.org/",
+                "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)."
+            ),
+            listOf("https://kaikki.org/ruwiktionary/rawdata.html", "https://ru.wiktionary.org/wiki/"),
+            listOf(gplTitle, "Version 3, 29 June 2007")
+        )
+        val lines = asset.readLines().map { it.trim().removePrefix("# ").trimStart() }
+        for (group in groups) {
+            assertTrue("Expected consecutive separate lines: $group", lines.asSequence().windowed(group.size).any { it == group })
+        }
     }
 
     private fun tokens(text: String) = text.lineSequence()
