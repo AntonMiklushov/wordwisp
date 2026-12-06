@@ -37,6 +37,24 @@ private val dashRule = Regex("-+")
 private val whitespace = Regex("[\\s\\p{Z}]+")
 private val SemanticsNode.texts get() = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
 
+internal fun assertNoProseHardWraps(lines: List<String>) {
+    val protected = ProtectedNoticeBlock.entries.map { it.rangeIn(lines) }
+    val email = Regex("""\S+@\S+""")
+    val wraps = lines.zipWithNext().mapIndexedNotNull { index, (line, next) ->
+        if (protected.any { index in it && index + 1 in it }) return@mapIndexedNotNull null
+        val last = line.lastOrNull()
+        val continuation = next.trimStart()
+        val lowercaseContinuation = last != null && (last.isLetterOrDigit() || last == ',' || last == '-') &&
+            continuation.firstOrNull()?.isLowerCase() == true &&
+            !continuation.startsWith("http") && !email.matches(continuation.trimEnd())
+        val sectionReference = line.trimEnd().endsWith(" section") && continuation.firstOrNull()?.isDigit() == true
+        if (lowercaseContinuation || sectionReference) {
+            "${index + 1}/${index + 2}: '${line.takeLast(48)}' / '${next.take(48)}'"
+        } else null
+    }
+    assertTrue("${wraps.size} hard-wrap candidates. First: ${wraps.take(3)}", wraps.isEmpty())
+}
+
 class F162NoticesFileOracleTest {
     private val asset = File("src/main/assets/NOTICES.txt")
 
@@ -50,19 +68,7 @@ class F162NoticesFileOracleTest {
         println("${actual.size} licence tokens match 0904164 in order")
     }
 
-    @Test fun proseHasNoHardWraps() {
-        val email = Regex("""\S+@\S+""")
-        val wraps = asset.readLines().zipWithNext().mapIndexedNotNull { index, (line, next) ->
-            val last = line.lastOrNull()
-            val continuation = next.trimStart()
-            if (last != null && (last.isLetterOrDigit() || last == ',' || last == '-') &&
-                !continuation.startsWith("http") && !continuation.startsWith("<") &&
-                !email.matches(continuation.trimEnd()) &&
-                continuation.firstOrNull()?.isLowerCase() == true
-            ) "${index + 1}/${index + 2}: '${line.takeLast(48)}' / '${next.take(48)}'" else null
-        }
-        assertTrue("${wraps.size} hard-wrap candidates. First: ${wraps.take(3)}", wraps.isEmpty())
-    }
+    @Test fun proseHasNoHardWraps() = assertNoProseHardWraps(asset.readLines())
 
     @Test fun intentionalLineBreaksAreKept() {
         val groups = listOf(
