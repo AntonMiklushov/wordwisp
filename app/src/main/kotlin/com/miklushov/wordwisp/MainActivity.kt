@@ -649,6 +649,11 @@ internal class ProgressStore(
                 inSession {
                     val current = visible ?: savedBloom() ?: return@inSession
                     if (current.run.ended != null) return@inSession
+                    // An outlived chaotic run is banked by its one resolution only, whether visible or saved.
+                    if (current.outlived()) {
+                        resolveChaotic()
+                        return@inSession
+                    }
                     // A run is recorded once: not again when an earlier end of it has already left the saved run.
                     if (onlyIfSaved && savedBloom()?.run?.let { it.seed == current.run.seed && it.ended == null } != true)
                         return@inSession
