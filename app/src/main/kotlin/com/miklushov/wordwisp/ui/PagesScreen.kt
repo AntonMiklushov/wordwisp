@@ -9,6 +9,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -241,5 +244,24 @@ private fun PageTile(
         verticalArrangement = Arrangement.SpaceBetween) {
         HomeGlyph(icon, glyph, Modifier.size(iconSize.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
+    }
+}
+
+/** The licence file as paragraphs split on blank lines; a `# ` paragraph is a heading, dash rules are hidden. */
+@Composable
+internal fun NoticesBody(text: String, p: Palette) {
+    val paragraphs = remember(text) {
+        text.split("\n\n").map { it.lines().filterNot { l -> l.isNotEmpty() && l.all { c -> c == '-' } }.joinToString("\n").trim() }
+            .flatMap { if (it.startsWith("# ")) it.split("\n", limit = 2) else listOf(it) }.filter { it.isNotEmpty() }
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { Label(stringResource(R.string.notices_intro), 15, p.muted, multiline = true) }
+        items(paragraphs) {
+            val heading = it.startsWith("# ")
+            Label(if (heading) it.drop(2) else it, if (heading) 19 else 15, p.ink,
+                Modifier.padding(top = if (heading) 28.dp else 10.dp).fillMaxWidth()
+                    .then(if (heading) Modifier.semantics { heading() } else Modifier),
+                bold = heading, multiline = true)
+        }
     }
 }

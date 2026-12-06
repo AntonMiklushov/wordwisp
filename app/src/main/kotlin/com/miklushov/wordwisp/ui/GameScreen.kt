@@ -288,10 +288,9 @@ internal fun App(
                                 Label(stringResource(R.string.offline), 16, palette.ink, multiline = true)
                             }
                         }
-                        "notices" -> Page("notices", palette, stringResource(R.string.licences), home) {
+                        "notices" -> Page("notices", palette, stringResource(R.string.licences), home, scroll = false) {
                             Arriving(notices?.getOrNull(), R.string.notices_unavailable.takeIf { notices?.isFailure == true }) {
-                                Label(stringResource(R.string.notices_intro) + "\n\n" + it, 14, palette.ink,
-                                    Modifier.fillMaxWidth(), multiline = true)
+                                NoticesBody(it, palette)
                             }
                         }
                         else -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine ->

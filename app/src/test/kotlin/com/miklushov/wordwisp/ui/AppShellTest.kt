@@ -235,7 +235,8 @@ class AppShellTest {
         click("licences")
         tag("notices").assertIsDisplayed()
         val notices = label("notices")
-        for (term in listOf("SCOWL", "Google Books", "CC BY", "SIL Open Font License", "GPL")) {
+        // The page is lazy: only the top is composed.
+        for (term in listOf("OpenCorpora", "CC BY", "GPL")) {
             assertTrue("Notices missing $term: $notices", term in notices)
         }
         backToHome()
