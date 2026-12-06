@@ -48,7 +48,7 @@ class F138SettledTraversalTest {
             if (grouped.value) Arriving(Unit) { page() } else page()
         }
 
-        val tags = listOf("tapMode", "sound", "haptics", "theme", "language", "howto")
+        val tags = listOf("tapMode", "sound", "haptics", "theme", "language", "chaos", "howto")
             .map { "setting:$it" } + listOf("about", "licences", "home")
         fun keyboardOrder(): List<String?> {
             val first = onNodeWithTag(tags.first()).fetchSemanticsNode()
