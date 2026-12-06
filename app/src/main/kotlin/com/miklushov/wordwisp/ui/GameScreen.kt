@@ -5,6 +5,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import android.content.*
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.graphics.Bitmap
 import androidx.compose.ui.draw.drawBehind
 import android.content.res.Configuration
@@ -200,8 +201,10 @@ internal fun App(
         back.isEnabled = language == null || screen != "home"
     }
     val backDispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
-    DisposableEffect(backDispatcher) {
-        backDispatcher.addCallback(back)
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(backDispatcher, owner) {
+        // Heard only while started, as a BackHandler is.
+        backDispatcher.addCallback(owner, back)
         onDispose { back.remove() }
     }
     var difficulty by remember(prefs) { mutableStateOf(store.difficulty()) }
