@@ -18,6 +18,8 @@ internal data class Rules(
     val rareBonus: Double = 0.0,
     /** Custom and Bloom: a rare word that was a 0.6.5 answer counts like any other. */
     val classic: Boolean = false,
+    /** Bloom Expert: rare words are admitted above the rank cap even when [rare] requires none. */
+    val open: Boolean = false,
 ) {
     val maxWords = effective.last + full
 
@@ -31,7 +33,7 @@ internal data class Rules(
             (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl))
         // On the rare tiers they are grid words whatever their frequency rank or spelling-list size;
         // a bonus without [rare] (Bloom Hard) only lets them compete under the ordinary cap.
-        return if (lex.has(id, RARE) && !(classic && lex.classic(id))) rare > 0 || (rareBonus > 0 && common) else common
+        return if (lex.has(id, RARE) && !(classic && lex.classic(id))) open || rare > 0 || (rareBonus > 0 && common) else common
     }
 }
 

@@ -243,7 +243,7 @@ private fun BloomContent(
         val words = pluralStringResource(R.plurals.words, run.words, run.words)
         val stage = stringResource(R.string.bloom_stage, run.stage.stage)
         val entrance = eventMotion(end, 0f, 1f, tween(620, easing = LinearEasing), initial = 0f)
-        Page("bloom-result", p, stringResource(R.string.bloom), dismiss, Modifier.graphicsLayer {
+        Page("bloom-result", p, stringResource(R.string.bloom) + " · " + run.tier.title(), dismiss, Modifier.graphicsLayer {
             alpha = (entrance.value * 3f).coerceAtMost(1f)
             translationY = 24.dp.toPx() * (1f - alpha)
         }, tiles = {

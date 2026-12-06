@@ -21,7 +21,7 @@ private val englishRules = Rules(
 private const val START_MOVES = 48 * 16
 
 // Easy scales the rank schedule by 3/5; Hard allows RARE words and Expert also prefers them.
-internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MEDIUM) {
+internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MEDIUM, gated: Boolean = true) {
     private val russian = lex.alphabet == Alphabet.RUSSIAN
     private val easy = if (tier == Tier.EASY) 3 else 5
     private fun scaled(rank: Int) = rank * easy / 5
@@ -32,7 +32,7 @@ internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MED
     }.let {
         when (tier) {
             Tier.HARD -> it.copy(classic = false, rareBonus = 0.01)
-            Tier.EXPERT -> it.copy(classic = false, rare = 1, rareBonus = 10.0)
+            Tier.EXPERT -> it.copy(classic = false, open = true, rare = if (gated) 1 else 0, rareBonus = 10.0)
             else -> it
         }
     }
@@ -42,15 +42,20 @@ internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MED
     private val growable = lex.words.indices.filter { lex.has(it, GROWABLE) }.mapTo(HashSet()) { letterKey(lex.words[it]) }
     private val startKeys = growable.filter { it.length == 4 }.sorted()
 
+    // Expert prefers a rare word but never requires one: where the gated search fails, the same step runs again ungated.
+    private val loose by lazy { if (tier == Tier.EXPERT && gated) Bloom(lex, tier, false) else null }
+
     fun start(seed: Long): BloomStage {
         val ops = Ops()
-        val (wheel, words) = checkNotNull(fresh(rng(seed, 1), ops, emptySet()))
+        val (wheel, words) = checkNotNull(fresh(rng(seed, 1), ops, emptySet()) ?: loose?.fresh(rng(seed, 1), ops, emptySet()))
         val added = words.map { it.word }
         return BloomStage(1, START, wheel, words, added, emptyList(), listOf(wheel), added, ops.count, 1)
     }
 
-    fun next(seed: Long, prev: BloomStage): BloomStage =
-        checkNotNull(next(seed, prev, Ops(), intactGrowth = false))
+    fun next(seed: Long, prev: BloomStage): BloomStage {
+        val stage = checkNotNull(next(seed, prev, Ops(), intactGrowth = false))
+        return if (stage.kind == RESET) loose?.next(seed, prev) ?: stage else stage
+    }
 
     private fun next(seed: Long, prev: BloomStage, ops: Ops, intactGrowth: Boolean): BloomStage? {
         val stage = prev.stage + 1
