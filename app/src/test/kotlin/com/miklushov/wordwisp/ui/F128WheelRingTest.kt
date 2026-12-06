@@ -3,6 +3,8 @@ package com.miklushov.wordwisp.ui
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -178,7 +180,10 @@ class F128WheelRingTest {
     private fun bloom(size: Int) = runEmptyComposeUiTest {
         val store = prepare("bloom")
         val engine = app.assets.readEngine("ru")
-        val now = System.currentTimeMillis()
+        val now = 1_000_000L
+        val stamp = Stamp(now, now, 1)
+        check(SystemClock.setCurrentTimeMillis(now))
+        check(Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 1))
         var fixture: Pair<BloomRun, String>? = null
         for (seed in 0L..24) {
             var run = BloomRun.start(engine, seed, now)
@@ -196,7 +201,7 @@ class F128WheelRingTest {
         val (before, last) = checkNotNull(fixture) { "Missing Russian Bloom stage fixture for ${size}→8" }
         val after = before.submit(engine, last, now).first
         runBlocking {
-            check(store.saveBloom(BloomSave(before, Stamp(now, android.os.SystemClock.elapsedRealtime(), app.bootCount())),
+            check(store.saveBloom(BloomSave(before, stamp),
                 record = false, confirmed = null) != null)
         }
         restoreActivityWithSeededRoute().use {
@@ -204,14 +209,30 @@ class F128WheelRingTest {
             waitForIdle()
             val monitor = Ring(this, "bloom-$size")
             monitor.common(before.stage.wheel)
-            motionTrace(last)
-            val heldTime = mainClock.currentTime
-            waitUntil("Bloom stage ${after.stage.stage} is saved", 15_000) {
-                // Let the submission and checkpoint complete without spending any animation frames.
-                runOnUiThread { mainClock.scheduler.runCurrent() }
-                runBlocking { store.bloom()?.run?.stage == after.stage }
+            val points = motionTracePoints(last)
+            motionTag("wheel").performTouchInput {
+                down(points.first())
+                // A chord across the shuffled wheel can backtrack through the first letter.
+                for (point in points.drop(1)) {
+                    moveTo(center)
+                    moveTo(point)
+                }
+                up()
             }
-            check(mainClock.currentTime == heldTime) { "Bloom's clock advanced before the stage was saved" }
+            var expectedTime = mainClock.currentTime
+            try {
+                waitUntil("Bloom stage ${after.stage.stage} is saved", 15_000) {
+                    val saved = runBlocking { store.bloom()?.run?.stage == after.stage }
+                    check(mainClock.currentTime == expectedTime) { "Bloom's clock advanced outside an explicit frame step" }
+                    if (!saved) {
+                        monitor.frames("Bloom stage save", 1)
+                        expectedTime = mainClock.currentTime
+                    }
+                    saved
+                }
+            } catch (timeout: ComposeTimeoutException) {
+                throw AssertionError("Bloom stage ${after.stage.stage} was not saved. Saved run = ${runBlocking { store.bloom()?.run }}", timeout)
+            }
             monitor.until("Bloom stage clear") {
                 monitor.letters().map { it.first }.sorted() == after.stage.wheel.uppercase().toList().sorted()
             }
