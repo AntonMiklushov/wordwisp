@@ -103,24 +103,23 @@ internal fun DifficultySlider(
             val x = inset + position.value * step
             drawRoundRect(p.surface, Offset(0f, y - half), Size(size.width, 2 * half), CornerRadius(half))
             // The filled part flows into the thumb like a drop.
-            val start = inset - half
-            if (x > inset) drawRoundRect(p.accent, Offset(start, y - half), Size(x - start, 2 * half), CornerRadius(half))
+            drawRoundRect(p.accent, Offset(0f, y - half), Size(x, 2 * half), CornerRadius(half))
             // A metaball bridge joins a virtual fill circle to the knob.
             val unit = 1.dp.toPx()
-            val c1 = maxOf(inset, x - 30 * unit)
+            val c1 = maxOf(half, x - 30 * unit)
             val d = x - c1
-            if (x > inset && d > knob - half) drawPath(Path().apply {
+            if (d > knob - half) drawPath(Path().apply {
                 val near = d < half + knob
                 val u1 = if (near) acos(((half * half + d * d - knob * knob) / (2 * half * d)).coerceIn(-1f, 1f)) else 0f
                 val u2 = if (near) acos(((knob * knob + d * d - half * half) / (2 * knob * d)).coerceIn(-1f, 1f)) else 0f
                 val spread = acos(((half - knob) / d).coerceIn(-1f, 1f))
-                val a1 = u1 + (spread - u1) / 2
+                val q = (PI / 2).toFloat()
+                val a1 = maxOf(u1 + (spread - u1) / 2, q)
                 val a3 = PI.toFloat() - u2 - (PI.toFloat() - u2 - spread) / 2
                 fun pt(cx: Float, r: Float, a: Float) = Offset(cx + r * cos(a), y + r * sin(a))
                 val p1 = pt(c1, half, a1); val p3 = pt(x, knob, a3)
                 val k = min(1.2f, (p1 - p3).getDistance() / (half + knob)) * min(1f, 2 * d / (half + knob))
                 fun handle(p: Offset, r: Float, a: Float) = p + Offset(r * k * cos(a), r * k * sin(a))
-                val q = (PI / 2).toFloat()
                 moveTo(p1.x, p1.y)
                 val h1 = handle(p1, half, a1 - q); val h3 = handle(p3, knob, a3 + q)
                 cubicTo(h1.x, h1.y, h3.x, h3.y, p3.x, p3.y)
