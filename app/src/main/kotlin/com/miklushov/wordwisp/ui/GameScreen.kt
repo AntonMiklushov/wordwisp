@@ -3,13 +3,14 @@ package com.miklushov.wordwisp.ui
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import android.content.*
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import android.graphics.Bitmap
 import androidx.compose.ui.draw.drawBehind
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.SystemClock
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -99,7 +100,10 @@ internal fun App(
         ProgressStore(prefs, language ?: "en", bloomPrefs, session)
     }
     var settings by remember(prefs) { mutableStateOf(store.settings()) }
-    var screen by rememberSaveable { mutableStateOf(store.resumeRoute() ?: "home") }
+    // A restored route passes the same check as a stored one.
+    var screen by rememberSaveable(stateSaver = Saver<String, String>({ it }, { store.resumable(it) ?: "home" })) {
+        mutableStateOf(store.resumeRoute() ?: "home")
+    }
     var navigated by remember { mutableStateOf(false) }
     // The page left behind is gone at once; a picture of its last frame fades out in its place.
     val view = LocalView.current
@@ -117,6 +121,13 @@ internal fun App(
         capture.running = false
     }
     var date by remember { mutableStateOf(today()) }
+    // Not a BackHandler: that one learns of Home only at the next recomposition and would swallow a quick second Back.
+    var onBack by remember { mutableStateOf({}) }
+    val back = remember {
+        object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = onBack()
+        }
+    }
     val observedToday = today()
     LaunchedEffect(observedToday) { date = observedToday }
     val currentToday by rememberUpdatedState(today)
@@ -152,6 +163,7 @@ internal fun App(
         if (page == "bloom") store.openBoard(page)
         if (screen != page) navigated = true
         screen = page
+        back.isEnabled = page != "home"
     }
     val home = { open("home") }
     val closeTutorial = {
@@ -178,11 +190,19 @@ internal fun App(
     }
 
     val feedback = rememberFeedback(settings)
-    BackHandler(enabled = language == null || screen != "home") {
-        if (language != null) {
-            feedback(Beat.Back, 0)
-            if (screen == "tutorial") closeTutorial() else home()
+    SideEffect {
+        onBack = {
+            if (language != null) {
+                feedback(Beat.Back, 0)
+                if (screen == "tutorial") closeTutorial() else home()
+            }
         }
+        back.isEnabled = language == null || screen != "home"
+    }
+    val backDispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+    DisposableEffect(backDispatcher) {
+        backDispatcher.addCallback(back)
+        onDispose { back.remove() }
     }
     var difficulty by remember(prefs) { mutableStateOf(store.difficulty()) }
     val slider = remember(prefs) { Animatable(difficulty.ordinal.toFloat()) }
