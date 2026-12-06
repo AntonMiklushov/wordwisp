@@ -281,14 +281,15 @@ internal class ProgressStore(
     }
 
     private inline fun <T> inSession(write: () -> T): T? = synchronized(prefs) {
-        if (session == null || session == bloomPrefs.getLong(SESSION_GENERATION, 0)) write().also { purgeChaotic() } else null
+        if (session == null || session == bloomPrefs.getLong(SESSION_GENERATION, 0)) write() else null
     }
 
-    // Chaotic boards never outlive the switch: removed from the store, not hidden at read time.
-    private fun purgeChaotic() = synchronized(prefs) {
-        if (chaos()) return@synchronized
-        val gone = chaoticKeys(prefs.all)
-        if (gone.isNotEmpty()) prefs.edit().apply { gone.forEach(::remove) }.apply()
+    // Chaotic boards never outlive the switch: removed at switch-off and cold start (all of them), and here
+    // by the read or write that meets one with the switch off (data of older builds or crashes), never hidden.
+    private fun chaoticGone(key: String, marked: Boolean): Boolean {
+        if (!marked || chaos()) return false
+        prefs.edit().apply { listOf("level:", "progress:", "elapsed:", "result:").forEach { remove(prefKey(it + key)) } }.apply()
+        return true
     }
 
     private fun endlessSalt(): Long = synchronized(prefs) {
@@ -364,10 +365,13 @@ internal class ProgressStore(
     fun editorCode() = read("custom-editor:code") { it }.orEmpty()
     fun saveEditorCode(code: String) = prefs.edit().putString(prefKey("custom-editor:code"), code).apply()
     fun editorFill() = array("custom-editor:fill") {
-        getJSONArray(0).takeIf { it.currentVersion()}?.let { it.level() to getString(1) }
+        getJSONArray(0).takeIf { it.currentVersion() && !fillGone(getString(1)) }?.let { it.level() to getString(1) }
+    }
+    private fun fillGone(code: String) = (chaoticCode(code) && !chaos()).also {
+        if (it) prefs.edit().remove(prefKey("custom-editor:fill")).apply()
     }
     fun saveEditorFill(fill: Pair<Level, String>?) = prefs.edit().apply {
-        if (fill == null) remove(prefKey("custom-editor:fill"))
+        if (fill == null || fillGone(fill.second)) remove(prefKey("custom-editor:fill"))
         else putString(prefKey("custom-editor:fill"), json(JSONArray(fill.first.encode()), fill.second).toString())
     }.apply()
 
@@ -441,8 +445,9 @@ internal class ProgressStore(
     fun rememberLevel(key: String, level: Level, route: String? = null, chaotic: Boolean = false) = inSession {
         prefs.edit().apply {
             val stored = savedLevel(key)
-            if (stored?.belongs(key) != true) {
-                putString(prefKey("level:$key"), level.encode(chaotic || key.startsWith("custom:") && chaoticCode(key.substringAfterLast(':'))))
+            val marked = chaotic || key.startsWith("custom:") && chaoticCode(key.substringAfterLast(':'))
+            if (stored?.belongs(key) != true && !chaoticGone(key, marked)) {
+                putString(prefKey("level:$key"), level.encode(marked))
                 // A replaced foreign board takes its progress and result with it; a solved Daily keeps both.
                 if (stored != null && !(key.startsWith("daily:") && result(key) != null)) remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
             }
@@ -464,8 +469,9 @@ internal class ProgressStore(
     // With the switch off, a write for a board that is gone would resurrect part of a purged chaotic board.
     private fun orphan(key: String) = !chaos() && !key.startsWith("daily:") && !prefs.contains(prefKey("level:$key"))
 
-    fun saveProgress(key: String, progress: GameProgress, route: String, millis: Long) = inSession {
-        if (orphan(key)) return@inSession
+    private inline fun <T> boardWrite(key: String, write: () -> T): T? = inSession { if (orphan(key)) null else write() }
+
+    fun saveProgress(key: String, progress: GameProgress, route: String, millis: Long) = boardWrite(key) {
         prefs.edit().putString(prefKey("progress:$key"), progress.encode()).putString(prefKey("active-board"), route)
             .putLong(prefKey("elapsed:$key"), millis).apply()
     }
@@ -504,13 +510,12 @@ internal class ProgressStore(
 
     fun elapsed(key: String) =
         if (dropped(key)) 0L else runCatching { prefs.getLong(prefKey("elapsed:$key"), 0) }.getOrDefault(0)
-    fun saveElapsed(key: String, millis: Long) = inSession {
+    fun saveElapsed(key: String, millis: Long) = boardWrite(key) {
         prefs.edit().putLong(prefKey("elapsed:$key"), millis).apply()
     }
 
-    fun finish(key: String, day: Int?, now: LocalDate, progress: GameProgress, millis: Long) = inSession {
-        result(key)?.let { return@inSession it }
-        if (orphan(key)) return@inSession null
+    fun finish(key: String, day: Int?, now: LocalDate, progress: GameProgress, millis: Long) = boardWrite(key) {
+        result(key)?.let { return@boardWrite it }
         val edit = prefs.edit()
         val completed = days("completed")
         if (day != null && now == dailyDate(day) && completed.add(day)) {
@@ -725,7 +730,9 @@ internal class ProgressStore(
     }
 
     private fun <T> read(key: String, decode: (String) -> T) =
-        purgeChaotic().let { runCatching { prefs.getString(prefKey(key), null)?.let(decode) }.getOrNull() }
+        runCatching { prefs.getString(prefKey(key), null)?.takeUnless { key.startsWith("level:") && chaoticGone(key.removePrefix("level:"), it.endsWith(",true]")) }
+                ?.let(decode)
+        }.getOrNull()
 
     private fun <T> array(key: String, decode: JSONArray.() -> T) = read(key) { JSONArray(it).decode() }
 
