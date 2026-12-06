@@ -90,7 +90,7 @@ class F45UiOracleTest {
         assertEquals("0", node("score").texts().first())
         tap("home")
         stats()
-        assertEquals("Bloom. 0", chart("bloom"))
+        assertEquals("Bloom · Medium. 0", chart("bloom"))
         tag("stats-empty:bloom").assertDoesNotExist()
     }
 
@@ -134,7 +134,7 @@ class F45UiOracleTest {
             assertFalse(layouts.single().hasVisualOverflow)
         }
         tag("stats-chart:bloom").performScrollTo()
-        assertEquals("Расцвет. 25", chart("bloom"))
+        assertEquals("Расцвет · Средний. 25", chart("bloom"))
         assertEquals("25", node("stats-bloom-best").texts().single())
         val bar = node("stats-bar:bloom:0").size
         assertTrue("A single Bloom bar should be vertical, measured ${bar.width}×${bar.height}", bar.width < bar.height)

@@ -27,7 +27,9 @@ internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MED
     private fun scaled(rank: Int) = rank * easy / 5
     private val ranks = (if (russian) intArrayOf(17_000, 25_000, 32_000, 40_000, 40_000)
         else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)).map(::scaled).toIntArray()
-    private val bloomRules = (if (russian) englishRules.copy(rank = ranks[0], rootRank = scaled(12_000)) else englishRules).let {
+    private val bloomRules = (if (russian) englishRules.copy(rank = ranks[0], rootRank = 12_000) else englishRules).let {
+        it.copy(rootRank = scaled(it.rootRank))
+    }.let {
         when (tier) {
             Tier.HARD -> it.copy(classic = false, rareBonus = 0.01)
             Tier.EXPERT -> it.copy(classic = false, rare = 1, rareBonus = 10.0)
@@ -164,7 +166,7 @@ internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MED
             if (words != null) return wheel to words
         }
 
-        // Sampling can miss a viable reset as the unused pool shrinks.
+        // Sampling can miss a viable reset as the unused pool shrinks. This fallback is bounded by the stage word cap, not the root cap, on every tier.
         val exhaustive = bloomRules.copy(effective = 2..99, beam = START_MOVES, moves = Int.MAX_VALUE, budget = Int.MAX_VALUE)
         for ((wheel, ids) in available) for (id in ids) {
             val root = listOf(Placed(lex.words[id], 0, 0, 0))

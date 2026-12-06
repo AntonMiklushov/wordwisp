@@ -263,7 +263,7 @@ internal fun App(
                             open(route)
                         }, Modifier, previewFill = true, store = store) }
                         "archive" -> ArchiveScreen(store, date, palette, difficulty, home) { open(it) }
-                        "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
+                        "stats" -> StatsScreen(store, date, palette, difficulty, home) { Stamp(now(), monotonic(), bootCount()) }
                         "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
                         "about" -> {
                             fun openSource() {

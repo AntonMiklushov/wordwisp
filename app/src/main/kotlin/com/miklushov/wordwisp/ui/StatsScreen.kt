@@ -48,13 +48,13 @@ private val timeIds = listOf("lt1", "1-2", "2-3", "3-5", "5-10", "10plus")
 private val timeLabels = listOf("<1", "1–2", "2–3", "3–5", "5–10", "10+")
 
 @Composable
-internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, home: () -> Unit, clock: () -> Stamp) {
+internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, difficulty: Tier, home: () -> Unit, clock: () -> Stamp) {
     val first = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(4)
-    val loaded by key(store, today) {
+    val loaded by key(store, today, difficulty) {
         load(Unit, Dispatchers.Default) {
             store.endBloom(clock, abandon = false)
             Triple(store.history(today), store.dailyActivity(first.dailyIndex()..today.dailyIndex()),
-                Tier.entries.map(store::endlessSolved) to store.readBloomScores())
+                Tier.entries.map(store::endlessSolved) to store.readBloomScores(difficulty))
         }
     }
     Arriving(loaded) { result ->
@@ -101,7 +101,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
                         }
                     }
                 }
-                BloomHistoryChart(scores, p, entrance.asState())
+                BloomHistoryChart(scores, p, entrance.asState(), tier = difficulty)
             }
         }
     }
@@ -109,7 +109,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, hom
 
 @Composable
 internal fun BloomHistoryChart(
-    scores: List<BloomScore>, p: Palette, entrance: State<Float>, current: BloomScore? = null,
+    scores: List<BloomScore>, p: Palette, entrance: State<Float>, current: BloomScore? = null, tier: Tier? = null,
 ) {
     val rankedByDate = remember(scores) { scores.withIndex().sortedBy { it.value.date } }
     val bars = remember(rankedByDate) {
@@ -135,7 +135,8 @@ internal fun BloomHistoryChart(
     }?.joinToString()
     val title = if (current == null) R.string.bloom else R.string.bloom_scores
 
-    Chart("bloom", title, R.string.stats_empty_bloom, bars, p, empty = scores.isEmpty(), summary = summary) {
+    Chart("bloom", title, R.string.stats_empty_bloom, bars, p, empty = scores.isEmpty(), summary = summary,
+        suffix = tier?.let { " · " + it.title() }.orEmpty()) {
         if (current == null && scores.isNotEmpty()) {
             Label(stringResource(R.string.stats_bloom_best), 13, p.muted, multiline = true)
             val best = bars.maxOf { it.value }
@@ -272,9 +273,9 @@ internal fun Float.phase(index: Int, step: Float): Float =
 @Composable
 private fun Chart(
     id: String, titleId: Int, emptyHint: Int, bars: List<Bar>, p: Palette,
-    empty: Boolean = bars.all { it.value == 0 }, summary: String? = null, content: @Composable ColumnScope.() -> Unit,
+    empty: Boolean = bars.all { it.value == 0 }, summary: String? = null, suffix: String = "", content: @Composable ColumnScope.() -> Unit,
 ) {
-    val title = stringResource(titleId)
+    val title = stringResource(titleId) + suffix
     val values = summary ?: bars.joinToString { if (it.label.isEmpty()) it.value.toString() else "${it.label}: ${it.value}" }
     Column(Modifier.fillMaxWidth().background(p.surface, panelShape).padding(14.dp), Arrangement.spacedBy(6.dp)) {
         Label(title, 19, p.ink, bold = true, multiline = true)

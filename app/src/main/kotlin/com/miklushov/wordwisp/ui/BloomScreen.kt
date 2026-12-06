@@ -217,7 +217,7 @@ private fun BloomContent(
         val stage = run.stage
         val entry = eventMotion(run.seed.takeIf { restarted }, .45f, 1f, tween(185))
         LaunchedEffect(engine, run.seed, stage) {
-            withContext(Dispatchers.Default) { engine.bloomNext(run.seed, stage) }
+            withContext(Dispatchers.Default) { engine.bloomNext(run.seed, stage, run.tier) }
         }
         val level = remember(stage) {
             with(stage) { Level(Tier.EXPERT, wheel, wheel, words, emptyList(), emptyList(), 0.0, this.stage, ops) }
