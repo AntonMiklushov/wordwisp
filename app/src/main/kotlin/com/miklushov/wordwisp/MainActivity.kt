@@ -349,13 +349,14 @@ internal class ProgressStore(
     // One value for the device: both languages share it.
     fun saveDifficulty(tier: Tier) = prefs.edit().putString(DIFFICULTY_KEY, tier.name).apply()
 
-    fun saveSettings(settings: GameSettings) = prefs.edit().putBoolean("tapMode", settings.tapMode)
+    // The snapshot and the publish share the board-write monitor, so no chaotic board lands between them.
+    fun saveSettings(settings: GameSettings) = synchronized(prefs) { prefs.edit().putBoolean("tapMode", settings.tapMode)
         .putBoolean("sound", settings.sound).putBoolean("haptics", settings.haptics)
         .putString("theme", settings.theme).putBoolean(CHAOS_KEY, settings.chaos)
         .apply {
             if (chaos() && !settings.chaos) putInt(EPOCH_KEY, chaosEpoch() + 1)
             if (!settings.chaos) chaoticKeys(prefs.all).forEach(::remove)
-        }.apply()
+        }.apply() }
 
     fun editorShape() = array("custom-editor:shape") { cells().toSet() }
     fun saveEditorShape(shape: Set<Cell>) = prefs.edit()
