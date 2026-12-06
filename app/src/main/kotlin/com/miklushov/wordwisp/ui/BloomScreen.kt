@@ -69,11 +69,13 @@ internal fun BloomScreen(
         }
         val (initial, fresh) = loaded.getOrElse { failed = true; return@LaunchedEffect }
         var persisted = initial.takeUnless { fresh }
-        suspend fun publish(save: BloomSave, acknowledge: (() -> Unit)? = null): Boolean {
+        // [before] runs on the writer, ahead of the save: no hop back to this thread comes between the two.
+        suspend fun publish(save: BloomSave, acknowledge: (() -> Unit)? = null, before: suspend () -> Unit = {}): Boolean {
             val stored = if (save == persisted) save else coroutineScope {
                 val confirmed = acknowledge?.let { CompletableDeferred<BloomSave?>() }
                 // A confirmed live word can appear while its checkpoint is being copied.
                 val write = async(Dispatchers.IO) {
+                    before()
                     store.saveBloom(save, persisted?.run?.ended == null && save.run.ended != null,
                         confirmed = confirmed?.let { signal -> { signal.complete(it) } })
                         .also { confirmed?.complete(it) }
@@ -102,11 +104,10 @@ internal fun BloomScreen(
                 val stamp = clock()
                 val seed = if (stamp.wall == run.seed) stamp.wall + 1 else stamp.wall
                 val freshRun = withContext(Dispatchers.Default) { BloomRun.start(engine, seed, stamp.wall) }
-                store.endBloom({ input.stamp }, current)
                 points.value = Points()
                 hpGain.value = null
                 restarted = true
-                if (!publish(BloomSave(freshRun, stamp))) break
+                if (!publish(BloomSave(freshRun, stamp), before = { store.endBloom({ input.stamp }, current) })) break
                 restarting = false
                 continue
             }

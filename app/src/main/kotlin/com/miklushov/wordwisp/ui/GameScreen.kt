@@ -29,7 +29,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,8 +55,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.*
@@ -572,27 +569,18 @@ internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = n
     }
 
 /**
- * A Back callback that starts disabled and is heard only while started, as a BackHandler is. Its owner switches it
- * with [OnBackPressedCallback.isEnabled] at once; a BackHandler learns of a change only at the next recomposition,
- * and a quick second Back would be swallowed in between. A Back that finds it no longer [active] switches it off,
- * runs [stale], and goes on to the next callback.
+ * A Back callback heard only while started, as a BackHandler is. Its owner switches it with
+ * [OnBackPressedCallback.isEnabled] at once; a BackHandler learns of a change only at the next recomposition, and a
+ * quick second Back would be swallowed in between. [onBack] may switch the callback off, so that the next Back goes on
+ * to the next callback.
  */
 @Composable
-internal fun rememberBackCallback(
-    active: () -> Boolean = { true }, stale: () -> Unit = {}, onBack: () -> Unit,
-): OnBackPressedCallback {
+internal fun rememberBackCallback(enabled: Boolean = false, onBack: OnBackPressedCallback.() -> Unit): OnBackPressedCallback {
     val current by rememberUpdatedState(onBack)
-    val stillActive by rememberUpdatedState(active)
-    val whenStale by rememberUpdatedState(stale)
     val dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
     val callback = remember(dispatcher) {
-        object : OnBackPressedCallback(false) {
-            override fun handleOnBackPressed() {
-                if (stillActive()) return current()
-                isEnabled = false
-                whenStale()
-                dispatcher.onBackPressed()
-            }
+        object : OnBackPressedCallback(enabled) {
+            override fun handleOnBackPressed() = current()
         }
     }
     val owner = LocalLifecycleOwner.current
@@ -603,22 +591,9 @@ internal fun rememberBackCallback(
     return callback
 }
 
-/**
- * A popup window that ends its part in input the moment it starts closing: it gives up focus and stops dismissing
- * on Back and on a tap outside, so a Back during its exit reaches the activity's dispatcher and a tap goes on to the
- * game. (Compose re-applies the properties of a shown window: PopupLayout.updatePopupProperties sets the window
- * flags again, and its dispatchKeyEvent and onTouchEvent defer to `super` when dismissOnBackPress or
- * dismissOnClickOutside is false.)
- */
-@Composable
-internal fun ClosingPopup(open: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) =
-    // The window must learn that it is closing before the next input, so the change is published at once.
-    Popup(Alignment.Center, onDismissRequest = { dismiss(); Snapshot.sendApplyNotifications() },
-        properties = PopupProperties(focusable = open, dismissOnBackPress = open, dismissOnClickOutside = open), content = content)
-
 // Content still on its way in takes no input: no focus, keys or accessibility actions, and no touches under the shield.
 @Composable
-private fun Modifier.deaf(on: Boolean): Modifier {
+internal fun Modifier.deaf(on: Boolean): Modifier {
     // Focus taken before going deaf is dropped too.
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
@@ -947,7 +922,12 @@ internal fun PlayGame(
             }
         }
         var origin by remember { mutableStateOf(Offset.Zero) }
-        DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg)
+        val bonusShown = remember { Animatable(0f) }
+        LaunchedEffect(showBonus) {
+            withContext(FadeDuration) { bonusShown.animateTo(if (showBonus) 1f else 0f, tween(140)) }
+        }
+        val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
+        DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg).deaf(menu.mounted || bonusOpen)
             .onGloballyPositioned { origin = it.positionInWindow() },
             quiet = { playBounds.contains(it) }) {
             val density = LocalDensity.current
@@ -1122,31 +1102,20 @@ internal fun PlayGame(
                 val target = if (growth != null && flight.step == growth.old.step) growth.old.camera else camera
                 FlyLetter(flight, target, p) { flights = flights - flight }
             }
-            fun closeBonus() {
-                if (!showBonus) return
-                feedback(Beat.Back, 0)
-                showBonus = false
-            }
-            val bonusShown = remember { Animatable(0f) }
-            LaunchedEffect(showBonus) {
-                withContext(FadeDuration) { bonusShown.animateTo(if (showBonus) 1f else 0f, tween(140)) }
-            }
-            val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
-            if (bonusOpen) ClosingPopup(showBonus, ::closeBonus) {
-                BonusWords(progress.bonus, p, language = level.language, define = {
-                    showBonus = false
-                    // The chip has sounded already.
-                    definitions.show(listOf(it), keep = playRect)
-                }, modifier = Modifier.widthIn(min = 160.dp, max = 340.dp).heightIn(max = height * .7f)
-                    .graphicsLayer {
-                        alpha = bonusShown.value
-                        if (!reducedMotion) uniformScale(.92f + .08f * alpha)
-                    }.clickable(interactionSource = null, indication = null, onClick = ::closeBonus))
-            }
             if (hasMenu && !finishing()) GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
         }
+        if (bonusOpen) Overlay({ showBonus = false }) { choose ->
+            BonusWords(progress.bonus, p, language = level.language, define = {
+                // The chip has sounded already.
+                choose { definitions.show(listOf(it), keep = playBounds) }
+            }, modifier = Modifier.align(Alignment.Center).widthIn(min = 160.dp, max = 340.dp).heightIn(max = maxHeight * .7f)
+                .graphicsLayer {
+                    alpha = bonusShown.value
+                    if (!reducedMotion) uniformScale(.92f + .08f * alpha)
+                }.clickable(interactionSource = null, indication = null) { choose { feedback(Beat.Back, 0) } })
+        }
     }
-    if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart, restartOnTap = true)
+    if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart)
 }
 
 /** A panel that holds the bonus words as chips wrapping into rows. */
