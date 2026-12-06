@@ -99,7 +99,6 @@ internal fun SettingsScreen(
                 else { confirm.mounted = true; confirm.open = true }
             },
         )
-        val bottomColumns = if (maxWidth >= 300.dp * scale) 3 else columns
         Column {
             PageTileRows(controls.size, columns) { i, modifier ->
                 val control = controls[i]
@@ -128,15 +127,17 @@ internal fun SettingsScreen(
                 }
             }
             Spacer(Modifier.height(20.dp))
-            // How to play, About and Licences: one row of three where the width allows it.
+            // How to play, About and Licences: one row of three.
             val pages = listOf(Triple("setting:howto", "howto", R.string.how_to_play) to "tutorial",
                 Triple("about", "about", R.string.about) to "about", Triple("licences", "licences", R.string.licences) to "notices")
-            PageTileRows(3, bottomColumns) { i, modifier ->
+            PageTileRows(3, 3) { i, modifier ->
                 val (tile, route) = pages[i]
                 PageTile(modifier.height(92.dp + 40.dp * (scale - 1f)), tile.first, tile.second,
-                    p.tileSurface(dark), p.tileGlyph(dark), padding = 10, iconSize = 24,
+                    p.tileSurface(dark), p.tileGlyph(dark), padding = 8, iconSize = 24,
                     onClick = { open(route) }) {
-                    Label(stringResource(tile.third), minOf(titleSize, 14), p.ink, bold = true, multiline = true)
+                    // Three tiles even at 320 dp: the label shrinks before it would break inside a word.
+                    Label(stringResource(tile.third), 14, p.ink, bold = true, multiline = true,
+                        autoSize = TextAutoSize.StepBased(10.sp, 14.sp, .5.sp))
                 }
             }
         }
