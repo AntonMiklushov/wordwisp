@@ -58,7 +58,12 @@ internal fun PlayArea(
     val shuffleSize = if (side < 230.dp) 48.dp else 52.dp
     val target = 48.dp.px()
     val shuffleClearance = ((48.dp + shuffleSize) * .707107f + 2.dp).px()
-    val ring = minOf(wheelSize / 2 - target / 2, maxOf(96 * unit, shuffleClearance)).coerceAtLeast(0f)
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    val touching by remember { derivedStateOf { finger != null } }
+    val fitRing = minOf(wheelSize / 2 - target / 2, maxOf(96 * unit, shuffleClearance)).coerceAtLeast(0f)
+    // Under a held finger the ring eases to its new size; otherwise it snaps, as the letters must stay on it.
+    val easedRing by animateFloatAsState(fitRing, wheelSpring)
+    val ring = if (touching) easedRing else fitRing
     val spacing = (2 * ring * sin(PI / pitches.coerceAtLeast(2))).toFloat()
     val touchRadius = minOf(maxOf(44 * unit, target / 2), spacing / 2)
     val sampleHit by rememberUpdatedState(touchRadius)
@@ -75,8 +80,6 @@ internal fun PlayArea(
     var wheelOrigin by remember { mutableStateOf(Offset.Zero) }
 
     var selection by rememberSaveable { mutableStateOf(emptyList<Int>()) }
-    var finger by remember { mutableStateOf<Offset?>(null) }
-    val touching by remember { derivedStateOf { finger != null } }
     val cap = remember { FingerCap() }
     val fullStrand by remember { derivedStateOf { touching && selection.size > 1 } }
     val trails = remember {
@@ -427,7 +430,12 @@ internal fun PlayArea(
                     CustomAccessibilityAction(submitLabel) { withSelection { finish(true) } },
                     CustomAccessibilityAction(undoLabel) { withSelection(::deselect) },
                 )
-            }.onGloballyPositioned { wheelOrigin = it.positionInWindow() }.pointerInput(inputEnabled) {
+            }.onGloballyPositioned {
+                val at = it.positionInWindow()
+                // A held finger stays where it is in the window while the wheel moves under it.
+                finger = finger?.minus(at - wheelOrigin)
+                wheelOrigin = at
+            }.pointerInput(inputEnabled) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!currentAcceptsInput() || shuffling) return@awaitEachGesture
@@ -457,7 +465,8 @@ internal fun PlayArea(
                     var dwellPoint = down.position
                     var dwellSlot = first
                     val slop = viewConfiguration.touchSlop
-                    fun Offset.beyondSlop() = (this - down.position).getDistance() > slop
+                    val downInWindow = down.position + wheelOrigin
+                    fun Offset.beyondSlop() = (this + wheelOrigin - downInWindow).getDistance() > slop
                     try {
                         val up = trackPointer(down) { point ->
                             val centers = currentCenters
