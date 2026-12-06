@@ -36,12 +36,13 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "en-rUS-w411dp-h891dp-port-notnight-xxhdpi")
 class F166SliderContourOracleTest {
-    @Test fun heldFillEdgesHaveNoCorner() = withHeldSlider { easy, _, frameAt ->
+    @Test fun heldFillEdgesHaveNoSevereBreak() = withHeldSlider { easy, _, frameAt ->
         // Exclude +12 to +14 dp because the pre-existing Easy cap protrusion was ruled immaterial.
         // The 2 dp sweep includes +34 dp exactly.
-        // Director ruling 2026-12-06: 8 degrees in 4 px (3x) bounds curvature, not corners; the bridge is
-        // tangent to the fill by construction and its fillet turns about 9-13 degrees in 4 px. A corner
-        // (F163 measured 44-53 degrees) still fails the 15-degree limit.
+        // Director ruling 2026-12-06: a severe-shape guard only. At the original 8 degrees in 4 px (3x)
+        // this test fails at both ac80469 (+34 dp: 9.98/8.40) and a430d90 (22-60 dp: 9.21/10.04); that XML
+        // is kept in .omnigent/070/evidence/m-fill/. A green run at 15 degrees does not show that the +34 dp
+        // join F166 reported was fixed; it only rejects sharper breaks.
         val failures = (16..60 step 2).mapNotNull { distance ->
             val target = easy + distance * sliderTestScale
             val frame = frameAt(target)
