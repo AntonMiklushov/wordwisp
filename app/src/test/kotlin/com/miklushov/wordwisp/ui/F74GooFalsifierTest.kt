@@ -28,7 +28,6 @@ import kotlin.math.floor
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -70,7 +69,6 @@ class F74GooFalsifierTest {
 
     @Test fun oppositeTakeThenAcuteReturnHasNoSlitBesideTheCapStrand() = checkAcuteReturn(preExisting = false)
 
-    @Ignore("pre-existing, recorded in notes")
     @Test fun oppositeTakeThenTwentyDegreeReturnHasNoSlit() = checkAcuteReturn(preExisting = true)
 
     private fun checkAcuteReturn(preExisting: Boolean) = play("строки") {
@@ -134,11 +132,9 @@ class F74GooFalsifierTest {
         assertEquals(listOf("ст"), submitted.map(String::lowercase))
     }
 
-    @Ignore("pre-existing, recorded in notes")
     @Test fun settledCapWhenFingerLeavesWheel() =
         F73GooOracleTest().aSettledCapFollowsTheFingerWithinTheMovementLimit()
 
-    @Ignore("pre-existing, recorded in notes")
     @Test fun darkGlyphOnNewTake() =
         F73GooOracleTest().darkGlyphKeepsItsInkWhereTheTubeDoesNotCoverIt()
 

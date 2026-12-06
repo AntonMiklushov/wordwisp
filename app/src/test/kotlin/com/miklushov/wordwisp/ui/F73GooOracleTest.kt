@@ -30,7 +30,6 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -75,7 +74,6 @@ class F73GooOracleTest {
             failures.isEmpty())
     }
 
-    @Ignore("pre-existing, recorded in notes")
     @Test fun aSettledCapFollowsTheFingerWithinTheMovementLimit() = play("струна") {
         down(points[0])
         repeat(12) { tick() }
@@ -124,7 +122,6 @@ class F73GooOracleTest {
         assertTrue("Mid-take release disconnected components in px: $splits", splits.isEmpty())
     }
 
-    @Ignore("pre-existing, recorded in notes")
     @Test fun darkGlyphKeepsItsInkWhereTheTubeDoesNotCoverIt() = play("дружба") {
         val idle = tick(keepImage = true)
         down(points[0])
