@@ -160,6 +160,42 @@ class F179ChaosBloomSwitchTest {
         }
     }
 
+    @Test fun staleSaveCannotRecreateOrRebankTheSwitchedOffRun() = afterSwitchOffBanking { prefs, store, stale ->
+        val bankedCheckpoint = prefs.getString("ru:bloom-run", null)
+        fun checkpointAndScores() =
+            savedSeed(prefs).takeIf { prefs.getString("ru:bloom-run", null) != bankedCheckpoint } to scoreLists(prefs)
+
+        runBlocking { store.saveBloom(stale, record = false, confirmed = null) }
+        val afterSave = checkpointAndScores()
+        val read = runBlocking { store.bloom() }
+        val afterRead = checkpointAndScores()
+        ProgressStore.closeSession(prefs, prefs, "ru") { stamp }
+        val afterColdStart = checkpointAndScores()
+
+        val expected = null to expectedScores()
+        assertEquals("Stale save (next read seed ${read?.run?.seed}): (recreated seed, scores) after save, read, and cold start",
+            listOf(expected, expected, expected), listOf(afterSave, afterRead, afterColdStart))
+        assertTrue("The next read must not return the old run as live",
+            read == null || read.run.seed != oldSeed || read.run.ended != null)
+    }
+
+    @Test fun staleVisibleEndCannotBankTheSwitchedOffRunAgain() = afterSwitchOffBanking { prefs, store, stale ->
+        runBlocking { store.endBloom({ stamp }, visible = stale) }
+        assertEquals("Ending the stale visible run must leave one Russian Hard score", expectedScores(), scoreLists(prefs))
+    }
+
+    private fun afterSwitchOffBanking(test: (SharedPreferences, ProgressStore, BloomSave) -> Unit) = scenario { prefs, store, _ ->
+        val stale = requireNotNull(runBlocking { store.bloom() })
+        check(stale.run.chaotic && stale.run.ended == null && stale.run.seed == oldSeed &&
+            stale.run.tier == oldTier && stale.run.score == oldScore)
+        switchOff()?.releaseAndJoin()
+        check(!store.chaos())
+        waitUntil("The switch-off task banks the run", 10_000) {
+            scoreLists(prefs) == expectedScores()
+        }
+        test(prefs, store, stale)
+    }
+
     private fun scenario(
         failFirstScore: Boolean = false,
         launch: MutableIntState? = null,
