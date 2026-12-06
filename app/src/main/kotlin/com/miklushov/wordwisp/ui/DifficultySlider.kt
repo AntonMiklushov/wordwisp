@@ -111,9 +111,9 @@ internal fun DifficultySlider(
             val d = x - c1
             if (x > inset && d > knob - half) drawPath(Path().apply {
                 val near = d < half + knob
-                val u1 = if (near) acos((half * half + d * d - knob * knob) / (2 * half * d)) else 0f
-                val u2 = if (near) acos((knob * knob + d * d - half * half) / (2 * knob * d)) else 0f
-                val spread = acos((half - knob) / d)
+                val u1 = if (near) acos(((half * half + d * d - knob * knob) / (2 * half * d)).coerceIn(-1f, 1f)) else 0f
+                val u2 = if (near) acos(((knob * knob + d * d - half * half) / (2 * knob * d)).coerceIn(-1f, 1f)) else 0f
+                val spread = acos(((half - knob) / d).coerceIn(-1f, 1f))
                 val a1 = u1 + (spread - u1) / 2
                 val a3 = PI.toFloat() - u2 - (PI.toFloat() - u2 - spread) / 2
                 fun pt(cx: Float, r: Float, a: Float) = Offset(cx + r * cos(a), y + r * sin(a))
