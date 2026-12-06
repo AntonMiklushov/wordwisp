@@ -56,7 +56,9 @@ private data class Setting(
 internal fun SettingsScreen(
     settings: GameSettings, language: String?, p: Palette, home: () -> Unit,
     update: (GameSettings) -> Unit, chooseLanguage: (String) -> Unit, open: (String) -> Unit,
-) = Page("settings-screen", p, stringResource(R.string.settings), home) {
+) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+  val confirm = remember { GameMenuState() }
+  Page("settings-screen", p, stringResource(R.string.settings), home) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = tileTopPadding)) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val columns = if (maxWidth >= 214.dp * scale) 2 else 1
@@ -93,6 +95,10 @@ internal fun SettingsScreen(
                 chooseLanguage(if (language == "ru") "en" else "ru")
             },
             Setting("howto", R.string.how_to_play) { open("tutorial") },
+            Setting("chaos", R.string.chaos_mode, settings.chaos) {
+                if (settings.chaos) update(settings.copy(chaos = false))
+                else { confirm.mounted = true; confirm.open = true }
+            },
         )
         Column {
             PageTileRows(controls.size, columns) { i, modifier ->
@@ -134,6 +140,8 @@ internal fun SettingsScreen(
             }
         }
     }
+  }
+  ChaosConfirm(p, confirm) { update(settings.copy(chaos = true)) }
 }
 
 @Composable

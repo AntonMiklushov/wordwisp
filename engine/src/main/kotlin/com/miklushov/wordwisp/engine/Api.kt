@@ -84,7 +84,8 @@ class Engine(lexicon: ByteArray, certified: ByteArray) {
         lex.id(if (lex.alphabet == Alphabet.RUSSIAN) normalize(word) else word),
     ) { 0 }
     fun shapeErrors(shape: Set<Cell>): List<ShapeError> = findShapeErrors(shape)
-    fun custom(shape: Set<Cell>, seed: Int, chaotic: Boolean = false): CustomResult = customFill(lex, shape, seed, chaotic)
+    fun custom(shape: Set<Cell>, seed: Int): CustomResult = custom(shape, seed, false)
+    fun custom(shape: Set<Cell>, seed: Int, chaotic: Boolean): CustomResult = customFill(lex, shape, seed, chaotic)
     fun bloomStart(seed: Long, tier: Tier = Tier.MEDIUM, chaotic: Boolean = false): BloomStage =
         blooms[if (chaotic) 1 else 0][tier.ordinal].value.start(seed)
     fun bloomNext(seed: Long, prev: BloomStage, tier: Tier = Tier.MEDIUM, chaotic: Boolean = false): BloomStage {

@@ -386,6 +386,14 @@ internal fun DrawScope.drawGlyph(name: String, ink: Color) {
             "stats" -> for ((x, h) in listOf(4f to 6f, 10f to 10f, 16f to 15f)) {
                 drawRoundRect(ink, Offset(x, 20f - h), Size(3.8f, h), CornerRadius(1.4f))
             }
+            // A bolt for chaos, a cross to close.
+            "chaos" -> drawPath(Path().apply {
+                moveTo(13.5f, 3f); lineTo(6f, 13f); lineTo(11f, 13f); lineTo(10f, 21f); lineTo(18f, 10.5f)
+                lineTo(13f, 10.5f); close()
+            }, ink, style = line)
+            "close" -> drawPath(Path().apply {
+                moveTo(6f, 6f); lineTo(18f, 18f); moveTo(18f, 6f); lineTo(6f, 18f)
+            }, ink, style = line)
             "tapMode" -> {
                 drawCircle(ink, 7.5f, center, style = line)
                 drawCircle(ink, 3f, center)

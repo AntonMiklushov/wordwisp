@@ -165,9 +165,16 @@ internal fun App(
         prefs.edit().putBoolean("tutorial-done", true).apply()
         home()
     }
+    val scope = rememberCoroutineScope()
     fun update(next: GameSettings) {
+        val chaosOff = settings.chaos && !next.chaos
         store.saveSettings(next)
         settings = next
+        // Runs made in chaotic mode end for good in both languages, each banked under its own tier.
+        if (chaosOff) scope.launch(Dispatchers.IO) {
+            for (code in listOf("en", "ru")) ProgressStore(prefs, code, bloomPrefs, session)
+                .endBloom({ Stamp(now(), monotonic(), bootCount()) }, chaoticOnly = true)
+        }
     }
 
     fun chooseLanguage(next: String) {
@@ -261,7 +268,7 @@ internal fun App(
                             val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
                             store.rememberLevel(route, level)
                             open(route)
-                        }, Modifier, previewFill = true, store = store) }
+                        }, Modifier, previewFill = true, store = store, enableChaos = { update(settings.copy(chaos = true)) }) }
                         "archive" -> ArchiveScreen(store, date, palette, difficulty, home) { open(it) }
                         "stats" -> StatsScreen(store, date, palette, difficulty, home) { Stamp(now(), monotonic(), bootCount()) }
                         "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
@@ -798,7 +805,7 @@ private fun Tier.levelTitle(index: Int) = stringResource(R.string.tier_level, ti
 
 internal data class GameSettings(
     val tapMode: Boolean = false, val sound: Boolean = true, val haptics: Boolean = true,
-    val theme: String = "system",
+    val theme: String = "system", val chaos: Boolean = false,
 ) {
     @Composable fun dark() = when (theme) {
         "light" -> false

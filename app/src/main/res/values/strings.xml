@@ -75,6 +75,10 @@
     <string name="no_browser">No browser is available.</string>
     <string name="offline">Works offline with no tracking.</string>
     <string name="on">On</string>
+    <string name="chaos_mode">Chaotic mode</string>
+    <string name="chaos_warning">Word filtering is greatly relaxed: swear words and insults may appear.</string>
+    <string name="chaos_turn_on">Turn on</string>
+    <string name="chaos_cancel">Cancel</string>
     <string name="off">Off</string>
     <string name="next">Next</string>
     <string name="share">Share</string>

@@ -62,8 +62,11 @@ fun CustomScreen(
 @Composable
 internal fun CustomScreen(
     engine: Engine, onPlay: (level: Level, code: String) -> Unit, modifier: Modifier,
-    previewFill: Boolean, store: ProgressStore?,
+    previewFill: Boolean, store: ProgressStore?, enableChaos: () -> Unit = {},
 ) {
+    val chaos = LocalGameSettings.current.chaos
+    val confirm = remember { GameMenuState() }
+    var pending by remember { mutableStateOf<Decoded?>(null) }
     var shape by rememberSaveable(stateSaver = editorShapeSaver) { mutableStateOf(store?.editorShape().orEmpty()) }
     val initialCode = remember(store) { store?.editorCode().orEmpty() }
     val code = rememberTextFieldState(initialText = initialCode)
@@ -121,9 +124,11 @@ internal fun CustomScreen(
                     codeError = resources.getString(R.string.custom_dictionary_unavailable)
                     return@launch
                 }
-                when (val result = withContext(Dispatchers.Default) { source.custom(cells, seed) }) {
+                when (val result = withContext(Dispatchers.Default) {
+                    if (imported?.chaotic ?: chaos) source.custom(cells, seed, true) else source.custom(cells, seed)
+                }) {
                     is CustomResult.Filled -> {
-                        val canonical = imported?.let { ShareCode.encode(it) } ?: ShareCode.encode(cells, seed, language)
+                        val canonical = imported?.let { ShareCode.encode(it) } ?: ShareCode.encode(cells, seed, language, chaos)
                         if (previewFill && imported == null) {
                             val preview = result.level to canonical
                             filled = preview
@@ -169,6 +174,7 @@ internal fun CustomScreen(
         }
     }
 
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Page("custom-screen", palette, stringResource(R.string.custom_grid),
         modifier = modifier.widthIn(max = 456.dp).background(palette.bg), actions = { compact ->
             if (!compact) messages()
@@ -191,7 +197,11 @@ internal fun CustomScreen(
                     if (decoded == null) codeError = resources.getString(R.string.invalid_code)
                     else if (!ShareCode.isCurrent(decoded))
                         codeError = resources.getString(R.string.old_code)
-                    else fill(decoded.cells, decoded.seed, decoded)
+                    else if (decoded.chaotic && !chaos) {
+                        pending = decoded
+                        confirm.mounted = true
+                        confirm.open = true
+                    } else fill(decoded.cells, decoded.seed, decoded)
                 }
             }
             if (!compact) generationActions()
@@ -251,6 +261,12 @@ internal fun CustomScreen(
         }
         if (constrained != null) EditorMessage("no-fill", stringResource(R.string.shape_no_fill), palette)
         if (compact) generationActions()
+    }
+    ChaosConfirm(palette, confirm) {
+        enableChaos()
+        pending?.let { fill(it.cells, it.seed, it) }
+        pending = null
+    }
     }
 }
 

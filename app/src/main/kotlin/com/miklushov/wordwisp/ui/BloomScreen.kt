@@ -46,6 +46,7 @@ internal fun BloomScreen(
     home: () -> Unit, dismiss: () -> Unit, tier: Tier = Tier.MEDIUM,
 ) {
     val menu = remember { GameMenuState() }
+    val chaotic = LocalGameSettings.current.chaos
     var restarting by remember { mutableStateOf(false) }
     var restarted by remember { mutableStateOf(false) }
     var boot by remember { mutableStateOf<Int?>(null) }
@@ -64,7 +65,7 @@ internal fun BloomScreen(
         val loaded = withContext(Dispatchers.Default) {
             runCatching {
                 val saved = store.bloom()
-                (saved ?: BloomSave(BloomRun.start(engine, start.wall, start.wall, tier), start)) to (saved == null)
+                (saved ?: BloomSave(BloomRun.start(engine, start.wall, start.wall, tier, chaotic), start)) to (saved == null)
             }
         }
         val (initial, fresh) = loaded.getOrElse { failed = true; return@LaunchedEffect }
@@ -103,7 +104,7 @@ internal fun BloomScreen(
             if (input.restart) {
                 val stamp = clock()
                 val seed = if (stamp.wall == run.seed) stamp.wall + 1 else stamp.wall
-                val freshRun = withContext(Dispatchers.Default) { BloomRun.start(engine, seed, stamp.wall, tier) }
+                val freshRun = withContext(Dispatchers.Default) { BloomRun.start(engine, seed, stamp.wall, tier, chaotic) }
                 points.value = Points()
                 hpGain.value = null
                 restarted = true
@@ -217,7 +218,7 @@ private fun BloomContent(
         val stage = run.stage
         val entry = eventMotion(run.seed.takeIf { restarted }, .45f, 1f, tween(185))
         LaunchedEffect(engine, run.seed, stage) {
-            withContext(Dispatchers.Default) { engine.bloomNext(run.seed, stage, run.tier) }
+            withContext(Dispatchers.Default) { engine.bloomNext(run.seed, stage, run.tier, run.chaotic) }
         }
         val level = remember(stage) {
             with(stage) { Level(Tier.EXPERT, wheel, wheel, words, emptyList(), emptyList(), 0.0, this.stage, ops) }

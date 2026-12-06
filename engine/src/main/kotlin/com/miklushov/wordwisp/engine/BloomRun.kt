@@ -52,7 +52,7 @@ data class BloomRun(
     val hp: Double, val flow: Double, val at: Long,
     val score: Int, val found: Set<String>, val solved: Set<Int>,
     val words: Int, val longest: String, val bestFlow: Double, val ended: Long?,
-    val tier: Tier = Tier.MEDIUM,
+    val tier: Tier = Tier.MEDIUM, val chaotic: Boolean = false,
 ) {
     /** State at [now]: drains HP and decays flow (time constant 10 s); ends the run when HP hits 0. */
     fun advance(now: Long): BloomRun {
@@ -100,7 +100,7 @@ data class BloomRun(
         }
         val foundHere = if (grid == null) found + text else found + (solvedHere - solved).map { stage.words[it].word }
         val cleared = grid != null && solvedHere.size == stage.words.size
-        val next = if (cleared) engine.bloomNext(seed, stage, tier) else stage
+        val next = if (cleared) engine.bloomNext(seed, stage, tier, chaotic) else stage
         if (cleared) points += BloomRules.stageClear(stage.stage, hp)
         return run.copy(stage = next, hp = hp, flow = flow, score = score + points, found = foundHere,
             solved = if (cleared) next.words.indices.filterTo(HashSet()) { next.words[it].word !in next.added } else solvedHere,
@@ -109,7 +109,9 @@ data class BloomRun(
     }
 
     companion object {
-        fun start(engine: Engine, seed: Long, now: Long, tier: Tier = Tier.MEDIUM): BloomRun =
-            BloomRun(seed, engine.bloomStart(seed, tier), now, 0.5, 0.0, now, 0, emptySet(), emptySet(), 0, "", 0.0, null, tier)
+        fun start(engine: Engine, seed: Long, now: Long, tier: Tier = Tier.MEDIUM): BloomRun = start(engine, seed, now, tier, false)
+
+        fun start(engine: Engine, seed: Long, now: Long, tier: Tier, chaotic: Boolean): BloomRun =
+            BloomRun(seed, engine.bloomStart(seed, tier, chaotic), now, 0.5, 0.0, now, 0, emptySet(), emptySet(), 0, "", 0.0, null, tier, chaotic)
     }
 }

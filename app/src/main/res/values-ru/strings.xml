@@ -70,6 +70,10 @@
     <string name="no_browser">Нет доступного браузера.</string>
     <string name="offline">Работает без интернета и не отслеживает ваши действия.</string>
     <string name="on">Вкл.</string>
+    <string name="chaos_mode">Хаотический режим</string>
+    <string name="chaos_warning">Смысловая фильтрация сильно ослаблена: могут попадаться ругательства и оскорбления.</string>
+    <string name="chaos_turn_on">Включить</string>
+    <string name="chaos_cancel">Отмена</string>
     <string name="off">Выкл.</string>
     <string name="next">Далее</string>
     <string name="share">Поделиться</string>
