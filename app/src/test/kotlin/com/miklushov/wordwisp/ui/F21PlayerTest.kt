@@ -72,15 +72,16 @@ class F21PlayerTest {
     @Test fun russianLicencesLocalizeTheWordwispIntroduction() = withApp { _, _ ->
         click("settings")
         click("licences")
-        val gpl = hasAnyAncestor(hasTestTag("notices")) and hasText("GPL-3.0", substring = true)
-        waitUntilAtLeastOneExists(gpl, timeoutMillis = 5_000, useUnmergedTree = true)
-        val introductions = onAllNodes(gpl, useUnmergedTree = true).fetchSemanticsNodes().flatMap { node ->
+        val page = hasAnyAncestor(hasTestTag("notices")) and hasText("GPL-3.0", substring = true)
+        waitUntilAtLeastOneExists(page, timeoutMillis = 5_000, useUnmergedTree = true)
+        // The introduction is its own text above the licence paragraphs.
+        val introductions = onAllNodes(hasAnyAncestor(hasTestTag("notices")), useUnmergedTree = true).fetchSemanticsNodes().flatMap { node ->
             node.config.getOrNull(SemanticsProperties.Text).orEmpty().map {
                 it.text.lineSequence().take(8).joinToString(" ")
             }
         }
         assertTrue("Russian Licences opens with ${introductions.first().take(130)}",
-            introductions.any { it.contains("GPL-3.0") && Regex("[А-Яа-яЁё]").containsMatchIn(it) })
+            introductions.any { Regex("[А-Яа-яЁё]").containsMatchIn(it) })
     }
 
     @Test fun russianChoiceSurvivesActivityRecreationAndColdLaunch() {

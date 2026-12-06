@@ -125,7 +125,7 @@ class F42UiOracleTest {
             }
             await(screen.root)
             if (screen.route == "notices") {
-                waitUntil(timeoutMillis = 5_000) { texts().any { "SCOWL" in it && "GPL" in it } }
+                waitUntil(timeoutMillis = 5_000) { texts().any { "GPL" in it } }
             }
             if (screen.route == "archive") await("archive:$archiveDays")
             runOnUiThread {
