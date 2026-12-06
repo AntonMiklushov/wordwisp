@@ -4,14 +4,18 @@ import android.content.SharedPreferences
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -20,35 +24,92 @@ import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.launchDate
 import com.miklushov.wordwisp.readEngine
 import java.time.Duration
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 class F143PageHandoffOracleTest {
-    @Test fun outgoingSettingsKeepsItsLanguageUntilInvisible() = f101Window { prefs ->
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun settingsSnapshotKeepsTheEnglishPixelsDuringTheLanguageSwitch() = f101Window { prefs ->
         f101App(prefs)
         f101Tap("settings")
         motionTag("setting:language").performScrollTo()
-        val original = settingsTitles().single().first
+        waitForIdle()
+        val originalPage = motionTag("settings-screen").fetchSemanticsNode()
+        val outgoingIds = originalPage.pageNodeIds()
+        val liveOutgoing = onAllNodes(SemanticsMatcher("node from outgoing Settings") { it.id in outgoingIds },
+            useUnmergedTree = true)
+        val root = onRoot().fetchSemanticsNode().boundsInRoot.topLeft
+        val title = onNodeWithText("Settings", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val crop = IntRect(
+            (title.left - root.x).roundToInt(), (title.top - root.y).roundToInt(),
+            (title.right - root.x).roundToInt(), (title.bottom - root.y).roundToInt(),
+        )
+        val english = headingPixels(onRoot().captureToImage(), crop)
+        val oldPageFrames = mutableListOf<Long>()
+        val samples = mutableListOf<Pair<Float, FloatArray>>()
         withManualFrames {
             motionTag("setting:language").performTouchInput { click() }
-            val overlap = (1..25).firstNotNullOfOrNull {
+            val start = mainClock.currentTime
+            repeat(25) {
                 mainClock.advanceTimeByFrame()
-                settingsTitles().takeIf { titles ->
-                    titles.size == 2 && titles.all { (_, alpha) -> alpha in .01f..0.99f }
+                val pages = onAllNodes(hasTestTag("settings-screen"), useUnmergedTree = true).fetchSemanticsNodes()
+                if (liveOutgoing.fetchSemanticsNodes().isNotEmpty() || pages.size > 1 ||
+                    onAllNodes(hasText("Settings"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                ) {
+                    oldPageFrames += mainClock.currentTime - start
+                }
+                val snapshot = onAllNodes(hasTestTag("page-snapshot"), useUnmergedTree = true)
+                    .fetchSemanticsNodes().singleOrNull()
+                val alpha = runOnUiThread { snapshot?.computeEffectiveAlpha() ?: 0f }
+                val incomingAlpha = runOnUiThread {
+                    pages.singleOrNull { it.id != originalPage.id }?.computeEffectiveAlpha() ?: 0f
+                }
+                // Sample the composite while the outgoing layer still dominates the heading.
+                if (alpha in .6f..0.99f && incomingAlpha <= .4f && samples.size < 2) {
+                    samples += alpha to headingPixels(onRoot().captureToImage(), crop)
                 }
             }
-            assertTrue("Both Settings pages should be visible during a language switch", overlap != null)
-            assertTrue("Outgoing Settings must still say '$original' during the fade, got $overlap",
-                overlap.orEmpty().any { (title, _) -> title == original })
+        }
+        onNodeWithText("Настройки", useUnmergedTree = true).assertExists()
+        val russian = headingPixels(onRoot().captureToImage(), crop)
+        val changedHeading = pixelDistance(english, russian)
+        val blankHeading = pixelDistance(english, FloatArray(english.size) { english.first() })
+        assertTrue("The English title crop must differ from a blank crop and a Russian title",
+            blankHeading > 0f && changedHeading > 0f)
+        val problems = mutableListOf<String>()
+        if (oldPageFrames.isNotEmpty()) problems += "Outgoing Settings still has live semantics at $oldPageFrames ms"
+        if (samples.isEmpty()) problems += "No outgoing page-snapshot pixels were visible during the language switch"
+        for ((alpha, pixels) in samples) {
+            val distance = pixelDistance(english, pixels)
+            if (distance >= minOf(changedHeading, blankHeading) * .85f) {
+                problems += "Snapshot heading at alpha $alpha differs from its English capture " +
+                    "(distance=$distance, blank=$blankHeading, Russian=$changedHeading)"
+            }
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    private fun headingPixels(image: ImageBitmap, crop: IntRect): FloatArray {
+        val pixels = image.toPixelMap(crop.left, crop.top, crop.width, crop.height)
+        return FloatArray(crop.width * crop.height) { index ->
+            val pixel = pixels[index % crop.width, index / crop.width]
+            (pixel.red + pixel.green + pixel.blue) / 3f
         }
     }
+
+    private fun pixelDistance(a: FloatArray, b: FloatArray): Float =
+        (a.indices.sumOf { abs(a[it] - b[it]).toDouble() } / a.size).toFloat()
 
     @Test fun puzzleTimerStopsWhenBackLeavesThePuzzle() = f101Window { prefs ->
         val host = requireNotNull(activity)
@@ -62,13 +123,13 @@ class F143PageHandoffOracleTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(4))
         withManualFrames {
             back()
-            val alpha = outgoingAlpha("game")
+            awaitIncomingHome()
             val elapsedDuringFade = store.elapsed(route)
             ShadowSystemClock.advanceBy(Duration.ofMillis(200))
             mainClock.advanceTimeBy(400)
             val saved = store.elapsed(route)
             assertTrue("The fixture played for at least 4000 ms, saved=$saved", saved >= 4_000L)
-            assertEquals("Saved timer must freeze when Back leaves play (alpha=$alpha)", elapsedDuringFade, saved)
+            assertEquals("Saved timer must freeze when Back leaves play", elapsedDuringFade, saved)
         }
     }
 
@@ -83,7 +144,7 @@ class F143PageHandoffOracleTest {
         f101Tap("settings")
         withManualFrames {
             back()
-            outgoingAlpha("settings-screen")
+            awaitIncomingHome()
             back()
             val duringFade = activityBacks
             mainClock.advanceTimeBy(400)
@@ -102,7 +163,7 @@ class F143PageHandoffOracleTest {
         withManualFrames {
             motionTag("setting:tapMode").performTouchInput { down(center) }
             back()
-            outgoingAlpha("settings-screen")
+            awaitIncomingHome()
             onRoot().performTouchInput { up() }
             mainClock.advanceTimeBy(400)
             assertEquals("Lifting a finger over outgoing Settings must not toggle tap mode", initial, store.settings().tapMode)
@@ -130,14 +191,19 @@ class F143PageHandoffOracleTest {
             try {
                 f101App(delayed)
                 f101Tap("mode:endless")
+                waitUntil("The loading puzzle replaced Home", 5_000) {
+                    motionTagExists("loading") && !motionTagExists("home-screen")
+                }
                 withManualFrames {
                     back()
-                    mainClock.advanceTimeByFrame()
+                    awaitIncomingHome()
                     assertNull("Back closes the active board", store.activeRoute())
                     gate.release()
-                    mainClock.advanceTimeBy(400)
+                    repeat(25) {
+                        mainClock.advanceTimeByFrame()
+                        assertNull("Completing the outgoing board load must not restore its route", store.activeRoute())
+                    }
                     assertTrue("Home remains visible", motionTagExists("home-screen"))
-                    assertNull("Completing the outgoing board load must not restore its route", store.activeRoute())
                 }
             } finally {
                 gate.unblock()
@@ -149,28 +215,13 @@ class F143PageHandoffOracleTest {
         f101App(prefs)
     }
 
-    private fun ComposeUiTest.outgoingAlpha(tag: String): Float {
-        val alphas = mutableListOf<Float?>()
+    private fun ComposeUiTest.awaitIncomingHome() {
         repeat(24) {
             mainClock.advanceTimeByFrame()
-            val page = onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
-            val alpha = page?.let { runOnUiThread { it.computeEffectiveAlpha() } }
-            if (alpha != null && alpha in .01f..0.99f) return alpha
-            alphas += alpha
+            if (motionTagExists("home-screen")) return
         }
-        throw AssertionError("Expected outgoing $tag to fade after Back, alpha samples=$alphas")
+        throw AssertionError("Back did not bring Home into the live tree within 400 ms")
     }
-
-    private fun ComposeUiTest.settingsTitles() =
-        onAllNodes(hasTestTag("settings-screen"), useUnmergedTree = true).fetchSemanticsNodes().map { page ->
-            runOnUiThread {
-                findTitle(page) to page.computeEffectiveAlpha()
-            }
-        }
-
-    private fun findTitle(page: SemanticsNode): String =
-        page.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
-            ?: page.children.firstNotNullOfOrNull { child -> findTitle(child).takeIf(String::isNotEmpty) }.orEmpty()
 
     private fun AndroidComposeUiTest<ComponentActivity>.back() = runOnUiThread {
         requireNotNull(activity).onBackPressedDispatcher.onBackPressed()

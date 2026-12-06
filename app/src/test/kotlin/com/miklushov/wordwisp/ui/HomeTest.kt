@@ -215,17 +215,20 @@ class HomeTest {
                 val frames = mutableListOf<ScreenFrame>()
                 while (mainClock.currentTime < start + 400) {
                     mainClock.advanceTimeByFrame()
-                    frames += screenFrame(from, to)
+                    frames += screenFrame(to)
                 }
                 val end = frames.last()
-                val overlap = frames.count { it.outgoing && it.incoming != null }
+                val overlap = frames.count { (it.snapshotAlpha ?: 0f) > 0f && it.incoming != null }
                 val poses = frames.mapNotNull { it.incoming }.distinct().size
-                if (overlap < 3 && poses < 3) failures += "$from → $to: $overlap overlap frames and $poses distinct incoming poses"
+                if (overlap < 3 && poses < 3) failures += "$from → $to: $overlap snapshot overlap frames and $poses distinct incoming poses"
+                if (frames.none { (it.snapshotAlpha ?: 0f) in .01f..0.99f }) {
+                    failures += "$from → $to: no frame showed the outgoing snapshot fading"
+                }
                 val afterDeadline = List(3) {
                     mainClock.advanceTimeByFrame()
-                    screenFrame(from, to)
+                    screenFrame(to)
                 }
-                if (end.outgoing || end.incoming == null || end.incoming.alpha <= 0f || afterDeadline.any { it != end }) {
+                if (end.snapshotAlpha != null || end.incoming == null || end.incoming.alpha <= 0f || afterDeadline.any { it != end }) {
                     failures += "$from → $to: transition had not finished at 400 ms"
                 }
             } finally {
@@ -243,13 +246,13 @@ class HomeTest {
     }
 
     private data class Pose(val offset: Offset, val alpha: Float)
-    private data class ScreenFrame(val outgoing: Boolean, val incoming: Pose?)
+    private data class ScreenFrame(val snapshotAlpha: Float?, val incoming: Pose?)
 
-    private fun ComposeUiTest.screenFrame(from: String, to: String): ScreenFrame {
-        val outgoing = find(from)
+    private fun ComposeUiTest.screenFrame(to: String): ScreenFrame {
+        val snapshot = find("page-snapshot")
         val incoming = find(to)
         return runOnUiThread {
-            ScreenFrame(outgoing != null, incoming?.let { Pose(it.positionInRoot, it.computeEffectiveAlpha()) })
+            ScreenFrame(snapshot?.computeEffectiveAlpha(), incoming?.let { Pose(it.positionInRoot, it.computeEffectiveAlpha()) })
         }
     }
 

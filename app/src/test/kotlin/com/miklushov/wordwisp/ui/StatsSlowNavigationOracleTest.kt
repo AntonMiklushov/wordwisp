@@ -37,12 +37,15 @@ import org.robolectric.RobolectricTestRunner
 class StatsSlowNavigationOracleTest {
     @Test fun statsStillHasAVisibleEntranceAfterHistoryTakesMoreThanOneTransition() {
         val trace = historyTrace(heldFrames = 20)
-        val blank = trace.held.count { (it.home?.alpha ?: 0f) == 0f && it.loaderAlpha == 0f }
+        val blank = trace.held.count { it.snapshotAlpha == 0f && it.loaderAlpha == 0f }
         val firstLoading = trace.held.indexOfFirst { it.loaderAlpha > 0f } + 1
         val incoming = trace.handoff.visibleStatsPoses()
         println("320 ms hold: $blank blank frames, first visible loading frame $firstLoading, Stats poses $incoming")
         assertTrue("Stats should visibly enter in at least 3 poses after slow history, saw ${incoming.size}: $incoming",
             incoming.size >= 3)
+        val snapshotAlphas = trace.held.map(Frame::snapshotAlpha)
+        assertTrue("Home's snapshot must fade while Stats history is held: $snapshotAlphas",
+            snapshotAlphas.any { it in .01f..0.99f })
     }
 
     @Test fun visibleLoaderHandsOffWithoutAnAlphaCutAndStatsAnimates() {
@@ -136,7 +139,7 @@ class StatsSlowNavigationOracleTest {
                 statsTile.performTouchInput { click() }
                 fun nextFrame(): Frame {
                     mainClock.advanceTimeByFrame()
-                    val home = find("home-screen")
+                    val snapshot = find("page-snapshot")
                     val loading = find("loading")
                     val stats = find("stats-screen")
                     val wrapper = if (restartOnLoad) find("oracle-entrance") else null
@@ -144,7 +147,7 @@ class StatsSlowNavigationOracleTest {
                         // The page hides its subtree from accessibility while entering.
                         val page = generateSequence((loading ?: stats)?.parent) { it.parent }
                             .lastOrNull { SemanticsProperties.HideFromAccessibility in it.config }
-                        Frame(mainClock.currentTime - start, home?.pose(), loading?.pose(), stats?.pose(),
+                        Frame(mainClock.currentTime - start, snapshot?.computeEffectiveAlpha() ?: 0f, loading?.pose(), stats?.pose(),
                             (page ?: wrapper)?.computeEffectiveAlpha() ?: 1f)
                     }
                 }
@@ -212,7 +215,7 @@ class StatsSlowNavigationOracleTest {
     private fun List<Frame>.visibleStatsPoses() = mapNotNull { it.stats }.filter { it.alpha > 0f }.distinct()
 
     private data class Pose(val offset: Offset, val alpha: Float)
-    private data class Frame(val time: Long, val home: Pose?, val loading: Pose?, val stats: Pose?, val pageAlpha: Float) {
+    private data class Frame(val time: Long, val snapshotAlpha: Float, val loading: Pose?, val stats: Pose?, val pageAlpha: Float) {
         val loaderAlpha get() = loading?.alpha ?: 0f
     }
     private data class Trace(val held: List<Frame>, val handoff: List<Frame>)
