@@ -172,8 +172,7 @@ internal fun App(
         settings = next
         // Runs made in chaotic mode end for good in both languages, each banked under its own tier.
         if (chaosOff) scope.launch(Dispatchers.IO) {
-            for (code in listOf("en", "ru")) ProgressStore(prefs, code, bloomPrefs, session)
-                .endBloom({ Stamp(now(), monotonic(), bootCount()) }, chaoticOnly = true)
+            for (code in listOf("en", "ru")) ProgressStore(prefs, code, bloomPrefs, session).endChaoticBloom()
         }
     }
 

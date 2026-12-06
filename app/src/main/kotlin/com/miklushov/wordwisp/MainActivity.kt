@@ -556,8 +556,22 @@ internal class ProgressStore(
     }
 
     suspend fun bloom() = withContext(Dispatchers.IO) {
-        // A chaotic run is not shown while the switch is off; switching off has already ended it.
-        bloomWrites.withLock { inSession { savedBloom()?.takeUnless { it.run.chaotic && !chaos() } } }
+        // A chaotic run the switch has outlived is ended and banked before anything else is shown or saved.
+        bloomWrites.withLock { inSession { if (resolveChaotic()) savedBloom() else null } }
+    }
+
+    /** Switching chaotic mode off ends the chaotic run for good: banked once, under its own tier and language. */
+    suspend fun endChaoticBloom() {
+        withContext(Dispatchers.IO) { bloomWrites.withLock { inSession { resolveChaotic() } } }
+    }
+
+    // Under the save lock. Judged by the switch now, so a newer run, or a run after a quick off and on, is left alone.
+    // False when the banking commit failed: the run stays saved, and no replacement may be written over it.
+    private fun resolveChaotic(): Boolean {
+        val current = savedBloom() ?: return true
+        if (!current.run.chaotic || chaos() || current.run.ended != null) return true
+        val ended = current.run.copy(hp = 0.0, ended = current.run.at)
+        return writeBloom(current.update(ended, current.stamp), record = true, consume = true) != null
     }
 
     /** Ends [visible] outside the screen that leaves, which the caller cannot wait for. */
@@ -592,6 +606,7 @@ internal class ProgressStore(
     suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
         bloomWrites.withLock {
             withContext(Dispatchers.IO + NonCancellable) {
+                if (inSession { resolveChaotic() } != true) return@withContext null
                 if (confirmed == null || state.run.ended != null) {
                     val saved = inSession { writeBloom(state, record) }
                     if (saved != null) confirmed?.invoke(saved)
@@ -620,13 +635,12 @@ internal class ProgressStore(
 
     suspend fun endBloom(
         clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true, onlyIfSaved: Boolean = false,
-        chaoticOnly: Boolean = false,
     ) {
         withContext(Dispatchers.IO) {
             bloomWrites.withLock {
                 inSession {
                     val current = visible ?: savedBloom() ?: return@inSession
-                    if (current.run.ended != null || (chaoticOnly && !current.run.chaotic)) return@inSession
+                    if (current.run.ended != null) return@inSession
                     // A run is recorded once: not again when an earlier end of it has already left the saved run.
                     if (onlyIfSaved && savedBloom()?.run?.let { it.seed == current.run.seed && it.ended == null } != true)
                         return@inSession
