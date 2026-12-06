@@ -58,6 +58,8 @@ internal fun PlayArea(
     val shuffleSize = if (side < 230.dp) 48.dp else 52.dp
     val target = 48.dp.px()
     val shuffleClearance = ((48.dp + shuffleSize) * .707107f + 2.dp).px()
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    val touching by remember { derivedStateOf { finger != null } }
     val ring = minOf(wheelSize / 2 - target / 2, maxOf(96 * unit, shuffleClearance)).coerceAtLeast(0f)
     val spacing = (2 * ring * sin(PI / pitches.coerceAtLeast(2))).toFloat()
     val touchRadius = minOf(maxOf(44 * unit, target / 2), spacing / 2)
@@ -75,8 +77,6 @@ internal fun PlayArea(
     var wheelOrigin by remember { mutableStateOf(Offset.Zero) }
 
     var selection by rememberSaveable { mutableStateOf(emptyList<Int>()) }
-    var finger by remember { mutableStateOf<Offset?>(null) }
-    val touching by remember { derivedStateOf { finger != null } }
     val cap = remember { FingerCap() }
     val fullStrand by remember { derivedStateOf { touching && selection.size > 1 } }
     val trails = remember {
@@ -157,6 +157,14 @@ internal fun PlayArea(
             selection = slots
             currentFeedback(Beat.Select, selection.lastIndex)
         }
+    }
+    fun growCap(point: Offset) {
+        val first = selection.firstOrNull() ?: return
+        if (cap.entranceFinished || cap.entrance != null ||
+            (drawnCenters[first] - point).getDistanceSquared() <= capExposure * capExposure) return
+        val entrance = Animatable(.04f)
+        cap.entrance = entrance
+        scope.launch { entrance.animateTo(1f, capGrowth) }
     }
     fun withSelection(action: () -> Unit): Boolean {
         if (!currentAcceptsInput() || selection.isEmpty()) return false
@@ -427,7 +435,13 @@ internal fun PlayArea(
                     CustomAccessibilityAction(submitLabel) { withSelection { finish(true) } },
                     CustomAccessibilityAction(undoLabel) { withSelection(::deselect) },
                 )
-            }.onGloballyPositioned { wheelOrigin = it.positionInWindow() }.pointerInput(inputEnabled) {
+            }.onGloballyPositioned {
+                val at = it.positionInWindow()
+                // A held finger stays where it is in the window while the wheel moves under it.
+                finger = finger?.minus(at - wheelOrigin)
+                wheelOrigin = at
+                if (!currentTapMode) finger?.let(::growCap)
+            }.pointerInput(inputEnabled) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!currentAcceptsInput() || shuffling) return@awaitEachGesture
@@ -437,13 +451,6 @@ internal fun PlayArea(
                     fun dragRadius(slot: Int) = if (slot == first) startDragHit else dragHit
                     fun dragHitAt(point: Offset, allowance: Float = 1.3f) =
                         hitAt(point, visibleSlots) { allowance * dragRadius(it) }
-                    fun growCap(point: Offset) {
-                        if (cap.entranceFinished || cap.entrance != null ||
-                            (drawnCenters[first] - point).getDistanceSquared() <= capExposure * capExposure) return
-                        val entrance = Animatable(.04f)
-                        cap.entrance = entrance
-                        scope.launch { entrance.animateTo(1f, capGrowth) }
-                    }
                     dismissed = null
                     finger = down.position
                     var dragging = !currentTapMode
@@ -457,7 +464,8 @@ internal fun PlayArea(
                     var dwellPoint = down.position
                     var dwellSlot = first
                     val slop = viewConfiguration.touchSlop
-                    fun Offset.beyondSlop() = (this - down.position).getDistance() > slop
+                    val downInWindow = down.position + wheelOrigin
+                    fun Offset.beyondSlop() = (this + wheelOrigin - downInWindow).getDistance() > slop
                     try {
                         val up = trackPointer(down) { point ->
                             val centers = currentCenters
@@ -467,14 +475,9 @@ internal fun PlayArea(
                                 dragging = true
                                 startTrace(first)
                             }
-                            if (dragging && (centers !== previousCenters || origin != previousOrigin)) {
-                                // Avoid sweeping from a pre-resize finger position.
-                                dwell?.cancel()
-                                if (point.position != point.previousPosition)
-                                    hitAt(point.position, visibleSlots)?.let {
-                                        if ((drawnCenters[it] - point.position).getDistance() <= dragRadius(it)) select(it)
-                                    }
-                            } else if (dragging) {
+                            if (dragging) {
+                                val resized = centers !== previousCenters || origin != previousOrigin
+                                if (resized) dwell?.cancel()
                                 val positions = drawnCenters
                                 point.segments { from, to ->
                                     val move = to - from
@@ -489,6 +492,10 @@ internal fun PlayArea(
                                         }
                                     }
                                 }
+                                if (resized && point.position != point.previousPosition)
+                                    hitAt(point.position, visibleSlots)?.let {
+                                        if ((drawnCenters[it] - point.position).getDistance() <= dragRadius(it)) select(it)
+                                    }
                             }
                             val slot = if (dragging) dragHitAt(point.position) else null
                             val movingAway = slot?.let {
