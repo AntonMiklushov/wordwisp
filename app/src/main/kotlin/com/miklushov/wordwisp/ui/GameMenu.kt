@@ -25,8 +25,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import com.miklushov.wordwisp.R
 import kotlinx.coroutines.withContext
 
@@ -87,8 +85,7 @@ internal fun GameMenuSheet(
         }
     }
 
-    Popup(Alignment.Center, onDismissRequest = rememberExitingDismiss({ menu.open }, ::finishClose) { dismiss() },
-        properties = PopupProperties(focusable = true)) {
+    ExitingPopup({ menu.open }, ::finishClose, { dismiss() }) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { alpha = progress.value },
             contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .44f))

@@ -3,6 +3,8 @@ package com.miklushov.wordwisp.ui
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import android.content.*
+import android.view.View
+import android.view.MotionEvent
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -603,14 +605,33 @@ internal fun rememberBackCallback(
 }
 
 /**
- * What a focused popup window does with a dismissal: while [open], [dismiss]; once it is closing, the window still
- * takes every Back, so it runs [before] and passes the Back on to the game.
+ * A focused popup window. While [open], a dismissal runs [dismiss]. Once it is closing, the window still takes every
+ * system Back: that one runs [before] and goes on to the game. A tap outside the closing window does nothing.
  */
 @Composable
-internal fun rememberExitingDismiss(open: () -> Boolean, before: () -> Unit = {}, dismiss: () -> Unit): () -> Unit {
+internal fun ExitingPopup(
+    open: () -> Boolean, before: () -> Unit = {}, dismiss: () -> Unit, content: @Composable () -> Unit,
+) {
     val back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
     val latest by rememberUpdatedState(dismiss)
-    return { if (open()) latest() else { before(); back.onBackPressed() } }
+    // The window reports a tap and a Back alike; only the tap passes its touch listener first.
+    val touching = remember { booleanArrayOf(false) }
+    Popup(Alignment.Center, properties = PopupProperties(focusable = true), onDismissRequest = {
+        if (open()) latest() else if (!touching[0]) { before(); back.onBackPressed() }
+    }) {
+        val window = LocalView.current.parent as? View
+        DisposableEffect(window) {
+            window?.setOnTouchListener { view, event ->
+                touching[0] = true
+                if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    view.post { touching[0] = false }
+                }
+                false
+            }
+            onDispose { window?.setOnTouchListener(null) }
+        }
+        content()
+    }
 }
 
 // Content still on its way in takes no input: no focus, keys or accessibility actions, and no touches under the shield.
@@ -1129,8 +1150,7 @@ internal fun PlayGame(
                 withContext(FadeDuration) { bonusShown.animateTo(if (showBonus) 1f else 0f, tween(140)) }
             }
             val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
-            if (bonusOpen) Popup(Alignment.Center, onDismissRequest = rememberExitingDismiss({ showBonus }) { closeBonus() },
-                properties = PopupProperties(focusable = true)) {
+            if (bonusOpen) ExitingPopup({ showBonus }, dismiss = ::closeBonus) {
                 BonusWords(progress.bonus, p, language = level.language, define = {
                     showBonus = false
                     // The chip has sounded already.

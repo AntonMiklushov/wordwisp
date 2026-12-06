@@ -551,7 +551,7 @@ internal class ProgressStore(
 
     /** Ends [visible] outside the screen that leaves, which the caller cannot wait for. */
     fun endBloomLater(clock: () -> Stamp, visible: BloomSave) {
-        bloomCheckpoints.launch { endBloom(clock, visible) }
+        bloomCheckpoints.launch { endBloom(clock, visible, onlyIfSaved = true) }
     }
 
     fun leaveBloom(visible: BloomSave) {
@@ -607,12 +607,17 @@ internal class ProgressStore(
         }
     }
 
-    suspend fun endBloom(clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true) {
+    suspend fun endBloom(
+        clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true, onlyIfSaved: Boolean = false,
+    ) {
         withContext(Dispatchers.IO) {
             bloomWrites.withLock {
                 inSession {
                     val current = visible ?: savedBloom() ?: return@inSession
                     if (current.run.ended != null) return@inSession
+                    // A run is recorded once: not again when an earlier end of it has already left the saved run.
+                    if (onlyIfSaved && savedBloom()?.run?.let { it.seed == current.run.seed && it.ended == null } != true)
+                        return@inSession
                     val stamp = clock()
                     val run = current.run.advance(current.time(stamp))
                     if (run.ended == null && !abandon) return@inSession
