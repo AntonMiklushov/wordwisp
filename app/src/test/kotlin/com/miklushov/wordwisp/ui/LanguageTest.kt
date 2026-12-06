@@ -225,11 +225,10 @@ class LanguageTest {
                 .putStringSet("daily:completed", setOf("0"))
                 .putStringSet("daily:clean", setOf("0"))
                 .putString("result:daily:0", "[31,1]")
-                // The home slider rests on Easy here, and each tier keeps its own best.
-                .putString("bloom-top:easy", """[[925,"2026-11-30"]]""")
+                .putString("bloom-top", """[[925,"2026-11-30"]]""")
         },
     ) { app ->
-        assertHomeProgress("English legacy", 4, 1, 925)
+        assertHomeProgress("English legacy", 4, 1, 925, Tier.MEDIUM)
         val englishHistory = stats()
         switchFromHome("ru")
         assertHomeProgress("Russian before play", 1, 0)
@@ -252,7 +251,7 @@ class LanguageTest {
         assertNotEquals("Russian Daily stats did not record its solve", emptyHistory, russianHistory)
 
         assertTrue("Could not switch back to English", switchFromHome("en"))
-        assertHomeProgress("English restored", 4, 1, 925)
+        assertHomeProgress("English restored", 4, 1, 925, Tier.MEDIUM)
         assertEquals("Russian Daily progress leaked into English stats", englishHistory, stats())
         click("archive")
         click("archive:1")
@@ -386,10 +385,13 @@ class LanguageTest {
             labels.any(cyrillic::containsMatchIn) && labels.none(latin::containsMatchIn))
     }
 
-    private fun ComposeUiTest.assertHomeProgress(label: String, next: Int, streak: Int, best: Int? = null) {
+    private fun ComposeUiTest.assertHomeProgress(label: String, next: Int, streak: Int, best: Int? = null, bloomTier: Tier = Tier.EASY) {
         val levelText = texts(f101Route("tier:EASY"))
         val streakText = texts("streak")
+        // The level row reads on Easy; the Bloom best belongs to the tier it was played in (the legacy score is Medium).
+        f101SelectTier(bloomTier)
         val bloom = texts("mode:bloom")
+        f101SelectTier(Tier.EASY) // later steps solve the Easy Daily and archive on this stop
         val scores = bloom.flatMap { Regex("\\d+").findAll(it).map { match -> match.value.toInt() }.toList() }
         assertTrue("$label expected Endless #$next, streak $streak, Bloom best $best. " +
             "Actual $levelText, $streakText, $bloom",
