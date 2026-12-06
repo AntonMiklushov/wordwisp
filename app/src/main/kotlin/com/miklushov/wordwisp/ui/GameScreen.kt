@@ -104,12 +104,17 @@ internal fun App(
     // The page left behind is gone at once; a picture of its last frame fades out in its place.
     val view = LocalView.current
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
+    // An earlier picture still fading is left out of the next one, so pictures never stack. A plain flag, not state:
+    // the software draw below reads it at once.
+    val capture = remember { object { var running = false } }
     // Taken before anything about the page changes. Without a picture the next page just fades in.
     fun takePicture() {
+        capture.running = true
         picture = runCatching {
             Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
                 .also { view.draw(android.graphics.Canvas(it)) }.asImageBitmap()
         }.getOrNull()
+        capture.running = false
     }
     var date by remember { mutableStateOf(today()) }
     val observedToday = today()
@@ -202,8 +207,14 @@ internal fun App(
         // With animations removed the page still fades in briefly, without the rise.
         val reducedMotion = reducedBoardMotion()
         LaunchedEffect(entrance) {
-            withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) {
-                entrance.animateTo(1f, tween(235, easing = LinearOutSlowInEasing))
+            try {
+                withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) {
+                    entrance.animateTo(1f, tween(235, easing = LinearOutSlowInEasing))
+                }
+            } catch (_: CancellationException) {
+                // A newer page change takes over, picture and all. An interruption of this fade alone settles it.
+                ensureActive()
+                entrance.snapTo(1f)
             }
             picture = null
         }
@@ -212,7 +223,7 @@ internal fun App(
             picture?.let { last ->
                 if (entering) Box(Modifier.matchParentSize().testTag("page-snapshot")
                     .graphicsLayer { alpha = 1f - entrance.value }
-                    .drawBehind { drawImage(last) })
+                    .drawBehind { if (!capture.running) drawImage(last) })
             }
             val engineResult = language?.let { engineFor(it) }
             // Every page change, a language switch included, disposes the old page.

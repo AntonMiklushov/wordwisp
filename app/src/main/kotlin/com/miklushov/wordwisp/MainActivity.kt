@@ -401,8 +401,10 @@ internal class ProgressStore(
         }
     // A route stored under another generator (a failed first start) counts as absent: Home.
     fun activeRoute() = if (prefs.getInt(GENERATOR_KEY, 0) == GEN_VERSION) read("active-board") { it } else null
-    /** Where to resume: a saved route that names no board or page opens Home instead. */
-    fun resumeRoute() = activeRoute()?.takeIf(boardRoute::matches)
+    /** Where to resume: a saved route that names no board or page opens Home instead. A Custom board must be saved. */
+    fun resumeRoute() = activeRoute()?.takeIf {
+        boardRoute.matches(it) && (!it.startsWith("custom:") || level(it) != null)
+    }
     fun openBoard(route: String) = inSession { prefs.edit().putString(prefKey("active-board"), route).apply() }
     fun closeBoard() = inSession { prefs.edit().remove(prefKey("active-board")).apply() }
 
