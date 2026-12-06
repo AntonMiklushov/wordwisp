@@ -82,12 +82,12 @@ class RussianAppTest {
         check(prefs.edit().clear().putLong(ENDLESS_SALT_KEY, 1L)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
         val store = ProgressStore(prefs, "ru")
-        seed(store)
         val launch = LocalDate.of(2026, 11, 30).atTime(12, 0).atZone(ZoneId.systemDefault())
         SystemClock.setCurrentTimeMillis(launch.toInstant().toEpochMilli())
         runAndroidComposeUiTest<MainActivity> {
             motionTag("lang:ru").assertIsDisplayed().assertTextEquals("Русский").performClick()
             closeTutorial()
+            runOnIdle { seed(store) }
             test(store)
         }
     }

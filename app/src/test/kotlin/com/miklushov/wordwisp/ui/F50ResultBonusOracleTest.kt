@@ -181,9 +181,9 @@ class F50ResultBonusOracleTest {
         val level = stone.copy(tier = Tier.HARD, wheel = "карточка", root = "карточка",
             words = listOf(Placed("карточка", 0, 0, 0), Placed("кот", 0, 0, 1)))
         val route = "endless:HARD:0"
-        store.rememberLevel(route, level)
         runAndroidComposeUiTest<MainActivity> {
             selectFirstLaunchLanguage("ru")
+            runOnIdle { store.rememberLevel(route, level) }
             open(f101Route("tier:HARD"))
             solve(level, listOf("КОТА"))
             assertEquals("The Russian board accepted the inflection", listOf("КОТА"),
