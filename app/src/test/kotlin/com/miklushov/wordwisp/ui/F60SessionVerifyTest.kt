@@ -7,7 +7,10 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
@@ -80,7 +83,111 @@ class F60SessionVerifyTest {
     }
 
     @Test fun restartStillRunsIfHpExpiresDuringTheMenuExit() = actionDuringExpiry("menu-restart", "hp")
-    @Test fun homeStillRunsIfHpExpiresDuringTheMenuExit() = actionDuringExpiry("menu-home", "home-screen")
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun homeStillRunsIfHpExpiresDuringTheMenuExit() = runEmptyComposeUiTest {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            val fixture = openBloomMenuNearExpiry()
+            val tile = motionTag("menu-continue").fetchSemanticsNode().boundsInRoot
+            val root = onRoot()
+            val x = (tile.left + tile.width / 4).toInt()
+            val y = (tile.top + tile.height / 4).toInt()
+            fun pixel(): Color = root.captureToImage().toPixelMap()[x, y]
+            fun distance(a: Color, b: Color) =
+                kotlin.math.abs(a.red - b.red) + kotlin.math.abs(a.green - b.green) + kotlin.math.abs(a.blue - b.blue)
+            val open = pixel()
+            val frames = mutableListOf<Color>()
+            val snapshots = mutableListOf<Boolean>()
+            mainClock.autoAdvance = false
+            try {
+                motionTag("menu-home").performClick()
+                repeat(18) { frame ->
+                    mainClock.advanceTimeByFrame()
+                    snapshots += motionTagExists("page-snapshot")
+                    frames += pixel()
+                    if (frame == 3) {
+                        assertTrue("The page snapshot must still be fading when HP expires", snapshots.last())
+                        SystemClock.sleep(40_000)
+                    }
+                }
+            } finally {
+                mainClock.autoAdvance = true
+            }
+            await("home-screen")
+            val settled = pixel()
+            val fullChange = distance(open, settled)
+            assertTrue("The sample must distinguish the sheet from Home", fullChange > .08f)
+            assertTrue("The outgoing picture must keep the sheet in the first frame and fade it before disappearing. " +
+                "Snapshot frames=$snapshots, color distance from open=${frames.map { distance(it, open) }}",
+                snapshots.first() && distance(frames.first(), open) < fullChange * .35f &&
+                    frames.zip(snapshots).any { (color, snapshot) ->
+                        snapshot && distance(color, open) > fullChange * .25f &&
+                            distance(color, settled) > fullChange * .15f
+                    } && !snapshots.last())
+            assertEquals("The off-page run is settled when Bloom next opens", emptyList<BloomScore>(), store.bloomScores())
+            reopenExpiredBloom(fixture)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("home-screen")
+            assertEquals("Cold start must not duplicate the score recorded by reopening",
+                listOf(BloomScore(175, today.toString())), store.bloomScores())
+        }
+    }
+
+    @Test fun coldStartRecordsBloomExpiryAfterMainMenuExactlyOnce() = runEmptyComposeUiTest {
+        val fixture = ActivityScenario.launch(MainActivity::class.java).use {
+            val live = openBloomMenuNearExpiry()
+            tap("menu-home")
+            await("home-screen")
+            SystemClock.sleep(40_000)
+            assertEquals(emptyList<BloomScore>(), store.bloomScores())
+            live
+        }
+        repeat(2) {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                await("home-screen")
+                assertEquals(listOf(BloomScore(fixture.run.score, today.toString())), store.bloomScores())
+                assertNull("Cold start consumes the old run", runBlocking { store.bloom() })
+            }
+        }
+    }
+
+    @Test fun bloomAccountsForTimeOnHomeAndRecordsExpiryOnReopen() = runEmptyComposeUiTest {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            val fixture = openBloomMenuNearExpiry()
+            tap("menu-home")
+            await("home-screen")
+            SystemClock.sleep(10_000)
+            tap("mode:bloom")
+            await("hp")
+            val hp = motionTag("hp").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+            assertTrue("The first 10 seconds off-page must reduce HP from 10% to about 7%, got $hp", hp in 0.05f..0.08f)
+            tap("game-menu")
+            tap("menu-home")
+            await("home-screen")
+            SystemClock.sleep(30_000)
+            assertEquals(emptyList<BloomScore>(), store.bloomScores())
+            reopenExpiredBloom(fixture)
+        }
+    }
+
+    private fun ComposeUiTest.openBloomMenuNearExpiry(): BloomSave {
+        await("home-screen")
+        val fixture = save(hp = .10)
+        checkNotNull(runBlocking { store.saveBloom(fixture, false, null) })
+        tap("mode:bloom")
+        await("hp")
+        tap("game-menu")
+        return fixture
+    }
+
+    private fun ComposeUiTest.reopenExpiredBloom(fixture: BloomSave) {
+        tap("mode:bloom")
+        await("bloom-result")
+        val ended = requireNotNull(runBlocking { store.bloom() }?.run)
+        assertEquals(fixture.run.seed, ended.seed)
+        assertNotNull("The original run expired off-page", ended.ended)
+        assertEquals(listOf(BloomScore(fixture.run.score, today.toString())), store.bloomScores())
+    }
 
     private fun actionDuringExpiry(action: String, target: String) = runAndroidComposeUiTest<ComponentActivity> {
         val engine = app.assets.readEngine("en")

@@ -532,19 +532,26 @@ class F108InterfaceTest {
             motionTag("menu-restart").performClick()
             mainClock.advanceTimeBy(48)
             motionTag("menu-continue").assertExists()
+            waitUntil("The fresh run is saved before the menu exit", 5_000) {
+                runBlocking { store.bloom() }?.run?.seed?.let { it != fixture.run.seed } == true
+            }
+            assertEquals(listOf(175), store.bloomScores().map { it.score })
             runOnUiThread { mono.longValue += 40_000 }
             mainClock.advanceTimeBy(48)
-            waitUntil(timeoutMillis = 5_000) { store.bloomScores().isNotEmpty() }
             motionTag("menu-continue").assertExists()
-            val old = runBlocking { store.bloom() }
-            assertEquals("The old seed is persisted while its HP node still exists", fixture.run.seed, old?.run?.seed)
-            assertNotNull("The score came from HP expiry", old?.run?.ended)
-            motionTag("hp").assertExists()
+            val fresh = runBlocking { store.bloom() }?.run
+            assertNotEquals(fixture.run.seed, fresh?.seed)
+            assertNull("Only the previous run's HP would have expired", fresh?.ended)
         } finally {
             mainClock.autoAdvance = true
         }
         waitUntil(timeoutMillis = 10_000) {
             runBlocking { store.bloom() }?.run?.let { it.seed != fixture.run.seed && it.ended == null } == true
+        }
+        waitUntil("The new run has processed the elapsed time and remains alive", 5_000) {
+            val hp = onAllNodesWithTag("hp", useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
+                ?.config?.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current
+            hp != null && hp in .30f..0.45f
         }
         motionTag("hp").assertIsDisplayed()
         motionTag("bloom-result").assertDoesNotExist()

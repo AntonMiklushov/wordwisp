@@ -129,7 +129,8 @@ class F109BonusUiTest {
             bounds.contains(node.boundsInRoot.center) && node.texts().singleOrNull()?.toIntOrNull() != null
         }, useUnmergedTree = true).fetchSemanticsNodes().single().texts().single().toInt()
         tap("bonus words")
-        val words = labelsUnder(isPopup()).filter(::isWord)
+        val words = onAllNodesWithTag("bonus-word", useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { it.labels() }.filter(::isWord)
         onNodeWithText("Bonus words", useUnmergedTree = true).performTouchInput { click() }
         waitForIdle()
         return BonusPanel(badge, words.sorted())
