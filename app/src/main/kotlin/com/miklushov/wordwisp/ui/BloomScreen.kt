@@ -145,7 +145,15 @@ internal fun BloomScreen(
             state.value?.takeIf { it.run.ended == null }?.let(store::leaveBloom)
         }) { if (it == Lifecycle.Event.ON_PAUSE && live) queue.trySend(Input(clock(), pause = true)) }
     }
-    Arriving(Unit.takeIf { ready }, R.string.bloom_unavailable.takeIf { failed }) {
+    // false: the run cannot be read or written; the page still has its Home.
+    Arriving(if (ready) true else if (failed) false else null) { available ->
+        if (!available) {
+            val p = rememberPalette()
+            Page("bloom-unavailable", p, stringResource(R.string.bloom), home) {
+                Label(stringResource(R.string.bloom_unavailable), 17, p.muted, multiline = true)
+            }
+            return@Arriving
+        }
         if (live) LaunchedEffect(lifecycle, queue) {
             suspend fun ticks() = coroutineScope {
                 var last = clock()

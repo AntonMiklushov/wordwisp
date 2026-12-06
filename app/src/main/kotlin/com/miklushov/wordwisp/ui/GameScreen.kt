@@ -124,11 +124,7 @@ internal fun App(
     var date by remember { mutableStateOf(today()) }
     // Not a BackHandler: that one learns of Home only at the next recomposition and would swallow a quick second Back.
     var onBack by remember { mutableStateOf({}) }
-    val back = remember {
-        object : OnBackPressedCallback(false) {
-            override fun handleOnBackPressed() = onBack()
-        }
-    }
+    val back = rememberBackCallback { onBack() }
     val observedToday = today()
     LaunchedEffect(observedToday) { date = observedToday }
     val currentToday by rememberUpdatedState(today)
@@ -199,13 +195,6 @@ internal fun App(
             }
         }
         back.isEnabled = language == null || screen != "home"
-    }
-    val backDispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(backDispatcher, owner) {
-        // Heard only while started, as a BackHandler is.
-        backDispatcher.addCallback(owner, back)
-        onDispose { back.remove() }
     }
     var difficulty by remember(prefs) { mutableStateOf(store.difficulty()) }
     val slider = remember(prefs) { Animatable(difficulty.ordinal.toFloat()) }
@@ -580,6 +569,31 @@ internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = n
         result.onSuccess(onLoaded)
         value = result
     }
+
+/**
+ * A Back callback that starts disabled and is heard only while started, as a BackHandler is. Its owner switches it
+ * with [OnBackPressedCallback.isEnabled] at once; a BackHandler learns of a change only at the next recomposition,
+ * and a quick second Back would be swallowed in between. With [once] it disables itself as it handles a Back.
+ */
+@Composable
+internal fun rememberBackCallback(once: Boolean = false, onBack: () -> Unit): OnBackPressedCallback {
+    val current by rememberUpdatedState(onBack)
+    val callback = remember {
+        object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                if (once) isEnabled = false
+                current()
+            }
+        }
+    }
+    val dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(dispatcher, owner) {
+        dispatcher.addCallback(owner, callback)
+        onDispose { callback.remove() }
+    }
+    return callback
+}
 
 // Content still on its way in takes no input: no focus, keys or accessibility actions, and no touches under the shield.
 @Composable

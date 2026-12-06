@@ -1,6 +1,5 @@
 package com.miklushov.wordwisp.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -71,7 +70,7 @@ internal fun GameMenuSheet(
     }
 
     val slide = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
-    BackHandler { dismiss() }
+    rememberBackCallback(once = true) { dismiss() }.also { SideEffect { it.isEnabled = menu.open } }
     LaunchedEffect(menu.open) {
         val target = if (menu.open) 1f else 0f
         if (slide) progress.animateTo(target, tween(185))

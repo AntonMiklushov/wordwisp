@@ -178,7 +178,7 @@ internal fun CustomScreen(
                     decorator = { field ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.surface, RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                            if (input.isEmpty()) Label(shareCode, 16, palette.muted, Modifier.clearAndSetSemantics {})
+                            if (input.isEmpty()) Label(shareCode, 16, palette.muted, Modifier.clearAndSetSemantics {}, multiline = true)
                             field()
                         }
                     })
