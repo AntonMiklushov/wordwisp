@@ -5,19 +5,19 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.View
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -33,7 +33,8 @@ import org.robolectric.annotation.GraphicsMode
 class F154PopupExitOracleTest {
     @Test fun twoSystemBacksInOneFrameCloseMenuThenLeaveGame() = f101Window { prefs ->
         f154OpenEndless(prefs)
-        f101Tap("game-menu")
+        f156Tap("game-menu")
+        waitForIdle()
         mainClock.autoAdvance = false
         try {
             // One main-thread turn prevents recomposition between the two complete presses.
@@ -52,21 +53,22 @@ class F154PopupExitOracleTest {
 
     @Test fun standaloneOutsideThenSystemBackDuringBonusExitLeavesGame() = f101Window { prefs ->
         f154OpenEndless(prefs)
-        f101Tap("bonus words")
+        f156Tap("bonus words")
+        waitForIdle()
         val panel = onNodeWithText("No bonus words yet", useUnmergedTree = true)
         mainClock.autoAdvance = false
         try {
-            runOnUiThread { f154Motion(MotionEvent.ACTION_OUTSIDE, Offset(2f, 2f), SystemClock.uptimeMillis()) }
+            runOnUiThread { f154ScreenTap(f156DimmedPoint) }
             mainClock.advanceTimeBy(48)
             panel.assertExists("Back must arrive while the bonus panel is fading")
-            motionTag("wheel").assertExists("ACTION_OUTSIDE must dismiss only the popup")
+            motionTag("home-screen").assertDoesNotExist()
             runOnUiThread { f154SystemBack() }
         } finally {
             mainClock.autoAdvance = true
         }
         waitForIdle()
         panel.assertDoesNotExist()
-        motionTag("home-screen").assertExists("Back after a standalone ACTION_OUTSIDE must reach the game")
+        motionTag("home-screen").assertExists("Back after an outside tap must reach the game")
         assertFalse("The activity must survive one forwarded Back", requireNotNull(activity).isFinishing)
     }
 
@@ -74,7 +76,7 @@ class F154PopupExitOracleTest {
         f154OpenEndless(prefs)
         val hint = motionTag("hint")
         tapDuringBonusExit("hint")
-        assertEquals("A tap outside the fading bonus popup activated Hint", false,
+        assertEquals("A tap outside the fading bonus panel activated Hint", false,
             hint.fetchSemanticsNode().config[SemanticsProperties.Selected])
     }
 
@@ -91,7 +93,7 @@ class F154PopupExitOracleTest {
         }.toList()
         val before = letters()
         tapDuringBonusExit("shuffle")
-        assertEquals("A tap outside the fading bonus popup shuffled the wheel", before, letters())
+        assertEquals("A tap outside the fading bonus panel shuffled the wheel", before, letters())
     }
 
     @Test fun tapOverWheelLetterDuringBonusExitDoesNotSelectIt() = f101Window { prefs ->
@@ -99,26 +101,21 @@ class F154PopupExitOracleTest {
         f154OpenEndless(prefs)
         val letter = motionTag("letter:3")
         tapDuringBonusExit("letter:3")
-        assertEquals("A tap outside the fading bonus popup selected a wheel letter", false,
+        assertEquals("A tap outside the fading bonus panel selected a wheel letter", false,
             letter.fetchSemanticsNode().config[SemanticsProperties.Selected])
     }
 
     private fun AndroidComposeUiTest<ComponentActivity>.tapDuringBonusExit(tag: String) {
-        val target = motionTag(tag).fetchSemanticsNode().boundsInWindow.center
-        f101Tap("bonus words")
+        val target = motionTag(tag).f156ScreenCenter()
+        f156Tap("bonus words")
+        waitForIdle()
         val panel = onNodeWithText("No bonus words yet", useUnmergedTree = true)
-        val popup = (panel.fetchSemanticsNode().root as View).parent as View
         mainClock.autoAdvance = false
         try {
-            runOnUiThread { f154ScreenTap(Offset(2f, 2f)) }
+            runOnUiThread { f154ScreenTap(target) }
             mainClock.advanceTimeBy(48)
-            panel.assertExists("The second tap must arrive while the bonus popup is still visible")
-            runOnUiThread {
-                val (x, y) = IntArray(2).also(popup::getLocationOnScreen)
-                check(!Rect(x.toFloat(), y.toFloat(), (x + popup.width).toFloat(),
-                    (y + popup.height).toFloat()).contains(target)) { "$tag must be outside the popup window" }
-                f154ScreenTap(target)
-            }
+            panel.assertExists("The second tap must arrive while the bonus panel is still visible")
+            runOnUiThread { f154ScreenTap(target) }
         } finally {
             mainClock.autoAdvance = true
         }
@@ -137,16 +134,19 @@ class F154PopupExitOracleTest {
         }
         setContent {
             val menu = remember { GameMenuState().apply { open = true; mounted = true } }
-            GameMenuSheet(rememberPalette(), menu, home = {}, restart = { events += "Restart" })
+            Box(Modifier.fillMaxSize()) {
+                GameMenuSheet(rememberPalette(), menu, home = {}, restart = { events += "Restart" })
+            }
         }
         waitForIdle()
+        val immediately: List<String>
         mainClock.autoAdvance = false
         try {
-            motionTag("menu-restart").performClick()
+            f156Tap("menu-restart")
+            immediately = runOnUiThread { events.toList() }
             mainClock.advanceTimeBy(48)
             motionTag("menu-continue").assertExists("Back must arrive during the visible menu exit")
             runOnUiThread {
-                assertEquals("Restart should still be pending", emptyList<String>(), events)
                 f154SystemBack()
                 assertEquals("Back must run Restart before passing to the game", listOf("Restart", "game Back"), events)
             }
@@ -155,11 +155,13 @@ class F154PopupExitOracleTest {
         }
         waitForIdle()
         assertEquals("The menu exit must not repeat the chosen action or Back", listOf("Restart", "game Back"), events)
+        assertEquals("Restart must run as soon as it is chosen", listOf("Restart"), immediately)
     }
 
     @Test fun predictiveBackCancellationDuringMenuExitKeepsGameAndNextCommitLeaves() = f101Window { prefs ->
         f154OpenEndless(prefs)
-        f101Tap("game-menu")
+        f156Tap("game-menu")
+        waitForIdle()
         val host = requireNotNull(activity)
         val dispatcher = host.onBackPressedDispatcher
         fun event(progress: Float) = BackEventCompat(0f, 420f, progress, BackEventCompat.EDGE_LEFT)
@@ -197,7 +199,7 @@ internal fun AndroidComposeUiTest<ComponentActivity>.f154OpenEndless(prefs: Shar
     waitForIdle()
 }
 
-private fun f154SystemBack() {
+internal fun f154SystemBack() {
     val now = SystemClock.uptimeMillis()
     for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
         check(InstrumentationRegistry.getInstrumentation().uiAutomation.injectInputEvent(

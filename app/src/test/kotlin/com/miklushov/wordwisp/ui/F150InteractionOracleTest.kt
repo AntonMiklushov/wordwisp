@@ -1,17 +1,12 @@
 package com.miklushov.wordwisp.ui
 
 import android.content.Context
-import android.view.KeyEvent
-import android.view.View
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import com.miklushov.wordwisp.BloomSave
@@ -39,22 +34,23 @@ class F150InteractionOracleTest {
         f101App(prefs)
         f101Tap("mode:endless")
         waitUntilAtLeastOneExists(hasTestTag("wheel"), 10_000, useUnmergedTree = true)
-        f101Tap("bonus words")
+        f156Tap("bonus words")
+        waitForIdle()
         val bonusPanel = onNodeWithText("No bonus words yet", useUnmergedTree = true)
-        val systemBack = backThrough(bonusPanel)
+        fun systemBack() = runOnUiThread { f154SystemBack() }
         mainClock.autoAdvance = false
         try {
             systemBack()
             mainClock.advanceTimeBy(48)
             motionTag("wheel").assertExists("First Back must leave the game open")
             motionTag("home-screen").assertDoesNotExist()
-            bonusPanel.assertExists("Second Back must arrive while the bonus window still exists")
+            bonusPanel.assertExists("Second Back must arrive during the visible bonus exit")
             systemBack()
         } finally {
             mainClock.autoAdvance = true
         }
         waitForIdle()
-        motionTag("home-screen").assertExists("The closing bonus window swallowed the second Back")
+        motionTag("home-screen").assertExists("The second routed Back must leave the game")
     }
 
     @Test fun bloomStartOverRecordsTheRunEvenWhenBackFollowsDuringExit() = f101Window { prefs ->
@@ -69,11 +65,12 @@ class F150InteractionOracleTest {
         }
         f101Tap("mode:bloom")
         waitUntilAtLeastOneExists(hasTestTag("hp"), 10_000)
-        f101Tap("game-menu")
-        val systemBack = backThrough(motionTag("menu-continue"))
+        f156Tap("game-menu")
+        waitForIdle()
+        fun systemBack() = runOnUiThread { f154SystemBack() }
         mainClock.autoAdvance = false
         try {
-            motionTag("menu-restart").performClick()
+            f156Tap("menu-restart")
             mainClock.advanceTimeBy(48)
             motionTag("menu-continue").assertExists("Back must arrive during the menu exit")
             systemBack()
@@ -129,16 +126,4 @@ class F150InteractionOracleTest {
         }
     }
 
-    private fun AndroidComposeUiTest<ComponentActivity>.backThrough(node: SemanticsNodeInteraction): () -> Unit {
-        val popup = (node.fetchSemanticsNode().root as View).parent as View
-        val dispatcher = requireNotNull(activity).onBackPressedDispatcher
-        return {
-            runOnUiThread {
-                popup.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
-                if (!popup.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))) {
-                    dispatcher.onBackPressed()
-                }
-            }
-        }
-    }
 }

@@ -1,7 +1,5 @@
 package com.miklushov.wordwisp.ui
 
-import android.view.KeyEvent
-import android.view.View
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
@@ -21,14 +19,9 @@ class F148OracleTest {
         f101App(prefs)
         f101Tap("mode:endless")
         waitUntilAtLeastOneExists(hasTestTag("wheel"), 10_000, useUnmergedTree = true)
-        f101Tap("game-menu")
-        val popup = (motionTag("menu-continue").fetchSemanticsNode().root as View).parent as View
-        val dispatcher = requireNotNull(activity).onBackPressedDispatcher
-        fun systemBack() = runOnUiThread {
-            popup.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
-            val handled = popup.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
-            if (!handled) dispatcher.onBackPressed()
-        }
+        f156Tap("game-menu")
+        waitForIdle()
+        fun systemBack() = runOnUiThread { f154SystemBack() }
         mainClock.autoAdvance = false
         systemBack()
         mainClock.advanceTimeBy(48)
@@ -38,7 +31,7 @@ class F148OracleTest {
         mainClock.autoAdvance = true
         waitForIdle()
         motionTag("menu-continue").assertDoesNotExist()
-        motionTag("home-screen").assertExists("The focused menu window swallowed the second Back")
+        motionTag("home-screen").assertExists("The second routed Back must reach the game")
     }
 
     @Test fun firstCharacterDoesNotSnapEditorRowHeight() = f101Window(F101Window(320, 640, 2f, "ru")) { prefs ->

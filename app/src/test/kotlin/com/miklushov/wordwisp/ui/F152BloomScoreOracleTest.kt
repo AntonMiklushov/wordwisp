@@ -2,8 +2,6 @@ package com.miklushov.wordwisp.ui
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.view.KeyEvent
-import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -16,11 +14,11 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import com.miklushov.wordwisp.BloomSave
 import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.MainActivity
@@ -58,14 +56,8 @@ class F152BloomScoreOracleTest {
     }
 
     @Test fun startOverThenBackDuringExit() = ordinary { activity, _ ->
-        val popup = (motionTag("menu-continue").fetchSemanticsNode().root as View).parent as View
         duringExit {
-            activity.onActivity { host ->
-                popup.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
-                if (!popup.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))) {
-                    host.onBackPressedDispatcher.onBackPressed()
-                }
-            }
+            activity.onActivity { f154SystemBack() }
         }
         await("home-screen")
     }
@@ -91,7 +83,10 @@ class F152BloomScoreOracleTest {
     }
 
     @Test fun menuHomeTapDuringStartOverExit() = ordinary { _, store ->
-        duringExit { motionTag("menu-home").performClick() }
+        val home = motionTag("menu-home").f156ScreenCenter()
+        duringExit {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { f154ScreenTap(home) }
+        }
         awaitFreshRun(store)
     }
 
@@ -222,7 +217,8 @@ class F152BloomScoreOracleTest {
     private fun ComposeUiTest.duringExit(action: () -> Unit) {
         mainClock.autoAdvance = false
         try {
-            motionTag("menu-restart").performClick()
+            val restart = motionTag("menu-restart").f156ScreenCenter()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { f154ScreenTap(restart) }
             mainClock.advanceTimeBy(48)
             motionTag("menu-continue").assertExists("Input must arrive while the menu is exiting")
             action()
