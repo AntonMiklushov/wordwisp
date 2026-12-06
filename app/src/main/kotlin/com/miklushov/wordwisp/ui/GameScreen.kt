@@ -3,8 +3,6 @@ package com.miklushov.wordwisp.ui
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import android.content.*
-import android.view.View
-import android.view.MotionEvent
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -31,6 +29,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -605,34 +604,17 @@ internal fun rememberBackCallback(
 }
 
 /**
- * A focused popup window. While [open], a dismissal runs [dismiss]. Once it is closing, the window still takes every
- * system Back: that one runs [before] and goes on to the game. A tap outside the closing window does nothing.
+ * A popup window that ends its part in input the moment it starts closing: it gives up focus and stops dismissing
+ * on Back and on a tap outside, so a Back during its exit reaches the activity's dispatcher and a tap goes on to the
+ * game. (Compose re-applies the properties of a shown window: PopupLayout.updatePopupProperties sets the window
+ * flags again, and its dispatchKeyEvent and onTouchEvent defer to `super` when dismissOnBackPress or
+ * dismissOnClickOutside is false.)
  */
 @Composable
-internal fun ExitingPopup(
-    open: () -> Boolean, before: () -> Unit = {}, dismiss: () -> Unit, content: @Composable () -> Unit,
-) {
-    val back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
-    val latest by rememberUpdatedState(dismiss)
-    // The window reports a tap and a Back alike; only the tap passes its touch listener first.
-    val touching = remember { booleanArrayOf(false) }
-    Popup(Alignment.Center, properties = PopupProperties(focusable = true), onDismissRequest = {
-        if (open()) latest() else if (!touching[0]) { before(); back.onBackPressed() }
-    }) {
-        val window = LocalView.current.parent as? View
-        DisposableEffect(window) {
-            window?.setOnTouchListener { view, event ->
-                touching[0] = true
-                if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                    view.post { touching[0] = false }
-                }
-                false
-            }
-            onDispose { window?.setOnTouchListener(null) }
-        }
-        content()
-    }
-}
+internal fun ClosingPopup(open: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) =
+    // The window must learn that it is closing before the next input, so the change is published at once.
+    Popup(Alignment.Center, onDismissRequest = { dismiss(); Snapshot.sendApplyNotifications() },
+        properties = PopupProperties(focusable = open, dismissOnBackPress = open, dismissOnClickOutside = open), content = content)
 
 // Content still on its way in takes no input: no focus, keys or accessibility actions, and no touches under the shield.
 @Composable
@@ -1150,7 +1132,7 @@ internal fun PlayGame(
                 withContext(FadeDuration) { bonusShown.animateTo(if (showBonus) 1f else 0f, tween(140)) }
             }
             val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
-            if (bonusOpen) ExitingPopup({ showBonus }, dismiss = ::closeBonus) {
+            if (bonusOpen) ClosingPopup(showBonus, ::closeBonus) {
                 BonusWords(progress.bonus, p, language = level.language, define = {
                     showBonus = false
                     // The chip has sounded already.

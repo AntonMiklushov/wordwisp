@@ -74,7 +74,7 @@ internal fun GameMenuSheet(
     }
 
     val slide = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
-    rememberBackCallback(active = { menu.open }, stale = ::finishClose) { dismiss() }.also { SideEffect { it.isEnabled = menu.open } }
+    rememberBackCallback(active = { menu.open }, stale = ::finishClose) { dismiss() }.also { SideEffect { it.isEnabled = menu.mounted } }
     LaunchedEffect(menu.open) {
         val target = if (menu.open) 1f else 0f
         if (slide) progress.animateTo(target, tween(185))
@@ -85,7 +85,7 @@ internal fun GameMenuSheet(
         }
     }
 
-    ExitingPopup({ menu.open }, ::finishClose, { dismiss() }) {
+    ClosingPopup(menu.open, { dismiss() }) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { alpha = progress.value },
             contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .44f))
