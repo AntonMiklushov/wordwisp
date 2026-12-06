@@ -102,14 +102,10 @@ internal fun Context.bloomPreferences(prefs: SharedPreferences): SharedPreferenc
 internal fun SharedPreferences.gameLanguage(bloomPrefs: SharedPreferences = this): String? =
     getString(LANGUAGE_KEY, null)?.takeIf { it == "en" || it == "ru" } ?: legacyLanguage(all.keys + bloomPrefs.all.keys)
 
-/**
- * Progress saved before the language was stored, in either file: English keys are bare, Russian ones start with
- * "ru:". A cached Russian board alone is no play, so it does not stand for a returning player.
- */
+/** Progress saved before the language was stored, in either file: English keys are bare, Russian ones start with "ru:". */
 private fun legacyLanguage(keys: Set<String>) =
     "en".takeIf { keys.any(legacyProgress::containsMatchIn) }
-        ?: "ru".takeIf { keys.any { it.startsWith("ru:") && !it.startsWith("ru:level:") &&
-            legacyProgress.containsMatchIn(it.removePrefix("ru:")) } }
+        ?: "ru".takeIf { keys.any { it.startsWith("ru:") && legacyProgress.containsMatchIn(it.removePrefix("ru:")) } }
 
 private val legacyProgress = Regex("^(active-board$|index:|daily:|level:|progress:|elapsed:|result:|bloom-|custom-editor:)")
 
