@@ -62,6 +62,7 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.miklushov.wordwisp.*
 import com.miklushov.wordwisp.R
+import com.miklushov.wordwisp.bloomCheckpoints
 import com.miklushov.wordwisp.engine.*
 import java.time.LocalDate
 import java.time.format.TextStyle as DateTextStyle
@@ -165,13 +166,12 @@ internal fun App(
         prefs.edit().putBoolean("tutorial-done", true).apply()
         home()
     }
-    val scope = rememberCoroutineScope()
     fun update(next: GameSettings) {
         val chaosOff = settings.chaos && !next.chaos
         store.saveSettings(next)
         settings = next
         // Runs made in chaotic mode end for good in both languages, each banked under its own tier.
-        if (chaosOff) scope.launch(Dispatchers.IO) {
+        if (chaosOff) bloomCheckpoints.launch {
             for (code in listOf("en", "ru")) ProgressStore(prefs, code, bloomPrefs, session).endChaoticBloom()
         }
     }

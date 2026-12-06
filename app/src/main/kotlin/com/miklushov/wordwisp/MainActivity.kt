@@ -199,7 +199,7 @@ private suspend fun <T> boardLoad(name: String, block: suspend () -> T): T {
         synchronized(boardLoads) { if (--load.users == 0) boardLoads.remove(name) }
     }
 }
-private val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+internal val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 internal class ProgressStore(
     private val prefs: SharedPreferences, language: String = "en", private val bloomPrefs: SharedPreferences = prefs,
@@ -588,9 +588,12 @@ internal class ProgressStore(
     // False when the banking commit failed: the run stays saved, and no replacement may be written over it.
     private fun resolveChaotic(): Boolean {
         val current = savedBloom() ?: return true
-        if (!current.outlived() || current.run.ended != null) return true
-        val ended = current.run.copy(hp = 0.0, ended = current.run.at)
-        return writeBloom(current.update(ended, current.stamp), record = true, consume = true) != null
+        if (!current.outlived()) return true
+        // savedBloom() returns an ended run only once its score is banked (in its own image, or by savedBloom itself):
+        // so an ended run is removed without recording, a live one is ended and recorded in the same commit that removes it.
+        val live = current.run.ended == null
+        val ended = if (live) current.run.copy(hp = 0.0, ended = current.run.at) else current.run
+        return writeBloom(current.update(ended, current.stamp), record = live, consume = true) != null
     }
 
     /** Ends [visible] outside the screen that leaves, which the caller cannot wait for. */
@@ -661,12 +664,12 @@ internal class ProgressStore(
             bloomWrites.withLock {
                 inSession {
                     val current = visible ?: savedBloom() ?: return@inSession
-                    if (current.run.ended != null) return@inSession
                     // An outlived chaotic run is banked by its one resolution only, whether visible or saved.
                     if (current.outlived()) {
                         resolveChaotic()
                         return@inSession
                     }
+                    if (current.run.ended != null) return@inSession
                     // A run is recorded once: not again when an earlier end of it has already left the saved run.
                     if (onlyIfSaved && savedBloom()?.run?.let { it.seed == current.run.seed && it.ended == null } != true)
                         return@inSession
