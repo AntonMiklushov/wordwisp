@@ -7,7 +7,10 @@ import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.Stamp
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.readEngine
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,6 +58,44 @@ class W29SessionGuardTest {
         assertFalse(board.contains("bloom-top"))
         assertFalse(bloom.contains("bloom-run"))
         assertEquals(listOf(500, 180), ProgressStore(board, bloomPrefs = bloom).bloomScores().map { it.score })
+    }
+
+    @Test fun coldRetryKeepsBothLanguagesTierScoresAndRecordsExpiredRunOnce() = runBlocking {
+        val board = prefs("tier-board")
+        val bloom = FailingCommit(prefs("tier-bloom"))
+        val scoreKeys = listOf("", "ru:").flatMap { prefix ->
+            listOf("", ":easy", ":hard", ":expert").map { suffix -> "${prefix}bloom-top$suffix" }
+        }
+        val scores = scoreKeys.mapIndexed { index, key ->
+            key to """[[${500 + index},"2026-12-02"],[${300 + index},"2026-12-01"]]"""
+        }.toMap()
+        val run = BloomRun.start(app.assets.readEngine("ru"), 30, started.wall).copy(hp = 0.1, score = 180)
+        checkNotNull(ProgressStore(board, "ru").saveBloom(BloomSave(run, started), false, null))
+        val runKey = "ru:bloom-run"
+        // Seed a D2 save even when running this oracle against pre-D2 code.
+        val checkpoint = JSONArray(board.getString(runKey, null)).put(18, "HARD").toString()
+        val source = scores + (runKey to checkpoint)
+        check(board.edit().apply { source.forEach { (key, value) -> putString(key, value) } }.commit())
+
+        ProgressStore.closeSession(board, bloom, "ru") { expired }
+        assertEquals("Failed destination commit must leave the entire source available for retry", source, board.all)
+        assertEquals("Failed destination commit must leave no migrated keys", emptyMap<String, Any>(), bloom.all)
+
+        val scoreDay = Instant.ofEpochMilli(started.wall).atZone(ZoneId.systemDefault()).toLocalDate()
+        val runScoreKey = "ru:bloom-top:hard"
+        val expected = scores + (runScoreKey to (scores.getValue(runScoreKey).dropLast(1) + """,[180,"$scoreDay"]]"""))
+        bloom.fail = false
+        repeat(2) { close ->
+            ProgressStore.closeSession(board, bloom, "ru") { expired }
+            assertEquals("Cold close ${close + 1} must keep each list and bank one score in Russian Hard",
+                expected, bloom.all.filterKeys { "bloom-top" in it })
+            for (file in listOf(board, bloom)) {
+                assertFalse(file.contains(runKey))
+                assertFalse(file.contains("ru:bloom-confirmed"))
+            }
+            assertEquals("Migrated score keys must be absent from the board file", emptySet<String>(),
+                board.all.keys.filter { "bloom-top" in it }.toSet())
+        }
     }
 
     @Test fun failedBloomEndPreservesTheRunAndHistoryForStatsAndStartOver() = runBlocking {

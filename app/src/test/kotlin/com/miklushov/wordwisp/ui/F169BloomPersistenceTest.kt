@@ -174,7 +174,9 @@ class F169BloomPersistenceTest {
             f101Tap("game-menu")
             await("menu-restart")
             f101Tap("menu-restart")
-            waitUntil("a fresh run has been saved", 10_000) { saved().seed != beforeDeath }
+            waitUntil("a fresh run has been saved", 10_000) {
+                runBlocking { ProgressStore(prefs, "en", bloom).bloom() }?.run?.seed?.let { it != beforeDeath } == true
+            }
             expect("new run after restart with Easy selected", Tier.EASY)
         }
         assertTrue(errors.joinToString("\n"), errors.isEmpty())
