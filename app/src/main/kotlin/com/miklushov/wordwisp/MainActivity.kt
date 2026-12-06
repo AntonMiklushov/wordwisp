@@ -43,6 +43,8 @@ class MainActivity : ComponentActivity() {
         val bloomPrefs = bloomPreferences(prefs)
         val language = prefs.gameLanguage(bloomPrefs)
         language?.let { EngineAssets.load(app, it) }
+        // An inferred language is kept, so the next start does not infer it again.
+        if (language != null && !prefs.contains(LANGUAGE_KEY)) prefs.edit().putString(LANGUAGE_KEY, language).apply()
         if (state == null) {
             ProgressStore.closeSession(prefs, bloomPrefs, language) {
                 Stamp(wallTimeMillis(), SystemClock.elapsedRealtime(), app.bootCount())
@@ -99,8 +101,13 @@ internal fun Context.bloomPreferences(prefs: SharedPreferences): SharedPreferenc
 
 internal fun SharedPreferences.gameLanguage(bloomPrefs: SharedPreferences = this): String? =
     getString(LANGUAGE_KEY, null)?.takeIf { it == "en" || it == "ru" }
-        ?: "en".takeIf { all.keys.any(legacyProgress::containsMatchIn) ||
-            (bloomPrefs !== this && bloomPrefs.all.keys.any(legacyProgress::containsMatchIn)) }
+        ?: legacyLanguage(this).takeIf { it != null } ?: bloomPrefs.takeIf { it !== this }?.let(::legacyLanguage)
+
+/** Progress saved before the language was stored: English keys are bare, Russian ones start with "ru:". */
+private fun legacyLanguage(prefs: SharedPreferences) = prefs.all.keys.let { keys ->
+    "en".takeIf { keys.any(legacyProgress::containsMatchIn) }
+        ?: "ru".takeIf { keys.any { it.startsWith("ru:") && legacyProgress.containsMatchIn(it.removePrefix("ru:")) } }
+}
 
 private val legacyProgress = Regex("^(active-board$|index:|daily:|level:|progress:|elapsed:|result:|bloom-|custom-editor:)")
 

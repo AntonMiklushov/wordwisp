@@ -573,20 +573,23 @@ internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = n
 /**
  * A Back callback that starts disabled and is heard only while started, as a BackHandler is. Its owner switches it
  * with [OnBackPressedCallback.isEnabled] at once; a BackHandler learns of a change only at the next recomposition,
- * and a quick second Back would be swallowed in between. With [once] it disables itself as it handles a Back.
+ * and a quick second Back would be swallowed in between. A Back that finds it no longer [active] switches it off
+ * and goes on to the next callback.
  */
 @Composable
-internal fun rememberBackCallback(once: Boolean = false, onBack: () -> Unit): OnBackPressedCallback {
+internal fun rememberBackCallback(active: () -> Boolean = { true }, onBack: () -> Unit): OnBackPressedCallback {
     val current by rememberUpdatedState(onBack)
-    val callback = remember {
+    val stillActive by rememberUpdatedState(active)
+    val dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+    val callback = remember(dispatcher) {
         object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
-                if (once) isEnabled = false
-                current()
+                if (stillActive()) return current()
+                isEnabled = false
+                dispatcher.onBackPressed()
             }
         }
     }
-    val dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
     val owner = LocalLifecycleOwner.current
     DisposableEffect(dispatcher, owner) {
         dispatcher.addCallback(owner, callback)

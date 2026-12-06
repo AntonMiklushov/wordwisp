@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
@@ -178,7 +179,9 @@ internal fun CustomScreen(
                     decorator = { field ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.surface, RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                            if (input.isEmpty()) Label(shareCode, 16, palette.muted, Modifier.clearAndSetSemantics {}, multiline = true)
+                            // Kept in layout once text is typed, so the first character does not change the field's height.
+                            Label(shareCode, 16, palette.muted,
+                                Modifier.alpha(if (input.isEmpty()) 1f else 0f).clearAndSetSemantics {}, multiline = true)
                             field()
                         }
                     })

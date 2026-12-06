@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -70,7 +71,7 @@ internal fun GameMenuSheet(
     }
 
     val slide = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
-    rememberBackCallback(once = true) { dismiss() }.also { SideEffect { it.isEnabled = menu.open } }
+    rememberBackCallback(active = { menu.open }) { dismiss() }.also { SideEffect { it.isEnabled = menu.open } }
     LaunchedEffect(menu.open) {
         val target = if (menu.open) 1f else 0f
         if (slide) progress.animateTo(target, tween(185))
@@ -81,7 +82,9 @@ internal fun GameMenuSheet(
         }
     }
 
-    Popup(Alignment.Center, onDismissRequest = { dismiss() }, properties = PopupProperties(focusable = true)) {
+    val activityBack = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+    // The focused window takes every Back; one that arrives during the exit goes on to the game.
+    Popup(Alignment.Center, onDismissRequest = { if (menu.open) dismiss() else activityBack.onBackPressed() }, properties = PopupProperties(focusable = true)) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { alpha = progress.value },
             contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .44f))
