@@ -7,15 +7,46 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class F180ChaosHoldoutTest {
-    @Test fun chaoticCustomRootMustPassTheNormalRootRankCap() {
-        val engine = Engine(d1Asset("en", "lexicon.bin"), d1Asset("en", "certified.bin"))
-        val shape = (0..2).map { Cell(0, it) }.toSet()
-        val normal = engine.custom(shape, 17) as CustomResult.Filled
-        val chaotic = engine.custom(shape, 17, true) as CustomResult.Filled
-        val root = chaotic.level.root
-        val cap = Tier.HARD.rules.rootRank
-        assertTrue("Custom picked chaotic root '$root' at rank ${engine.wordRank(root)} above $cap " +
-            "(normal root '${normal.level.root}')", engine.wordRank(root) in 1..cap)
+    @Test fun chaoticCustomUsesTheNormalRootRepresentativeRule() {
+        for (language in listOf("en", "ru")) {
+            val lex = Lexicon(d1Asset(language, "lexicon.bin"))
+            val normal = lex.keyed(false) as MutableMap<String, IntArray>
+            val chaotic = lex.keyed(true) as MutableMap<String, IntArray>
+            val normalKeys = normal.toMap()
+            val chaoticKeys = chaotic.toMap()
+            val wordsByWheel = lex.words.indices.filter { lex.has(it, ANSWER) || lex.has(it, CHAOS) }
+                .groupBy { letterKey(lex.words[it]) }.filterKeys { it.length in 4..8 }
+            val filler = lex.words.indices.first { !lex.has(it, ANSWER) && !lex.has(it, CHAOS) }
+            lex.flags[filler] = ANSWER.toByte()
+            lex.rank[filler] = 1
+            lex.scowl[filler] = 0
+            lex.logs[filler] = logRank(1)
+
+            // Isolate one wheel and supply a guaranteed slot word. This exposes the
+            // named representative without depending on root rotation or layout success.
+            fun representative(
+                index: MutableMap<String, IntArray>, key: String, ids: IntArray?, mode: Boolean,
+            ): String? {
+                val slotWord = key.dropLast(1)
+                lex.words[filler] = slotWord
+                lex.keys[filler] = slotWord
+                index.clear()
+                if (ids != null) index[key] = ids
+                index[slotWord] = intArrayOf(filler)
+                val shape = slotWord.indices.map { Cell(0, it) }.toSet()
+                return (customFill(lex, shape, 0, mode) as? CustomResult.Filled)?.level?.root
+            }
+
+            val admitted = wordsByWheel.entries.count { (key, ids) ->
+                val normalPool = if (ids.any { lex.has(it, CHAOS) }) ids.toIntArray() else normalKeys[key]
+                val expected = representative(normal, key, normalPool, false)
+                val actual = representative(chaotic, key, chaoticKeys[key], true)
+                assertEquals("$language Custom representative for wheel $key", expected, actual)
+                actual != null
+            }
+            assertTrue("$language must name at least one representative", admitted > 0)
+            println("F180 $language compared ${wordsByWheel.size} wheel keys, naming $admitted representatives")
+        }
     }
 
     @Test fun measureDirectorHoldoutsAndCheckCustomFills() {
