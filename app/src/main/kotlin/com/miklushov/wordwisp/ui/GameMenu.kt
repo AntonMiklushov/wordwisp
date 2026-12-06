@@ -51,12 +51,11 @@ internal fun GameMenuButton(p: Palette, menu: GameMenuState, modifier: Modifier)
 /**
  * An overlay drawn last in the main window, over the page. Its [scrim] takes every touch while it is mounted, open or
  * fading out; a tap on it, or Back, dismisses it. [choose] runs an action once, at the moment of choice, and closes the
- * overlay by [close]. Back is first offered to [inner], which says whether it took it; otherwise Back is released in the
- * same breath, so a second Back goes to the next callback.
+ * overlay by [close]; Back is released in the same breath, so a second Back goes to the next callback.
  */
 @Composable
 internal fun Overlay(
-    close: () -> Unit, scrim: Color = Color.Transparent, alpha: () -> Float = { 1f }, inner: () -> Boolean = { false },
+    close: () -> Unit, scrim: Color = Color.Transparent, alpha: () -> Float = { 1f },
     content: @Composable BoxWithConstraintsScope.(choose: (() -> Unit) -> Unit) -> Unit,
 ) {
     val feedback = rememberFeedback()
@@ -66,7 +65,7 @@ internal fun Overlay(
         close()
         action()
     }
-    val back = rememberBackCallback(enabled = true) { if (!inner()) choose(this) { feedback(Beat.Back, 0) } }
+    val back = rememberBackCallback(enabled = true) { choose(this) { feedback(Beat.Back, 0) } }
     val choose: (() -> Unit) -> Unit = { choose(back, it) }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { this.alpha = alpha() }) {
         Box(Modifier.matchParentSize().background(scrim)
