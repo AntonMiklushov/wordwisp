@@ -142,7 +142,8 @@ internal fun BloomScreen(
     val lifecycle = activityLifecycle()
     DisposableEffect(lifecycle, queue) {
         observe(lifecycle, dispose = {
-            state.value?.takeIf { it.run.ended == null }?.let(store::leaveBloom)
+            // A Start over still waiting in the queue goes with this page, so the old run is ended here instead.
+            state.value?.takeIf { it.run.ended == null }?.let { if (restarting) store.endBloomLater(clock, it) else store.leaveBloom(it) }
         }) { if (it == Lifecycle.Event.ON_PAUSE && live) queue.trySend(Input(clock(), pause = true)) }
     }
     // false: the run cannot be read or written; the page still has its Home.

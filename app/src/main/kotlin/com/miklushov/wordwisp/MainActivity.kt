@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         val language = prefs.gameLanguage(bloomPrefs)
         language?.let { EngineAssets.load(app, it) }
         // An inferred language is kept, so the next start does not infer it again.
-        if (language != null && !prefs.contains(LANGUAGE_KEY)) prefs.edit().putString(LANGUAGE_KEY, language).apply()
+        if (language != null && prefs.getString(LANGUAGE_KEY, null) != language) prefs.edit().putString(LANGUAGE_KEY, language).apply()
         if (state == null) {
             ProgressStore.closeSession(prefs, bloomPrefs, language) {
                 Stamp(wallTimeMillis(), SystemClock.elapsedRealtime(), app.bootCount())
@@ -547,6 +547,11 @@ internal class ProgressStore(
 
     suspend fun bloom() = withContext(Dispatchers.IO) {
         bloomWrites.withLock { inSession { savedBloom() } }
+    }
+
+    /** Ends [visible] outside the screen that leaves, which the caller cannot wait for. */
+    fun endBloomLater(clock: () -> Stamp, visible: BloomSave) {
+        bloomCheckpoints.launch { endBloom(clock, visible) }
     }
 
     fun leaveBloom(visible: BloomSave) {

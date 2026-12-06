@@ -573,19 +573,23 @@ internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = n
 /**
  * A Back callback that starts disabled and is heard only while started, as a BackHandler is. Its owner switches it
  * with [OnBackPressedCallback.isEnabled] at once; a BackHandler learns of a change only at the next recomposition,
- * and a quick second Back would be swallowed in between. A Back that finds it no longer [active] switches it off
- * and goes on to the next callback.
+ * and a quick second Back would be swallowed in between. A Back that finds it no longer [active] switches it off,
+ * runs [stale], and goes on to the next callback.
  */
 @Composable
-internal fun rememberBackCallback(active: () -> Boolean = { true }, onBack: () -> Unit): OnBackPressedCallback {
+internal fun rememberBackCallback(
+    active: () -> Boolean = { true }, stale: () -> Unit = {}, onBack: () -> Unit,
+): OnBackPressedCallback {
     val current by rememberUpdatedState(onBack)
     val stillActive by rememberUpdatedState(active)
+    val whenStale by rememberUpdatedState(stale)
     val dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
     val callback = remember(dispatcher) {
         object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
                 if (stillActive()) return current()
                 isEnabled = false
+                whenStale()
                 dispatcher.onBackPressed()
             }
         }
@@ -596,6 +600,17 @@ internal fun rememberBackCallback(active: () -> Boolean = { true }, onBack: () -
         onDispose { callback.remove() }
     }
     return callback
+}
+
+/**
+ * What a focused popup window does with a dismissal: while [open], [dismiss]; once it is closing, the window still
+ * takes every Back, so it runs [before] and passes the Back on to the game.
+ */
+@Composable
+internal fun rememberExitingDismiss(open: () -> Boolean, before: () -> Unit = {}, dismiss: () -> Unit): () -> Unit {
+    val back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+    val latest by rememberUpdatedState(dismiss)
+    return { if (open()) latest() else { before(); back.onBackPressed() } }
 }
 
 // Content still on its way in takes no input: no focus, keys or accessibility actions, and no touches under the shield.
@@ -1114,7 +1129,7 @@ internal fun PlayGame(
                 withContext(FadeDuration) { bonusShown.animateTo(if (showBonus) 1f else 0f, tween(140)) }
             }
             val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
-            if (bonusOpen) Popup(Alignment.Center, onDismissRequest = ::closeBonus,
+            if (bonusOpen) Popup(Alignment.Center, onDismissRequest = rememberExitingDismiss({ showBonus }) { closeBonus() },
                 properties = PopupProperties(focusable = true)) {
                 BonusWords(progress.bonus, p, language = level.language, define = {
                     showBonus = false

@@ -1,6 +1,5 @@
 package com.miklushov.wordwisp.ui
 
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -57,6 +56,12 @@ internal fun GameMenuSheet(
     if (!menu.mounted) return
     val progress = remember { Animatable(0f) }
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // The chosen action runs once the exit is over, or at once when a Back cuts the exit short.
+    fun finishClose() {
+        val action = afterClose
+        afterClose = null
+        action?.invoke()
+    }
     fun close(action: (() -> Unit)? = null, immediately: Boolean = false) {
         if (!menu.open) return
         menu.open = false
@@ -71,20 +76,19 @@ internal fun GameMenuSheet(
     }
 
     val slide = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
-    rememberBackCallback(active = { menu.open }) { dismiss() }.also { SideEffect { it.isEnabled = menu.open } }
+    rememberBackCallback(active = { menu.open }, stale = ::finishClose) { dismiss() }.also { SideEffect { it.isEnabled = menu.open } }
     LaunchedEffect(menu.open) {
         val target = if (menu.open) 1f else 0f
         if (slide) progress.animateTo(target, tween(185))
         else withContext(FadeDuration) { progress.animateTo(target, tween(150)) }
         if (!menu.open) {
             menu.mounted = false
-            afterClose?.invoke()
+            finishClose()
         }
     }
 
-    val activityBack = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
-    // The focused window takes every Back; one that arrives during the exit goes on to the game.
-    Popup(Alignment.Center, onDismissRequest = { if (menu.open) dismiss() else activityBack.onBackPressed() }, properties = PopupProperties(focusable = true)) {
+    Popup(Alignment.Center, onDismissRequest = rememberExitingDismiss({ menu.open }, ::finishClose) { dismiss() },
+        properties = PopupProperties(focusable = true)) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { alpha = progress.value },
             contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .44f))
