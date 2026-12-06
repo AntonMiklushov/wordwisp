@@ -352,7 +352,7 @@ internal fun DrawScope.drawGlyph(name: String, ink: Color) {
             }, ink, style = line)
             "restart" -> {
                 drawArc(ink, -60f, 300f, false, Offset(5f, 5f), Size(14f, 14f), style = line)
-                drawPath(Path().apply { moveTo(5.5f, 3.5f); lineTo(5.5f, 8.5f); lineTo(10.5f, 8.5f) }, ink, style = line)
+                drawPath(Path().apply { moveTo(7.41f, 9.99f); lineTo(8.5f, 5.94f); lineTo(4.44f, 4.85f) }, ink, style = line)
             }
             "share" -> {
                 val points = listOf(Offset(17f, 5.5f), Offset(7f, 12f), Offset(17f, 18.5f))

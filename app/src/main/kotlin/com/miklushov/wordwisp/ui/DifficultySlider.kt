@@ -102,12 +102,14 @@ internal fun DifficultySlider(
             if (x > inset) drawRoundRect(p.accent, Offset(start, y - half), Size(x - start, 2 * half), CornerRadius(half))
             val reach = ((x - inset) / (44.dp.toPx())).coerceIn(0f, 1f)
             val unit = 1.dp.toPx()
-            if (reach > 0f) drawPath(Path().apply {
-                val from = x - unit * (14 + 30 * reach)
+            val end = x - 14 * unit
+            val from = maxOf(x - unit * (14 + 30 * reach), inset)
+            if (from < end) drawPath(Path().apply {
+                val w = end - from
                 moveTo(from, y - half)
-                cubicTo(x - 28 * unit, y - half, x - 21 * unit, y - 19 * unit, x - 14 * unit, y - 23 * unit)
-                lineTo(x - 14 * unit, y + 23 * unit)
-                cubicTo(x - 21 * unit, y + 19 * unit, x - 28 * unit, y + half, from, y + half)
+                cubicTo(from + .53f * w, y - half, end - .23f * w, y - 19 * unit, end, y - 23 * unit)
+                lineTo(end, y + 23 * unit)
+                cubicTo(end - .23f * w, y + 19 * unit, from + .53f * w, y + half, from, y + half)
                 close()
             }, p.accent)
             drawCircle(p.accent, knob, Offset(x, y))
