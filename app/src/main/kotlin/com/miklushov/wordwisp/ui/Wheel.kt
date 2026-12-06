@@ -61,10 +61,10 @@ internal fun PlayArea(
     var finger by remember { mutableStateOf<Offset?>(null) }
     val touching by remember { derivedStateOf { finger != null } }
     val fitRing = minOf(wheelSize / 2 - target / 2, maxOf(96 * unit, shuffleClearance)).coerceAtLeast(0f)
-    // Under a held finger the ring eases to its new size; idle, it tracks the fitted ring exactly.
+    // A resize under a held finger eases the ring, even past the lift; an idle resize snaps it.
     val easedRing = remember { Animatable(fitRing) }
-    LaunchedEffect(fitRing, touching) { if (touching) easedRing.animateTo(fitRing, wheelSpring) else easedRing.snapTo(fitRing) }
-    val ring = if (touching) easedRing.value else fitRing
+    LaunchedEffect(fitRing) { if (touching) easedRing.animateTo(fitRing, wheelSpring) else easedRing.snapTo(fitRing) }
+    val ring = if (touching || easedRing.isRunning) easedRing.value else fitRing
     val spacing = (2 * ring * sin(PI / pitches.coerceAtLeast(2))).toFloat()
     val touchRadius = minOf(maxOf(44 * unit, target / 2), spacing / 2)
     val sampleHit by rememberUpdatedState(touchRadius)
