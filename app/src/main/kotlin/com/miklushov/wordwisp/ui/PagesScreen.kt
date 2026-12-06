@@ -94,12 +94,12 @@ internal fun SettingsScreen(
                 value = if (language == "ru") R.string.russian else R.string.english) {
                 chooseLanguage(if (language == "ru") "en" else "ru")
             },
-            Setting("howto", R.string.how_to_play) { open("tutorial") },
             Setting("chaos", R.string.chaos_mode, settings.chaos) {
                 if (settings.chaos) update(settings.copy(chaos = false))
                 else { confirm.mounted = true; confirm.open = true }
             },
         )
+        val bottomColumns = if (maxWidth >= 300.dp * scale) 3 else columns
         Column {
             PageTileRows(controls.size, columns) { i, modifier ->
                 val control = controls[i]
@@ -128,14 +128,15 @@ internal fun SettingsScreen(
                 }
             }
             Spacer(Modifier.height(20.dp))
-            PageTileRows(2, columns) { i, modifier ->
-                val tag = if (i == 0) "about" else "licences"
-                val route = if (i == 0) "about" else "notices"
-                PageTile(modifier.height(80.dp + 34.dp * (scale - 1f)), tag, tag,
+            // How to play, About and Licences: one row of three where the width allows it.
+            val pages = listOf(Triple("setting:howto", "howto", R.string.how_to_play) to "tutorial",
+                Triple("about", "about", R.string.about) to "about", Triple("licences", "licences", R.string.licences) to "notices")
+            PageTileRows(3, bottomColumns) { i, modifier ->
+                val (tile, route) = pages[i]
+                PageTile(modifier.height(92.dp + 40.dp * (scale - 1f)), tile.first, tile.second,
                     p.tileSurface(dark), p.tileGlyph(dark), padding = 10, iconSize = 24,
                     onClick = { open(route) }) {
-                    Label(stringResource(if (i == 0) R.string.about else R.string.licences),
-                        titleSize, p.ink, bold = true, multiline = true)
+                    Label(stringResource(tile.third), minOf(titleSize, 14), p.ink, bold = true, multiline = true)
                 }
             }
         }
