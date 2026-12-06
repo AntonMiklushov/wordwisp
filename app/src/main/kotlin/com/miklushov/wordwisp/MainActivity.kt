@@ -92,6 +92,7 @@ private const val DIFFICULTY_KEY = "difficulty"
 internal const val PROGRESS_PREFS = "wordwisp"
 internal const val ENDLESS_SALT_KEY = "endless-salt"
 private const val CHAOS_KEY = "chaos"
+private const val EPOCH_KEY = "chaos-epoch"
 private const val SESSION_GENERATION = "session-generation"
 private const val GENERATOR_KEY = "generator"
 
@@ -159,6 +160,8 @@ internal data class Stamp(val wall: Long, val mono: Long, val boot: Int?) {
 
 internal data class BloomSave(
     val run: BloomRun, val stamp: Stamp, val retired: Set<String> = emptySet(), val personalBest: Boolean = false,
+    /** The chaos epoch the run started in: switching chaotic mode off ends every run of an earlier one. */
+    val epoch: Int = 0,
 ) {
     fun time(now: Stamp): Long {
         val elapsed = if (now.continues(stamp)) now.mono - stamp.mono
@@ -329,6 +332,8 @@ internal class ProgressStore(
 
     /** Chaotic mode: the chaos words may appear on Endless, Custom and Bloom boards. */
     fun chaos() = prefs.getBoolean(CHAOS_KEY, false)
+    fun chaosEpoch() = prefs.getInt(EPOCH_KEY, 0)
+    private fun BloomSave.outlived() = run.chaotic && (!chaos() || epoch < chaosEpoch())
 
     fun difficulty() = Tier.entries.firstOrNull { it.name == prefs.getString(DIFFICULTY_KEY, null) } ?: Tier.MEDIUM
 
@@ -337,7 +342,8 @@ internal class ProgressStore(
 
     fun saveSettings(settings: GameSettings) = prefs.edit().putBoolean("tapMode", settings.tapMode)
         .putBoolean("sound", settings.sound).putBoolean("haptics", settings.haptics)
-        .putString("theme", settings.theme).putBoolean(CHAOS_KEY, settings.chaos).apply()
+        .putString("theme", settings.theme).putBoolean(CHAOS_KEY, settings.chaos)
+        .apply { if (chaos() && !settings.chaos) putInt(EPOCH_KEY, chaosEpoch() + 1) }.apply()
 
     fun editorShape() = array("custom-editor:shape") { cells().toSet() }
     fun saveEditorShape(shape: Set<Cell>) = prefs.edit()
@@ -569,7 +575,7 @@ internal class ProgressStore(
     // False when the banking commit failed: the run stays saved, and no replacement may be written over it.
     private fun resolveChaotic(): Boolean {
         val current = savedBloom() ?: return true
-        if (!current.run.chaotic || chaos() || current.run.ended != null) return true
+        if (!current.outlived() || current.run.ended != null) return true
         val ended = current.run.copy(hp = 0.0, ended = current.run.at)
         return writeBloom(current.update(ended, current.stamp), record = true, consume = true) != null
     }
@@ -607,6 +613,8 @@ internal class ProgressStore(
         bloomWrites.withLock {
             withContext(Dispatchers.IO + NonCancellable) {
                 if (inSession { resolveChaotic() } != true) return@withContext null
+                // A chaotic state of an earlier epoch is never written: its run was just resolved, or is banked already.
+                if (state.outlived()) return@withContext null
                 if (confirmed == null || state.run.ended != null) {
                     val saved = inSession { writeBloom(state, record) }
                     if (saved != null) confirmed?.invoke(saved)
@@ -662,7 +670,7 @@ internal class ProgressStore(
         val current = decodeBloom(read(prefKey("bloom-confirmed"))) ?: run ?: return
         val advanced = if (current.run.ended != null) current.run else current.run.advance(current.time(clock()))
         // A run made in chaotic mode ends with the switch, also when the app was closed before the switch went off.
-        val ended = if (advanced.ended == null && advanced.chaotic && !chaos()) advanced.copy(hp = 0.0, ended = advanced.at) else advanced
+        val ended = if (advanced.ended == null && current.outlived()) advanced.copy(hp = 0.0, ended = advanced.at) else advanced
         if (ended.ended != null) edit.recordBloom(ended, decodeScores(read(prefKey(topKey(ended.tier)))))
     }
 
@@ -787,7 +795,7 @@ internal fun chaoticCode(code: String) = runCatching { ShareCode.decode(code).ch
 private fun BloomSave.pack() = with(run) {
     json(seed, stage.pack(), startedAt, hp, flow, at, score, JSONArray(found), JSONArray(solved),
         words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest, tier.name,
-        *(if (chaotic) arrayOf(true) else emptyArray()))
+        *(if (chaotic) arrayOf<Any>(true, epoch) else emptyArray()))
 }
 
 private fun JSONArray.bloomSave(): BloomSave {
@@ -811,7 +819,7 @@ private fun JSONArray.bloomSave(): BloomSave {
     require(run.ended?.let { it == run.at && run.hp == 0.0 } ?: (run.hp > 0.0))
     val stamp = Stamp(getLong(13), getLong(14), if (isNull(16)) null else getInt(16).takeIf { it >= 0 })
     require(stamp.mono >= 0)
-    return BloomSave(run, stamp, getJSONArray(15).strings().toSet(), getBoolean(17))
+    return BloomSave(run, stamp, getJSONArray(15).strings().toSet(), getBoolean(17), optInt(20))
 }
 
 private fun String.isWord(min: Int) = length in min..8 && all { it in 'a'..'z' || it in 'а'..'я' || it == 'ё' }
