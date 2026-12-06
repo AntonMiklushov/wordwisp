@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import com.miklushov.wordwisp.ProgressStore
+import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.launchDate
 import com.miklushov.wordwisp.readEngine
@@ -210,9 +211,53 @@ class F143PageHandoffOracleTest {
             }
         }
 
-    @Test fun malformedActiveRouteFallsBackToHome() = f101Window { prefs ->
-        check(prefs.edit().putString("active-board", "endless:invalid").commit())
-        f101App(prefs)
+    @Test fun malformedActiveRouteFallsBackToHome() = assertActiveRouteFallsBackToHome("endless:invalid")
+
+    @Test fun negativeDailyActiveRouteFallsBackToHome() = assertActiveRouteFallsBackToHome("daily:-1")
+
+    @Test fun negativeArchiveActiveRouteFallsBackToHome() = assertActiveRouteFallsBackToHome("archive:-1")
+
+    @Test fun negativeDailyActiveRouteWithTierFallsBackToHome() = assertActiveRouteFallsBackToHome("daily:-1:HARD")
+
+    @Test fun negativeArchiveActiveRouteWithTierFallsBackToHome() = assertActiveRouteFallsBackToHome("archive:-1:HARD")
+
+    @Test fun negativePreviewActiveRouteFallsBackToHome() = assertActiveRouteFallsBackToHome("preview:-1")
+
+    @Test fun negativePreviewActiveRouteWithTierFallsBackToHome() = assertActiveRouteFallsBackToHome("preview:-1:HARD")
+
+    private fun assertActiveRouteFallsBackToHome(route: String) = f101Window { prefs ->
+        check(prefs.edit().putString("active-board", route).commit())
+        assertEquals("The startup fixture must expose the persisted route", route, ProgressStore(prefs).activeRoute())
+        val host = requireNotNull(activity)
+        val engine = host.assets.readEngine("en")
+        val date = if (route.startsWith("preview:")) launchDate.minusDays(1) else launchDate.plusDays(5)
+        setContent { App(engine, prefs, today = { date }) }
+        val unavailable = onAllNodes(hasText(host.getString(R.string.puzzle_unavailable)), useUnmergedTree = true)
+        waitUntil("Startup reaches Home or a puzzle for $route", 5_000) {
+            motionTagExists("home-screen") || motionTagExists("game") || unavailable.fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue("$route should open Home, but 'Puzzle unavailable' was shown",
+            unavailable.fetchSemanticsNodes().isEmpty())
+        motionTag("home-screen").assertExists("$route should open Home")
+    }
+
+    @Test fun beforeLaunchOpensTheWeekdayTierPreviewOfDayZero() = assertDayZeroPreview(Tier.EASY, "preview:0")
+
+    @Test fun beforeLaunchOpensTheSelectedTierPreviewOfDayZero() = assertDayZeroPreview(Tier.HARD, "preview:0:HARD")
+
+    private fun assertDayZeroPreview(tier: Tier, route: String) = f101Window { prefs ->
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        val beforeLaunch = launchDate.minusDays(1)
+        val store = ProgressStore(prefs)
+        setContent { App(engine, prefs, today = { beforeLaunch }) }
+        waitUntil("Home is ready before launch", 5_000) { motionTagExists("home-screen") }
+        f101SelectTier(tier)
+        f101Tap("daily")
+        waitUntil("The preview board is playable", 5_000) { motionTagExists("game") }
+        assertEquals("A date before launch opens the preview of day zero", route, store.activeRoute())
+        assertEquals(engine.daily(tier, 0), store.level(route))
+        assertNull("Preview uses a separate board slot", store.level(route.replace("preview:", "daily:")))
+        assertEquals("Preview does not open a Daily in the archive", 0, store.history(beforeLaunch).first.played)
     }
 
     private fun ComposeUiTest.awaitIncomingHome() {
