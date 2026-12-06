@@ -23,7 +23,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.Tier
+import kotlin.math.PI
+import kotlin.math.acos
+import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.launch
 
 // The first and last stops sit this far inside the track.
@@ -100,24 +105,37 @@ internal fun DifficultySlider(
             // The filled part flows into the thumb like a drop.
             val start = inset - half
             if (x > inset) drawRoundRect(p.accent, Offset(start, y - half), Size(x - start, 2 * half), CornerRadius(half))
-            val reach = ((x - inset) / (44.dp.toPx())).coerceIn(0f, 1f)
+            // A metaball bridge joins a virtual fill circle to the knob.
             val unit = 1.dp.toPx()
-            val end = x - 14 * unit
-            val from = maxOf(x - unit * (14 + 30 * reach), inset)
-            if (from < end) drawPath(Path().apply {
-                val w = end - from
-                moveTo(from, y - half)
-                cubicTo(from + .53f * w, y - half, end - .23f * w, y - 19 * unit, end, y - 23 * unit)
-                lineTo(end, y + 23 * unit)
-                cubicTo(end - .23f * w, y + 19 * unit, from + .53f * w, y + half, from, y + half)
+            val c1 = maxOf(inset, x - 30 * unit)
+            val d = x - c1
+            if (x > inset && d > knob - half) drawPath(Path().apply {
+                val near = d < half + knob
+                val u1 = if (near) acos((half * half + d * d - knob * knob) / (2 * half * d)) else 0f
+                val u2 = if (near) acos((knob * knob + d * d - half * half) / (2 * knob * d)) else 0f
+                val spread = acos((half - knob) / d)
+                val a1 = u1 + (spread - u1) / 2
+                val a3 = PI.toFloat() - u2 - (PI.toFloat() - u2 - spread) / 2
+                fun pt(cx: Float, r: Float, a: Float) = Offset(cx + r * cos(a), y + r * sin(a))
+                val p1 = pt(c1, half, a1); val p3 = pt(x, knob, a3)
+                val k = min(1.2f, (p1 - p3).getDistance() / (half + knob)) * min(1f, 2 * d / (half + knob))
+                fun handle(p: Offset, r: Float, a: Float) = p + Offset(r * k * cos(a), r * k * sin(a))
+                val q = (PI / 2).toFloat()
+                moveTo(p1.x, p1.y)
+                val h1 = handle(p1, half, a1 - q); val h3 = handle(p3, knob, a3 + q)
+                cubicTo(h1.x, h1.y, h3.x, h3.y, p3.x, p3.y)
+                val p4 = pt(x, knob, -a3); val p2 = pt(c1, half, -a1)
+                lineTo(p4.x, p4.y)
+                val h4 = handle(p4, knob, -a3 - q); val h2 = handle(p2, half, -a1 + q)
+                cubicTo(h4.x, h4.y, h2.x, h2.y, p2.x, p2.y)
                 close()
             }, p.accent)
-            drawCircle(p.accent, knob, Offset(x, y))
             val mark = if (dark) p.onAccent else p.ink
             for (stop in 0..last) {
                 drawCircle(if (stop < position.value) mark.copy(alpha = .65f) else p.muted.copy(alpha = .45f),
                     4.dp.toPx(), Offset(inset + stop * step, y))
             }
+            drawCircle(p.accent, knob, Offset(x, y))
             drawCircle(mark, 12.dp.toPx(), Offset(x, y))
         }
     }
