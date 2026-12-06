@@ -1,6 +1,7 @@
 package com.miklushov.wordwisp.ui
 
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import android.content.*
 import android.content.res.Configuration
 import android.net.Uri
@@ -42,6 +43,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
@@ -518,10 +520,18 @@ internal fun <T> load(key: Any, dispatcher: CoroutineDispatcher, initial: T? = n
     }
 
 // Content still on its way in takes no input: no focus, keys or accessibility actions, and no touches under the shield.
-private fun Modifier.deaf(on: Boolean) =
+@Composable
+private fun Modifier.deaf(on: Boolean): Modifier {
+    // Focus taken before going deaf is dropped too.
+    val focus = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(on) { if (on && focused) focus.clearFocus() }
+    return onFocusChanged { focused = it.hasFocus }
     // Cleared semantics keep the whole subtree out of Android's accessibility tree, not just this node.
-    (if (on) clearAndSetSemantics { hideFromAccessibility() } else this).onPreviewKeyEvent { on }
+        .then(if (on) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
+        .onPreviewKeyEvent { on }
         .focusProperties { onEnter = { if (on) cancelFocusChange() } }.focusGroup()
+}
 
 @Composable
 private fun BoxScope.TouchShield() = Box(Modifier.matchParentSize().pointerInput(Unit) {
@@ -545,11 +555,17 @@ internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Th
     // With animations removed this is still a short fade, as for the other fades of that mode.
     val reducedMotion = reducedBoardMotion()
     // A target that turns back equals the current state while the other side is still fading out,
-    // so only a finished animation opens input; a cancelled one leaves it closed for its successor.
+    // so input also stays closed while the latest animation runs.
     var moving by remember { mutableStateOf(false) }
     LaunchedEffect(target) {
         moving = true
-        withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) { seek.animateTo(target) }
+        try {
+            withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) { seek.animateTo(target) }
+        } catch (_: CancellationException) {
+            // A newer target takes over. An interruption of this one alone settles it, or input would stay closed.
+            ensureActive()
+            seek.snapTo(target)
+        }
         moving = false
     }
     val busy = moving || seek.currentState != target

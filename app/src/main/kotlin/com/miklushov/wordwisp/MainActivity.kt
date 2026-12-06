@@ -623,7 +623,7 @@ internal class ProgressStore(
 
     private fun decodeScores(text: String?) = decodeArray(text) {
         // A bad row is skipped alone, so the next record keeps the others.
-        items { row -> runCatching { with(getJSONArray(row)) { BloomScore(getInt(0), getString(1)) } }.getOrNull() }
+        items { row -> runCatching { with(getJSONArray(row)) { BloomScore(getInt(0), get(1) as String) } }.getOrNull() }
             .filterNotNull()
     }.orEmpty()
 
