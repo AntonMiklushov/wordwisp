@@ -133,17 +133,17 @@ internal fun generate(lex: Lexicon, tier: Tier, pool: CertifiedTier, index: Int,
     val slot = (0 until chaos.size).firstOrNull { openingLevels + it * (certified.size - openingLevels) / chaos.size == index % certified.size }
     val rootId = if (chaotic && !onboarding && slot != null) chaos[permIndex(chaos.size, slot, mix(tier.id, 0xC4A05, salt))] else certified[j]
     return generate(lex, tier, rootId, seed, target, onboarding,
-        onboardingSeed = if (salt == 0L) PROBE_SEED else seed, chaotic = chaotic)
+        onboardingSeed = if (salt == 0L) PROBE_SEED else seed, chaotic = chaotic,
+        // A chaos word can crowd a root out, a chaos-root slot may not fit at all: the level is then the normal one.
+        fallback = if (chaotic) { { generate(lex, tier, pool, index, salt) } } else null)
 }
 
 internal fun generate(
     lex: Lexicon, tier: Tier, rootId: Int, seedIndex: Long, target: Double? = null, onboarding: Boolean = false,
-    onboardingSeed: Long = PROBE_SEED, chaotic: Boolean = false,
+    onboardingSeed: Long = PROBE_SEED, chaotic: Boolean = false, fallback: (() -> Level)? = null,
 ): Level {
     val rules = lex.rules(tier, chaotic)
     val root = lex.words[rootId]
-    // A chaos word can crowd a certified root out; the ordinary rules always fit it.
-    fun ordinary() = generate(lex, tier, rootId, seedIndex, target, onboarding, onboardingSeed)
     var total = 0
     fun deliver(seed: Long, goal: Double?, step: Int): Level? {
         val ops = Ops()
@@ -155,7 +155,7 @@ internal fun generate(
         return assemble(lex, tier, root, state, rng, step, total)
     }
     if (onboarding) {
-        val probe = deliver(PROBE_SEED, null, 0) ?: return if (chaotic) ordinary() else error("Certified root $root failed its probe for $tier")
+        val probe = deliver(PROBE_SEED, null, 0) ?: return if (fallback != null) fallback() else error("Certified root $root failed its probe for $tier")
         if (seedIndex == 0L) return probe
         val ramped = deliver(onboardingSeed, target, 0)
         return ramped?.takeIf { it.difficulty <= probe.difficulty } ?: probe.copy(ops = total)
@@ -164,7 +164,7 @@ internal fun generate(
     for ((step, seed) in seeds.withIndex()) {
         deliver(seed, target, step)?.let { return it }
     }
-    if (chaotic) return ordinary()
+    if (fallback != null) return fallback()
     error("Certified root $root failed its probe for $tier")
 }
 
