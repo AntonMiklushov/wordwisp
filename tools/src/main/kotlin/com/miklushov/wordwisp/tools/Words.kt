@@ -9,6 +9,7 @@ private const val BONUS = 2
 private const val GROWABLE = 8
 private const val RARE = 16
 private const val MAIN = 32
+private const val CHAOS = 4
 
 private val wordPattern = Regex("[a-z]{3,8}")
 private val basePattern = Regex("[a-z]+")
@@ -155,7 +156,7 @@ internal fun insults(data: File, language: String): Set<String> = gridList(data,
 
 /**
  * The owner's word decisions (tools/data/grid) on top of the source answers. Group insults, crude
- * words and [forms] leave the grids and stay bonus words; [insults] are dropped; rare words become grid words of
+ * words and [forms] leave the grids and stay bonus words (chaos words get CHAOS: grid words only in chaotic mode); [insults] are dropped; rare words become grid words of
  * the hard tiers. MAIN remembers the source answers for Bloom HP.
  */
 internal fun applyLists(rows: List<Row>, data: File, language: String, forms: Set<String> = emptySet()): List<Row> {
@@ -163,6 +164,7 @@ internal fun applyLists(rows: List<Row>, data: File, language: String, forms: Se
     val rare = gridList(data, "rare-$language") - out
     check(rows.mapTo(HashSet(), Row::word).containsAll(rare)) { "Rare $language words missing from the lexicon" }
     val rejected = insults(data, language)
+    val chaos = gridList(data, "chaos-$language")
     return rows.filterNot { it.word in rejected }.map { row ->
         val main = if (row.flags and ANSWER != 0) MAIN else 0
         val flags = when (row.word) {
@@ -170,7 +172,7 @@ internal fun applyLists(rows: List<Row>, data: File, language: String, forms: Se
             in rare -> row.flags or ANSWER or RARE
             else -> row.flags
         }
-        row.copy(flags = flags or main)
+        row.copy(flags = flags or main or if (row.word in chaos) CHAOS else 0)
     }
 }
 

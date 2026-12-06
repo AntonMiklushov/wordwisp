@@ -90,7 +90,11 @@ class GoldenCoreTest {
         assertEquals(expected["words"].asInt, entries.size)
         assertEquals(expected["answers"].asInt, answers.size)
         assertEquals(expected["flag_combinations"].asJsonObject.entrySet().associate { it.key to it.value.asInt },
-            entries.groupingBy { it.flags }.eachCount())
+            entries.groupingBy { it.flags.replace("_", "") }.eachCount())
+        // D3: bit 4 marks exactly the curated chaos words, none of them an answer.
+        val chaos = entries.filter { '_' in it.flags }
+        assertEquals(chaosWords("en"), chaos.map { it.word }.toSet())
+        assertTrue("a chaos word is an answer", chaos.none { 'A' in it.flags })
         val digestInput = answers.map { "${it.word}\t${it.rank}\t${it.scowl}\t${it.flags}" }.sorted().joinToString("\n")
         val digest = MessageDigest.getInstance("SHA-256").digest(digestInput.toByteArray(Charsets.UTF_8))
         assertEquals(expected["answers_sha256"].asString, digest.joinToString("") { "%02x".format(it) })
@@ -131,6 +135,15 @@ class GoldenCoreTest {
             }
             assertEquals("certified opening counts", List(Tier.entries.size) { 40 },
                 Tier.entries.map { input.readUnsignedByte() })
+            // D3: the legacy section ends here; an appended section lists each tier's chaos roots.
+            val builder = AssetBuilder(asset("lexicon.bin"))
+            for (tier in Tier.entries) {
+                val chaosRoots = List(input.readUnsignedShort()) { input.readU24() }
+                val expectedRoots = builder.roots(tier, true).filter(builder::isChaos).mapNotNull { builder.probe(tier, it, true) }
+                    .sortedWith(compareBy(AssetBuilder.RootFit::effort, AssetBuilder.RootFit::id)).map { it.id }
+                assertEquals("$tier chaos roots", expectedRoots, chaosRoots)
+                assertTrue("$tier chaos root outside the chaos list", chaosRoots.all { words[it] in chaosWords("en") })
+            }
             assertEquals("certified EOF", -1, input.read())
         }
     }
@@ -278,3 +291,7 @@ internal fun checkTraces(engine: Engine, level: Level, context: String) {
         assertEquals("$context §12.9 trace $word", expected, engine.classify(level, word, emptySet()))
     }
 }
+
+private fun chaosWords(language: String): Set<String> =
+    generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "tools/data/grid").isDirectory }
+        .resolve("tools/data/grid/chaos-$language.txt").readLines().filter(String::isNotBlank).toSet()

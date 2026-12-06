@@ -50,7 +50,7 @@ private fun DataOutputStream.u24(n: Int) {
     writeShort(n)
 }
 
-internal data class CertifiedTier(val roots: IntArray, val openingCount: Int)
+internal data class CertifiedTier(val roots: IntArray, val openingCount: Int, val chaos: IntArray = IntArray(0))
 
 internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<CertifiedTier> {
     val input = readAsset(bytes, "WWCR")
@@ -70,21 +70,30 @@ internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<CertifiedTier> 
         require(openingCount in 1..minOf(40, ids.size))
         CertifiedTier(ids, openingCount)
     }
+    // An optional last section holds the chaos roots of each tier.
+    val chaos = if (input.available() == 0) tiers else tiers.mapIndexed { i, tier ->
+        val count = input.readUnsignedShort()
+        require(count <= input.available() / 3)
+        tier.copy(chaos = IntArray(count) {
+            input.u24().also { id -> require(id in lex.words.indices && lex.has(id, CHAOS) && lex.words[id].length in lex.rules(Tier.entries[i]).wheel) }
+        })
+    }
     input.expectEnd()
-    return tiers
+    return chaos
 }
 
 /** Build-time access to the same codecs and generator used by [Engine]. */
 class AssetBuilder(lexicon: ByteArray) {
     private val lex = Lexicon(lexicon)
 
-    fun roots(tier: Tier): List<Int> = roots(lex, tier)
-    fun probe(tier: Tier, root: Int): RootFit? = probe(lex, tier, root)
+    fun roots(tier: Tier, chaotic: Boolean = false): List<Int> = roots(lex, tier, chaotic)
+    fun probe(tier: Tier, root: Int, chaotic: Boolean = false): RootFit? = probe(lex, tier, root, chaotic)
+    fun isChaos(id: Int): Boolean = lex.has(id, CHAOS)
 
-    fun allows(tier: Tier, word: String, root: Boolean): Boolean {
+    fun allows(tier: Tier, word: String, root: Boolean, chaotic: Boolean = false): Boolean {
         val id = lex.id(word)
-        val rules = lex.rules(tier)
-        return lex.has(id, ANSWER) && rules.allows(lex, id, if (root) rules.rootRank else rules.rank)
+        val rules = lex.rules(tier, chaotic)
+        return lex.answer(id, chaotic) && rules.allows(lex, id, if (root) rules.rootRank else rules.rank)
     }
 
     data class RootFit(val id: Int, val effort: Int, val coverage: Double)
@@ -112,7 +121,7 @@ class AssetBuilder(lexicon: ByteArray) {
             }
         }
 
-        fun certified(roots: List<IntArray>, openingCounts: List<Int>? = null): ByteArray = asset("WWCR") {
+        fun certified(roots: List<IntArray>, openingCounts: List<Int>? = null, chaos: List<IntArray>? = null): ByteArray = asset("WWCR") {
             require(roots.size == Tier.entries.size)
             for (tier in roots) {
                 require(tier.size in 1..0xffff)
@@ -124,6 +133,13 @@ class AssetBuilder(lexicon: ByteArray) {
                 for ((i, count) in openingCounts.withIndex()) {
                     require(count in 1..minOf(40, roots[i].size))
                     writeByte(count)
+                }
+            }
+            if (chaos != null) {
+                require(openingCounts != null && chaos.size == roots.size)
+                for (tier in chaos) {
+                    writeShort(tier.size)
+                    tier.forEach { u24(it) }
                 }
             }
         }

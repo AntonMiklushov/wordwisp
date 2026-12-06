@@ -40,7 +40,7 @@ internal fun search(
     coverCommon: Boolean = false, minNew: Int = 1,
 ): Pair<State, Metrics>? {
     val first = lex.id(frozen.first().word)
-    val ids = lex.spell(wheel).filter { it != first && rules.allows(lex, it) && lex.words[it] !in ban }
+    val ids = lex.spell(wheel, index = lex.keyed(rules.chaotic)).filter { it != first && rules.allows(lex, it) && lex.words[it] !in ban }
     val count = ids.size + frozen.size
     val words = (ids + frozen.map { lex.id(it.word) }).mapIndexed { i, id ->
         if (id < 0) {

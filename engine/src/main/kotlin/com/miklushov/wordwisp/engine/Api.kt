@@ -38,7 +38,8 @@ sealed interface CustomResult {
     data class NoFill(val region: List<Cell>) : CustomResult
 }
 
-data class Decoded(val cells: Set<Cell>, val seed: Int, val genVersion: Int, val dictVersion: Int, val language: String = "en")
+data class Decoded(val cells: Set<Cell>, val seed: Int, val genVersion: Int, val dictVersion: Int, val language: String = "en",
+    val chaotic: Boolean = false)
 
 enum class BloomKind { START, GROW, BRIDGE, SWAP, DISSOLVE, SWAP8, RESET }
 
@@ -56,13 +57,14 @@ class Engine(lexicon: ByteArray, certified: ByteArray) {
     private val lex = Lexicon(lexicon)
     val language: String get() = if (lex.alphabet == Alphabet.RUSSIAN) "ru" else "en"
     private val pools = readCertified(certified, lex)
-    private val blooms = Tier.entries.map { tier -> lazy { Bloom(lex, tier) } }
-    private var nextBloom: Pair<Triple<Long, BloomStage, Tier>, Lazy<BloomStage>>? = null
+    private val blooms = listOf(false, true).map { chaotic -> Tier.entries.map { tier -> lazy { Bloom(lex, tier, chaotic = chaotic) } } }
+    private var nextBloom: Pair<List<Any>, Lazy<BloomStage>>? = null
 
     fun endless(tier: Tier, index: Int): Level = endless(tier, index, 0L)
 
-    fun endless(tier: Tier, index: Int, salt: Long): Level =
-        generate(lex, tier, pools[tier.ordinal], index, salt)
+    /** [chaotic]: the chaos words are grid words too, and some levels are rooted in one. */
+    fun endless(tier: Tier, index: Int, salt: Long, chaotic: Boolean = false): Level =
+        generate(lex, tier, pools[tier.ordinal], index, salt, chaotic)
 
     /** The Daily of zero-based [day] (day 0 is a Monday), the same wherever generator and dictionary versions are. */
     fun daily(tier: Tier, day: Int): Level {
@@ -82,13 +84,14 @@ class Engine(lexicon: ByteArray, certified: ByteArray) {
         lex.id(if (lex.alphabet == Alphabet.RUSSIAN) normalize(word) else word),
     ) { 0 }
     fun shapeErrors(shape: Set<Cell>): List<ShapeError> = findShapeErrors(shape)
-    fun custom(shape: Set<Cell>, seed: Int): CustomResult = customFill(lex, shape, seed)
-    fun bloomStart(seed: Long, tier: Tier = Tier.MEDIUM): BloomStage = blooms[tier.ordinal].value.start(seed)
-    fun bloomNext(seed: Long, prev: BloomStage, tier: Tier = Tier.MEDIUM): BloomStage {
-        val key = Triple(seed, prev, tier)
+    fun custom(shape: Set<Cell>, seed: Int, chaotic: Boolean = false): CustomResult = customFill(lex, shape, seed, chaotic)
+    fun bloomStart(seed: Long, tier: Tier = Tier.MEDIUM, chaotic: Boolean = false): BloomStage =
+        blooms[if (chaotic) 1 else 0][tier.ordinal].value.start(seed)
+    fun bloomNext(seed: Long, prev: BloomStage, tier: Tier = Tier.MEDIUM, chaotic: Boolean = false): BloomStage {
+        val key = listOf(seed, prev, tier, chaotic)
         val next = synchronized(this) {
             nextBloom?.takeIf { it.first == key }?.second
-                ?: lazy { blooms[tier.ordinal].value.next(seed, prev) }.also { nextBloom = key to it }
+                ?: lazy { blooms[if (chaotic) 1 else 0][tier.ordinal].value.next(seed, prev) }.also { nextBloom = key to it }
         }
         return next.value
     }

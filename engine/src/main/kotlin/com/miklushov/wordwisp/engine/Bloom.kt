@@ -21,7 +21,9 @@ private val englishRules = Rules(
 private const val START_MOVES = 48 * 16
 
 // Easy scales the rank schedule by 3/5; Hard allows RARE words and Expert also prefers them.
-internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MEDIUM, gated: Boolean = true) {
+internal class Bloom(
+    private val lex: Lexicon, private val tier: Tier = Tier.MEDIUM, gated: Boolean = true, private val chaotic: Boolean = false,
+) {
     private val russian = lex.alphabet == Alphabet.RUSSIAN
     private val easy = if (tier == Tier.EASY) 3 else 5
     private fun scaled(rank: Int) = rank * easy / 5
@@ -29,7 +31,7 @@ internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MED
         else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)).map(::scaled).toIntArray()
     private val bloomRules = (if (russian) englishRules.copy(rank = ranks[0], rootRank = 12_000) else englishRules).let {
         it.copy(rootRank = scaled(it.rootRank))
-    }.let {
+    }.copy(chaotic = chaotic).let {
         when (tier) {
             Tier.HARD -> it.copy(classic = false, rareBonus = 0.01)
             Tier.EXPERT -> it.copy(classic = false, open = true, rare = if (gated) 1 else 0, rareBonus = 10.0)
@@ -43,7 +45,7 @@ internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MED
     private val startKeys = growable.filter { it.length == 4 }.sorted()
 
     // Expert prefers a rare word but never requires one: where the gated search fails, the same step runs again ungated.
-    private val loose by lazy { if (tier == Tier.EXPERT && gated) Bloom(lex, tier, false) else null }
+    private val loose by lazy { if (tier == Tier.EXPERT && gated) Bloom(lex, tier, false, chaotic) else null }
 
     fun start(seed: Long): BloomStage {
         val ops = Ops()
@@ -82,7 +84,7 @@ internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MED
             for ((mode, wheels) in chain) {
                 if (mode == DISSOLVE) firstFit?.let { return it.copy(ops = ops.count, tried = tried) }
                 // English: wheels that a placeable answer spells first, as only there can a grid word use the whole wheel.
-                fun spelled(key: String) = russian || lex.byKey[key]?.any { id ->
+                fun spelled(key: String) = russian || lex.keyed(chaotic)[key]?.any { id ->
                     rules.allows(lex, id, ranks[key.length - 4]) && lex.words[id] !in ban
                 } == true
                 for ((wheel, must) in nextWheels(prev.wheel, prev.tabu, wheels).map { it to rng.unit() }
@@ -136,7 +138,7 @@ internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MED
     private fun unusedBoard(previous: String, ban: Set<String>): Pair<String, List<Placed>> {
         val roots = lex.words.indices.asSequence().filter { id ->
             val word = lex.words[id]
-            word.length in 4..8 && word !in ban && lex.has(id, ANSWER) &&
+            word.length in 4..8 && word !in ban && lex.answer(id, chaotic) &&
                 bloomRules.allows(lex, id, ranks[word.length - 4])
         }.map { lex.words[it] }
         val root = roots.firstOrNull { !canSpell(it, previous) }
@@ -159,7 +161,7 @@ internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MED
     }
 
     private fun fresh(rng: Rng, ops: Ops, ban: Set<String>): Pair<String, List<Placed>>? {
-        val available = startKeys.map { key -> key to lex.byKey[key]?.filter {
+        val available = startKeys.map { key -> key to lex.keyed(chaotic)[key]?.filter {
             lex.classic(it) && lex.answerRank(it) in 1..ranks[0] && lex.words[it] !in ban
         }.orEmpty().sortedBy { lex.rank[it] } }
         val starts = available.mapNotNull { (key, ids) ->

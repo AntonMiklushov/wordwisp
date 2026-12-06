@@ -13,6 +13,7 @@ internal fun buildRussianLexicon(data: File, lists: File): ByteArray {
     val rows = ArrayList<Row>()
     val rejected = insults(lists, "ru")
     val rare = gridList(lists, "rare-ru")
+    val chaos = gridList(lists, "chaos-ru")
     // The local TSV can predate the answer review; its sensitive words stay bonus-only, as 0.6.5 shipped them.
     val sensitive = gridList(lists, "sensitive-ru")
     val body = ByteArrayOutputStream()
@@ -26,8 +27,8 @@ internal fun buildRussianLexicon(data: File, lists: File): ByteArray {
         when (if (word in sensitive) "SB" else flag) {
             "AB" -> rows.add(Row(word, rank.toInt(), marker.toInt().also { require(it in 0..127) }, 3))
             "SB" -> rows.add(Row(word, rank.toInt(), 0, 2))
-            // Rare words that are only bonus forms need a row of their own.
-            "B", "H" -> if (word in rare) rows.add(Row(word, rank.toInt(), 0, 2))
+            // Rare and chaos words that are only bonus forms need a row of their own.
+            "B", "H" -> if (word in rare || word in chaos) rows.add(Row(word, rank.toInt(), 0, 2))
             else -> error("Invalid Russian flag for $word: $flag")
         }
         val prefix = if (count % 32 == 0) {

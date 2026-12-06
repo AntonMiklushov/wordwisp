@@ -21,6 +21,8 @@ internal fun logRank(rank: Int): Int {
 
 internal const val ANSWER = 1
 internal const val BONUS = 2
+/** Curated crude words: grid words only in chaotic mode. */
+internal const val CHAOS = 4
 internal const val GROWABLE = 8
 internal const val RARE = 16
 internal const val MAIN = 32
@@ -66,7 +68,7 @@ internal fun canSpell(word: String, wheel: String): Boolean =
 internal class Lexicon(asset: ByteArray) {
     val alphabet = if (asset.getOrNull(3) == 'R'.code.toByte()) Alphabet.RUSSIAN else Alphabet.ENGLISH
     private val forms: BonusForms?
-    fun rules(tier: Tier): Rules = rulesFor(tier, alphabet)
+    fun rules(tier: Tier, chaotic: Boolean = false): Rules = rulesFor(tier, alphabet).copy(chaotic = chaotic)
 
     val words: Array<String>
     val rank: IntArray
@@ -76,6 +78,7 @@ internal class Lexicon(asset: ByteArray) {
     val keys: Array<String>
     val byKey: Map<String, IntArray>
     private val bonusByKey by lazy { index(BONUS) }
+    private val chaosByKey by lazy { index(ANSWER or CHAOS) }
 
     init {
         val input = readAsset(asset, if (alphabet == Alphabet.RUSSIAN) "WWLR" else "WWLX")
@@ -102,7 +105,7 @@ internal class Lexicon(asset: ByteArray) {
         }
         forms = if (alphabet == Alphabet.RUSSIAN) BonusForms(input) else null
         input.expectEnd()
-        keys = Array(size) { if (has(it, ANSWER)) letterKey(words[it]) else "" }
+        keys = Array(size) { if (has(it, ANSWER or CHAOS)) letterKey(words[it]) else "" }
         byKey = index(ANSWER)
     }
 
@@ -117,6 +120,10 @@ internal class Lexicon(asset: ByteArray) {
 
     fun id(word: String): Int = words.binarySearch(word)
     fun has(id: Int, flag: Int): Boolean = id in flags.indices && flags[id].toInt() and flag != 0
+
+    /** The grid words: answers, and in chaotic mode the chaos words too. */
+    fun answer(id: Int, chaotic: Boolean): Boolean = has(id, if (chaotic) ANSWER or CHAOS else ANSWER)
+    fun keyed(chaotic: Boolean): Map<String, IntArray> = if (chaotic) chaosByKey else byKey
 
     /** Outside the rare tiers: every word but those that only the rare list made an answer. */
     fun classic(id: Int): Boolean = !has(id, RARE) || has(id, MAIN)

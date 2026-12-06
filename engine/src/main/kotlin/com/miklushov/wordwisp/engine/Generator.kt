@@ -20,6 +20,8 @@ internal data class Rules(
     val classic: Boolean = false,
     /** Bloom Expert: rare words are admitted above the rank cap even when [rare] requires none. */
     val open: Boolean = false,
+    /** Chaotic mode: chaos words are grid words too. */
+    val chaotic: Boolean = false,
 ) {
     val maxWords = effective.last + full
 
@@ -62,15 +64,15 @@ internal fun rulesFor(tier: Tier, alphabet: Alphabet): Rules =
 private fun wheelOk(word: String, alphabet: Alphabet): Boolean =
     alphabet != Alphabet.RUSSIAN || ('ъ' !in word && "ьый".all { ch -> word.count { it == ch } <= 1 })
 
-internal fun roots(lex: Lexicon, tier: Tier): List<Int> {
-    val t = lex.rules(tier)
+internal fun roots(lex: Lexicon, tier: Tier, chaotic: Boolean = false): List<Int> {
+    val t = lex.rules(tier, chaotic)
     val seen = HashSet<String>()
     // A rare word goes first, so that it stands for its anagrams as the root.
     return lex.words.indices.sortedBy { t.rare == 0 || !lex.has(it, RARE) }.filter { id ->
         val word = lex.words[id]
         val key = lex.keys[id]
-        lex.has(id, ANSWER) && word.length in t.wheel && t.allows(lex, id, t.rootRank) && wheelOk(word, lex.alphabet) && key !in seen &&
-            lex.spell(word, t.minLen).filter { t.allows(lex, it) }.let { spelled ->
+        lex.answer(id, chaotic) && word.length in t.wheel && t.allows(lex, id, t.rootRank) && wheelOk(word, lex.alphabet) && key !in seen &&
+            lex.spell(word, t.minLen, lex.keyed(chaotic)).filter { t.allows(lex, it) }.let { spelled ->
                 spelled.distinctBy { lex.keys[it] }.size >= t.effective.first && spelled.count { lex.has(it, RARE) } >= t.rare
             } &&
             seen.add(key)
@@ -84,8 +86,8 @@ private fun levelRng(tier: Tier, root: String, seed: Long): Rng {
     return Rng(mix(GEN_VERSION.toLong(), tier.id, seed, packedRoot))
 }
 
-internal fun probe(lex: Lexicon, tier: Tier, rootId: Int): AssetBuilder.RootFit? {
-    val rules = lex.rules(tier)
+internal fun probe(lex: Lexicon, tier: Tier, rootId: Int, chaotic: Boolean = false): AssetBuilder.RootFit? {
+    val rules = lex.rules(tier, chaotic)
     val root = lex.words[rootId]
     val rng = levelRng(tier, root, PROBE_SEED)
     val (state) = search(lex, rules, rootId, rng, Ops()) ?: return null
@@ -98,9 +100,12 @@ private fun obviousCoverage(lex: Lexicon, rules: Rules, root: String, state: Sta
     return if (total == 0) 1.0 else state.words.count { rules.isObvious(lex, it.word.id) }.toDouble() / total
 }
 
-internal fun generate(lex: Lexicon, tier: Tier, pool: CertifiedTier, index: Int, salt: Long): Level {
+// Every tenth level after the opening takes a certified chaos root, when the mode is chaotic.
+private const val CHAOS_EVERY = 10
+
+internal fun generate(lex: Lexicon, tier: Tier, pool: CertifiedTier, index: Int, salt: Long, chaotic: Boolean = false): Level {
     require(index >= 0)
-    val (certified, openingCount) = pool
+    val (certified, openingCount, chaos) = pool
     val openingLevels = minOf(10, openingCount)
     val onboarding = index < openingLevels
     val phase = if (onboarding) minOf(index / 2, 2) else index % 5
@@ -126,16 +131,21 @@ internal fun generate(lex: Lexicon, tier: Tier, pool: CertifiedTier, index: Int,
     val range = lex.rules(tier).effective
     val target = range.first + (range.last - range.first) * (phase / 4.0)
     val seed = if (salt == 0L) index.toLong() else mix(salt, index.toLong())
-    return generate(lex, tier, certified[j], seed, target, onboarding,
-        onboardingSeed = if (salt == 0L) PROBE_SEED else seed)
+    val rootId = if (chaotic && !onboarding && chaos.isNotEmpty() && index % CHAOS_EVERY == CHAOS_EVERY - 1) {
+        chaos[permIndex(chaos.size, index / CHAOS_EVERY % chaos.size, mix(tier.id, 0xC4A05, salt))]
+    } else certified[j]
+    return generate(lex, tier, rootId, seed, target, onboarding,
+        onboardingSeed = if (salt == 0L) PROBE_SEED else seed, chaotic = chaotic)
 }
 
 internal fun generate(
     lex: Lexicon, tier: Tier, rootId: Int, seedIndex: Long, target: Double? = null, onboarding: Boolean = false,
-    onboardingSeed: Long = PROBE_SEED,
+    onboardingSeed: Long = PROBE_SEED, chaotic: Boolean = false,
 ): Level {
-    val rules = lex.rules(tier)
+    val rules = lex.rules(tier, chaotic)
     val root = lex.words[rootId]
+    // A chaos word can crowd a certified root out; the ordinary rules always fit it.
+    fun ordinary() = generate(lex, tier, rootId, seedIndex, target, onboarding, onboardingSeed)
     var total = 0
     fun deliver(seed: Long, goal: Double?, step: Int): Level? {
         val ops = Ops()
@@ -147,7 +157,7 @@ internal fun generate(
         return assemble(lex, tier, root, state, rng, step, total)
     }
     if (onboarding) {
-        val probe = checkNotNull(deliver(PROBE_SEED, null, 0))
+        val probe = deliver(PROBE_SEED, null, 0) ?: return if (chaotic) ordinary() else error("Certified root $root failed its probe for $tier")
         if (seedIndex == 0L) return probe
         val ramped = deliver(onboardingSeed, target, 0)
         return ramped?.takeIf { it.difficulty <= probe.difficulty } ?: probe.copy(ops = total)
@@ -156,6 +166,7 @@ internal fun generate(
     for ((step, seed) in seeds.withIndex()) {
         deliver(seed, target, step)?.let { return it }
     }
+    if (chaotic) return ordinary()
     error("Certified root $root failed its probe for $tier")
 }
 

@@ -41,7 +41,13 @@ private fun buildAssets(assets: File, lexicon: ByteArray, russian: Boolean = fal
             val first = opening.take(limit)
             (first + ordered.filterNot { it in first }).map { it.id }.toIntArray()
         }
-        val roots = AssetBuilder.certified(rootOrder(OPENING_LIMIT), certified.map { it.first.size })
+        // Chaos words that pass the ordinary root certification; chaotic Endless takes some levels from them.
+        val chaos = Tier.entries.map { tier ->
+            val fits = builder.roots(tier, true).filter(builder::isChaos).mapNotNull { builder.probe(tier, it, true) }
+            println("$tier: ${fits.size} chaos roots")
+            fits.sortedWith(compareBy(AssetBuilder.RootFit::effort, AssetBuilder.RootFit::id)).map { it.id }.toIntArray()
+        }
+        val roots = AssetBuilder.certified(rootOrder(OPENING_LIMIT), certified.map { it.first.size }, chaos)
         val start = System.nanoTime()
         Engine(lexicon, roots)
         println("Engine asset load: ${(System.nanoTime() - start) / 1_000_000} ms")

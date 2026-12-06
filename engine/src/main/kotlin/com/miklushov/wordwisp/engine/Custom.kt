@@ -67,7 +67,7 @@ private const val ROOTS_MAX = 40
 private data class RootOrder(val id: Int, val score: Double)
 private data class Crossing(val at: Int, val slot: Int, val other: Int)
 
-internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int): CustomResult {
+internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int, chaotic: Boolean = false): CustomResult {
     earlyShapeError(shape)?.let { return CustomResult.Invalid(listOf(it)) }
     val original = runs(shape)
     val errors = findShapeErrors(shape, original)
@@ -92,11 +92,12 @@ internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int): CustomResult
     }
     val rng = Rng(mix(GEN_VERSION.toLong(), 5, ShareCode.seedBits(seed).toLong(),
         *cells.map { (16 * it.r + it.c).toLong() }.toLongArray()))
-    val hard = lex.rules(Tier.HARD)
+    val hard = lex.rules(Tier.HARD, chaotic)
+    val keyed = lex.keyed(chaotic)
     fun allowed(id: Int, cap: Int = hard.rank) = lex.classic(id) && lex.answerRank(id) in 1..cap &&
         (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= hard.scowl)
     val ascending = compareBy<RootOrder> { it.score }.thenBy { it.id }
-    val roots = lex.byKey.entries.filter { (key, ids) -> key.length == wheelSize && ids.any { allowed(it, hard.rootRank) } }
+    val roots = keyed.entries.filter { (key, ids) -> key.length == wheelSize && ids.any { allowed(it, hard.rootRank) } }
         .sortedBy { it.key }.map { (_, ids) ->
             val id = ids.first { lex.classic(it) && (lex.alphabet != Alphabet.RUSSIAN || lex.answerRank(it) > 0) }
             RootOrder(id, rng.unit())
@@ -106,16 +107,19 @@ internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int): CustomResult
         val counts = IntArray(9)
         for (key in subKeys(lex.words[id], 3)) {
             ops++
-            if (key.length in need) counts[key.length] += lex.byKey[key]?.count { allowed(it) } ?: 0
+            if (key.length in need) counts[key.length] += keyed[key]?.count { allowed(it) } ?: 0
         }
         val slack = need.entries.sumOf { (n, count) -> count * logRank(1 + maxOf(0, counts[n] - count)) }
         RootOrder(id, -(slack + 1.5 * rng.unit()))
-    }.sortedWith(ascending).take(ROOTS_MAX)
+    }.sortedWith(ascending).take(ROOTS_MAX).let { top ->
+        // Chaotic boards start anywhere in the top: the best roots alone would never spell a chaos word.
+        if (chaotic && top.isNotEmpty()) rng.below(top.size).let { top.drop(it) + top.take(it) } else top
+    }
 
     val wipe = IntArray(slots.size)
     for (strict in listOf(true, false)) for ((rootId, _) in order) {
         val root = lex.words[rootId]
-        val words = lex.spell(root).filter { lex.words[it].length in need && allowed(it) }.groupBy { lex.words[it].length }
+        val words = lex.spell(root, index = keyed).filter { lex.words[it].length in need && allowed(it) }.groupBy { lex.words[it].length }
         if (need.any { (n, count) -> (words[n]?.size ?: 0) < count }) continue
         val groups = words.mapValues { (_, ids) ->
             ids.map { RootOrder(it, lex.logs[it] / 20.0 + 1.5 * rng.unit()) }.sortedWith(ascending).map { it.id }
