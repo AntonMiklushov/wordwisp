@@ -137,6 +137,10 @@ internal fun weekdayTier(day: Int) = weekdayTiers[day % 7]
 /** The key suffix of one Daily. The weekday's tier keeps the bare day, so 0.6.5 saves need no migration. */
 internal fun dailyId(day: Int, tier: Tier) = if (tier == weekdayTier(day)) "$day" else "$day:${tier.name}"
 
+private val boardRoute = Tier.entries.joinToString("|", "(", ")") { it.name }.let { tier ->
+    Regex("home|tutorial|bloom|custom|archive|stats|settings|about|notices|(daily|preview|archive):\\d{1,9}(:$tier)?|endless:$tier:\\d{1,9}|custom:.+")
+}
+
 internal data class DailyStats(val played: Int, val completed: Int, val current: Int, val longest: Int)
 
 internal data class GameResult(val seconds: Long, val streak: Int) {
@@ -397,6 +401,8 @@ internal class ProgressStore(
         }
     // A route stored under another generator (a failed first start) counts as absent: Home.
     fun activeRoute() = if (prefs.getInt(GENERATOR_KEY, 0) == GEN_VERSION) read("active-board") { it } else null
+    /** Where to resume: a saved route that names no board or page opens Home instead. */
+    fun resumeRoute() = activeRoute()?.takeIf(boardRoute::matches)
     fun openBoard(route: String) = inSession { prefs.edit().putString(prefKey("active-board"), route).apply() }
     fun closeBoard() = inSession { prefs.edit().remove(prefKey("active-board")).apply() }
 

@@ -3,6 +3,8 @@ package com.miklushov.wordwisp.ui
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import android.content.*
+import android.graphics.Bitmap
+import androidx.compose.ui.draw.drawBehind
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.SystemClock
@@ -97,7 +99,18 @@ internal fun App(
         ProgressStore(prefs, language ?: "en", bloomPrefs, session)
     }
     var settings by remember(prefs) { mutableStateOf(store.settings()) }
-    var screen by rememberSaveable { mutableStateOf(store.activeRoute() ?: "home") }
+    var screen by rememberSaveable { mutableStateOf(store.resumeRoute() ?: "home") }
+    var navigated by remember { mutableStateOf(false) }
+    // The page left behind is gone at once; a picture of its last frame fades out in its place.
+    val view = LocalView.current
+    var picture by remember { mutableStateOf<ImageBitmap?>(null) }
+    // Taken before anything about the page changes. Without a picture the next page just fades in.
+    fun takePicture() {
+        picture = runCatching {
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                .also { view.draw(android.graphics.Canvas(it)) }.asImageBitmap()
+        }.getOrNull()
+    }
     var date by remember { mutableStateOf(today()) }
     val observedToday = today()
     LaunchedEffect(observedToday) { date = observedToday }
@@ -127,10 +140,12 @@ internal fun App(
         assets.open("NOTICES.txt").bufferedReader().use { it.readText() }
     }
     fun open(page: String, dismissBloom: Boolean = false) {
+        if (screen != page) takePicture()
         if (page == "home" || page == "archive" || page == "stats") date = today()
         if (dismissBloom) store.clearBloom(closeBoard = true)
         else if (page == "home") store.closeBoard()
         if (page == "bloom") store.openBoard(page)
+        if (screen != page) navigated = true
         screen = page
     }
     val home = { open("home") }
@@ -145,24 +160,25 @@ internal fun App(
 
     fun chooseLanguage(next: String) {
         val firstLaunch = language == null
+        if (next != language) takePicture()
         prefs.edit().putString(LANGUAGE_KEY, next).apply()
         language = next
-        screen = ProgressStore(prefs, next).activeRoute() ?: when {
+        screen = ProgressStore(prefs, next).resumeRoute() ?: when {
             !firstLaunch -> "settings"
             prefs.getBoolean("tutorial-done", false) -> "home"
             else -> "tutorial"
         }
         date = today()
+        navigated = true
     }
 
     val feedback = rememberFeedback(settings)
-    fun back() {
+    BackHandler(enabled = language == null || screen != "home") {
         if (language != null) {
             feedback(Beat.Back, 0)
             if (screen == "tutorial") closeTutorial() else home()
         }
     }
-    BackHandler(enabled = language == null || screen != "home") { back() }
     var difficulty by remember(prefs) { mutableStateOf(store.difficulty()) }
     val slider = remember(prefs) { Animatable(difficulty.ordinal.toFloat()) }
     val hue = remember(slider) { derivedStateOf { hueAt(slider.value) } }
@@ -181,22 +197,32 @@ internal fun App(
                 }
             }
         }
-        val current = (if (language == null) "language" else screen) to language
-        val (pages, turning) = rememberHandoff(current)
-        // With animations removed the page still fades briefly, without the rise.
+        val entrance = remember(screen, language) { Animatable(if (navigated) 0f else 1f) }
+        val entering by remember(entrance) { derivedStateOf { entrance.value < 1f } }
+        // With animations removed the page still fades in briefly, without the rise.
         val reducedMotion = reducedBoardMotion()
-        // 220 ms plus the frames a handoff takes to start leaves the page usable about 300 ms after the tap.
-        val turn = tween<Float>(220, easing = LinearOutSlowInEasing)
-        val engineResult = language?.let { engineFor(it) }
-        Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding()) {
-            // The page left behind fades out under the next one, which fades and rises in.
-            pages.Crossfade(Modifier.fillMaxSize(), turn) { shown ->
-                val leaving = shown != current
-                val risen = pages.animateFloat({ turn }) { if (it == shown) 1f else 0f }
-                Box(Modifier.fillMaxSize().deaf(turning || leaving).graphicsLayer {
-                    translationY = if (reducedMotion || leaving) 0f else 12.dp.toPx() * (1f - risen.value)
+        LaunchedEffect(entrance) {
+            withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) {
+                entrance.animateTo(1f, tween(235, easing = LinearOutSlowInEasing))
+            }
+            picture = null
+        }
+        Box(Modifier.fillMaxSize().background(palette.bg)) {
+            // The picture is of the whole window, so it lies outside the insets, under the incoming page.
+            picture?.let { last ->
+                if (entering) Box(Modifier.matchParentSize().testTag("page-snapshot")
+                    .graphicsLayer { alpha = 1f - entrance.value }
+                    .drawBehind { drawImage(last) })
+            }
+            val engineResult = language?.let { engineFor(it) }
+            // Every page change, a language switch included, disposes the old page.
+            key(screen, language) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding().deaf(entering).graphicsLayer {
+                    alpha = entrance.value
+                    translationY = if (reducedMotion) 0f else 12.dp.toPx() * (1f - alpha)
                 }, contentAlignment = Alignment.TopCenter) {
-                    when (shown.first) {
+                    val page = if (language == null) "language" else screen
+                    when (page) {
                         "language" -> LanguagePicker(palette, ::chooseLanguage)
                         "tutorial" -> WithEngine(engineResult, R.string.puzzles_unavailable) { TutorialScreen(it, palette, closeTutorial) }
                         "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> HomeScreen(engine, store, date, palette, solved = store::hasDailyResult, difficulty = difficulty,
@@ -248,14 +274,13 @@ internal fun App(
                             }
                         }
                         else -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine ->
-                            PuzzleScreen(engine, store, shown.first, today, palette, home) { open(it) }
+                            val route = screen
+                            PuzzleScreen(engine, store, route, today, palette, home, current = { screen == route }) { open(it) }
                         }
                     }
-                    if (turning) TouchShield()
-                    // Composed after the page, so a page on its way out hears no Back of its own.
-                    BackHandler(leaving) { back() }
                 }
             }
+            if (entering) TouchShield()
         }
     }
 }
@@ -263,7 +288,7 @@ internal fun App(
 @Composable
 private fun PuzzleScreen(
     engine: Engine, store: ProgressStore, route: String, today: () -> LocalDate,
-    palette: Palette, home: () -> Unit, navigate: (String) -> Unit,
+    palette: Palette, home: () -> Unit, current: () -> Boolean, navigate: (String) -> Unit,
 ) {
     val kind = route.substringBefore(':')
     val code = route.substringAfterLast(':').takeIf { kind == "custom" }
@@ -276,7 +301,9 @@ private fun PuzzleScreen(
     val dailyTier = if (calendar) parts.getOrNull(2)?.let(Tier::valueOf) ?: weekdayTier(index) else Tier.MEDIUM
     val progressKey = if (day != null) "daily:${dailyId(index, dailyTier)}" else route
     val cached = remember { store.level(progressKey) }
-    val loaded by load(engine, Dispatchers.Default, initial = cached, onLoaded = { level ->
+    val loaded by load(engine, Dispatchers.Default, initial = cached, onLoaded = onLoaded@{ level ->
+        // A board that arrives after the player has left, before this page is gone, saves nothing.
+        if (!current()) return@onLoaded
         store.rememberLevel(progressKey, level, route)
         if (day != null) store.markPlayed(day, dailyTier)
     }) {
@@ -543,9 +570,14 @@ private fun BoxScope.TouchShield() = Box(Modifier.matchParentSize().pointerInput
 
 private data class Waiting(val message: Int, val failure: Throwable?)
 
-/** The one timeline of everything that replaces something else, and whether it is still under way. */
+/**
+ * The one handoff from loader to content. A null [value] shows the loader, or [unavailable] once loading failed;
+ * what arrives later crossfades in, and takes input once it is in. The loader reads only its own state, so it leaves
+ * as it looked.
+ */
 @Composable
-private fun <T> rememberHandoff(target: T): Pair<Transition<T>, Boolean> {
+internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Throwable? = null, content: @Composable (T) -> Unit) {
+    val target: Any = value ?: Waiting(unavailable ?: R.string.loading, failure)
     val seek = remember { SeekableTransitionState(target) }
     val handoff = rememberTransition(seek, "handoff")
     // With animations removed this is still a short fade, as for the other fades of that mode.
@@ -565,18 +597,6 @@ private fun <T> rememberHandoff(target: T): Pair<Transition<T>, Boolean> {
         moving = false
     }
     val busy = moving || seek.currentState != target
-    return handoff to busy
-}
-
-/**
- * The one handoff from loader to content. A null [value] shows the loader, or [unavailable] once loading failed;
- * what arrives later crossfades in, and takes input once it is in. The loader reads only its own state, so it leaves
- * as it looked.
- */
-@Composable
-internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Throwable? = null, content: @Composable (T) -> Unit) {
-    val target: Any = value ?: Waiting(unavailable ?: R.string.loading, failure)
-    val (handoff, busy) = rememberHandoff(target)
     Box(Modifier.fillMaxSize().deaf(busy)) {
         handoff.Crossfade(Modifier.fillMaxSize(), tween(180)) { shown ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
