@@ -98,7 +98,6 @@ internal fun App(
     }
     var settings by remember(prefs) { mutableStateOf(store.settings()) }
     var screen by rememberSaveable { mutableStateOf(store.activeRoute() ?: "home") }
-    var navigated by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(today()) }
     val observedToday = today()
     LaunchedEffect(observedToday) { date = observedToday }
@@ -132,7 +131,6 @@ internal fun App(
         if (dismissBloom) store.clearBloom(closeBoard = true)
         else if (page == "home") store.closeBoard()
         if (page == "bloom") store.openBoard(page)
-        if (screen != page) navigated = true
         screen = page
     }
     val home = { open("home") }
@@ -155,16 +153,16 @@ internal fun App(
             else -> "tutorial"
         }
         date = today()
-        navigated = true
     }
 
     val feedback = rememberFeedback(settings)
-    BackHandler(enabled = language == null || screen != "home") {
+    fun back() {
         if (language != null) {
             feedback(Beat.Back, 0)
             if (screen == "tutorial") closeTutorial() else home()
         }
     }
+    BackHandler(enabled = language == null || screen != "home") { back() }
     var difficulty by remember(prefs) { mutableStateOf(store.difficulty()) }
     val slider = remember(prefs) { Animatable(difficulty.ordinal.toFloat()) }
     val hue = remember(slider) { derivedStateOf { hueAt(slider.value) } }
@@ -183,78 +181,81 @@ internal fun App(
                 }
             }
         }
-        val entrance = remember(screen, language) { Animatable(if (navigated) 0f else 1f) }
-        val entering by remember(entrance) { derivedStateOf { entrance.value < 1f } }
-        // With animations removed the page still fades in briefly, without the rise.
+        val current = (if (language == null) "language" else screen) to language
+        val (pages, turning) = rememberHandoff(current)
+        // With animations removed the page still fades briefly, without the rise.
         val reducedMotion = reducedBoardMotion()
-        LaunchedEffect(entrance) {
-            withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) {
-                entrance.animateTo(1f, tween(235, easing = LinearOutSlowInEasing))
-            }
-        }
-        Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding().deaf(entering)
-            .graphicsLayer {
-                alpha = entrance.value
-                translationY = if (reducedMotion) 0f else 12.dp.toPx() * (1f - alpha)
-            }, contentAlignment = Alignment.TopCenter) {
-            val page = if (language == null) "language" else screen
-            val engineResult = language?.let { engineFor(it) }
-            when (page) {
-                "language" -> LanguagePicker(palette, ::chooseLanguage)
-                "tutorial" -> WithEngine(engineResult, R.string.puzzles_unavailable) { TutorialScreen(it, palette, closeTutorial) }
-                "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> HomeScreen(engine, store, date, palette, solved = store::hasDailyResult, difficulty = difficulty,
-                    slider = slider, choose = { store.saveDifficulty(it); difficulty = it }) { destination ->
-                    if (destination == "daily") {
-                        val launch = today()
-                        val kind = if (launch < launchDate) "preview" else "daily"
-                        open("$kind:${dailyId(launch.dailyIndex(), difficulty)}")
-                    } else open(destination)
-                } }
-                "bloom" -> WithEngine(engineResult, R.string.bloom_unavailable) { engine ->
-                    BloomScreen(engine, store, now, monotonic, bootCount, home) { open("home", dismissBloom = true) }
-                }
-                "custom" -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine -> CustomScreen(engine, onPlay = { level, code ->
-                    val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
-                    store.rememberLevel(route, level)
-                    open(route)
-                }, Modifier, previewFill = true, store = store) }
-                "archive" -> ArchiveScreen(store, date, palette, difficulty, home) { open(it) }
-                "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
-                "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
-                "about" -> {
-                    fun openSource() {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL)))
-                        } catch (_: ActivityNotFoundException) {
-                            Toast.makeText(context, resources.getString(R.string.no_browser), Toast.LENGTH_SHORT).show()
+        // 220 ms plus the frames a handoff takes to start leaves the page usable about 300 ms after the tap.
+        val turn = tween<Float>(220, easing = LinearOutSlowInEasing)
+        val engineResult = language?.let { engineFor(it) }
+        Box(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding()) {
+            // The page left behind fades out under the next one, which fades and rises in.
+            pages.Crossfade(Modifier.fillMaxSize(), turn) { shown ->
+                val leaving = shown != current
+                val risen = pages.animateFloat({ turn }) { if (it == shown) 1f else 0f }
+                Box(Modifier.fillMaxSize().deaf(turning || leaving).graphicsLayer {
+                    translationY = if (reducedMotion || leaving) 0f else 12.dp.toPx() * (1f - risen.value)
+                }, contentAlignment = Alignment.TopCenter) {
+                    when (shown.first) {
+                        "language" -> LanguagePicker(palette, ::chooseLanguage)
+                        "tutorial" -> WithEngine(engineResult, R.string.puzzles_unavailable) { TutorialScreen(it, palette, closeTutorial) }
+                        "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> HomeScreen(engine, store, date, palette, solved = store::hasDailyResult, difficulty = difficulty,
+                            slider = slider, choose = { store.saveDifficulty(it); difficulty = it }) { destination ->
+                            if (destination == "daily") {
+                                val launch = today()
+                                val kind = if (launch < launchDate) "preview" else "daily"
+                                open("$kind:${dailyId(launch.dailyIndex(), difficulty)}")
+                            } else open(destination)
+                        } }
+                        "bloom" -> WithEngine(engineResult, R.string.bloom_unavailable) { engine ->
+                            BloomScreen(engine, store, now, monotonic, bootCount, home) { open("home", dismissBloom = true) }
+                        }
+                        "custom" -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine -> CustomScreen(engine, onPlay = { level, code ->
+                            val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
+                            store.rememberLevel(route, level)
+                            open(route)
+                        }, Modifier, previewFill = true, store = store) }
+                        "archive" -> ArchiveScreen(store, date, palette, difficulty, home) { open(it) }
+                        "stats" -> StatsScreen(store, date, palette, home) { Stamp(now(), monotonic(), bootCount()) }
+                        "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
+                        "about" -> {
+                            fun openSource() {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL)))
+                                } catch (_: ActivityNotFoundException) {
+                                    Toast.makeText(context, resources.getString(R.string.no_browser), Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            // The URL is a control, so it is pinned within thumb reach, not left in the page text.
+                            Page("about-screen", palette, stringResource(R.string.app_name), home, actions = {
+                                Label(SOURCE_URL, 14, palette.muted,
+                                    Modifier.menuClick("source-url", onClick = ::openSource).wrapContentSize(Alignment.CenterStart),
+                                    multiline = true)
+                            }, tiles = {
+                                ActionTile("source-code", "source", stringResource(R.string.source_code), palette, onClick = ::openSource)
+                            }) {
+                                @Suppress("DEPRECATION")
+                                val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+                                Label(stringResource(R.string.tagline), 19, palette.ink)
+                                Label(stringResource(R.string.version, version.orEmpty()), 16, palette.ink, multiline = true)
+                                Label(stringResource(R.string.offline), 16, palette.ink, multiline = true)
+                            }
+                        }
+                        "notices" -> Page("notices", palette, stringResource(R.string.licences), home) {
+                            Arriving(notices?.getOrNull(), R.string.notices_unavailable.takeIf { notices?.isFailure == true }) {
+                                Label(stringResource(R.string.notices_intro) + "\n\n" + it, 14, palette.ink,
+                                    Modifier.fillMaxWidth(), multiline = true)
+                            }
+                        }
+                        else -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine ->
+                            PuzzleScreen(engine, store, shown.first, today, palette, home) { open(it) }
                         }
                     }
-                    // The URL is a control, so it is pinned within thumb reach, not left in the page text.
-                    Page("about-screen", palette, stringResource(R.string.app_name), home, actions = {
-                        Label(SOURCE_URL, 14, palette.muted,
-                            Modifier.menuClick("source-url", onClick = ::openSource).wrapContentSize(Alignment.CenterStart),
-                            multiline = true)
-                    }, tiles = {
-                        ActionTile("source-code", "source", stringResource(R.string.source_code), palette, onClick = ::openSource)
-                    }) {
-                        @Suppress("DEPRECATION")
-                        val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-                        Label(stringResource(R.string.tagline), 19, palette.ink)
-                        Label(stringResource(R.string.version, version.orEmpty()), 16, palette.ink, multiline = true)
-                        Label(stringResource(R.string.offline), 16, palette.ink, multiline = true)
-                    }
-                }
-                "notices" -> Page("notices", palette, stringResource(R.string.licences), home) {
-                    Arriving(notices?.getOrNull(), R.string.notices_unavailable.takeIf { notices?.isFailure == true }) {
-                        Label(stringResource(R.string.notices_intro) + "\n\n" + it, 14, palette.ink,
-                            Modifier.fillMaxWidth(), multiline = true)
-                    }
-                }
-                else -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine ->
-                    key(screen, language) { PuzzleScreen(engine, store, screen, today, palette, home) { open(it) } }
+                    if (turning) TouchShield()
+                    // Composed after the page, so a page on its way out hears no Back of its own.
+                    BackHandler(leaving) { back() }
                 }
             }
-            if (entering) TouchShield()
         }
     }
 }
@@ -542,14 +543,9 @@ private fun BoxScope.TouchShield() = Box(Modifier.matchParentSize().pointerInput
 
 private data class Waiting(val message: Int, val failure: Throwable?)
 
-/**
- * The one handoff from loader to content. A null [value] shows the loader, or [unavailable] once loading failed;
- * what arrives later crossfades in, and takes input once it is in. The loader reads only its own state, so it leaves
- * as it looked.
- */
+/** The one timeline of everything that replaces something else, and whether it is still under way. */
 @Composable
-internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Throwable? = null, content: @Composable (T) -> Unit) {
-    val target: Any = value ?: Waiting(unavailable ?: R.string.loading, failure)
+private fun <T> rememberHandoff(target: T): Pair<Transition<T>, Boolean> {
     val seek = remember { SeekableTransitionState(target) }
     val handoff = rememberTransition(seek, "handoff")
     // With animations removed this is still a short fade, as for the other fades of that mode.
@@ -569,6 +565,18 @@ internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Th
         moving = false
     }
     val busy = moving || seek.currentState != target
+    return handoff to busy
+}
+
+/**
+ * The one handoff from loader to content. A null [value] shows the loader, or [unavailable] once loading failed;
+ * what arrives later crossfades in, and takes input once it is in. The loader reads only its own state, so it leaves
+ * as it looked.
+ */
+@Composable
+internal fun <T : Any> Arriving(value: T?, unavailable: Int? = null, failure: Throwable? = null, content: @Composable (T) -> Unit) {
+    val target: Any = value ?: Waiting(unavailable ?: R.string.loading, failure)
+    val (handoff, busy) = rememberHandoff(target)
     Box(Modifier.fillMaxSize().deaf(busy)) {
         handoff.Crossfade(Modifier.fillMaxSize(), tween(180)) { shown ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
