@@ -54,7 +54,7 @@ internal class Bloom(private val lex: Lexicon, private val tier: Tier = Tier.MED
 
     fun next(seed: Long, prev: BloomStage): BloomStage {
         val stage = checkNotNull(next(seed, prev, Ops(), intactGrowth = false))
-        return if (stage.kind == RESET) loose?.next(seed, prev) ?: stage else stage
+        return if (stage.kind == RESET) loose?.next(seed, prev)?.let { it.copy(ops = it.ops + stage.ops, tried = it.tried + stage.tried) } ?: stage else stage
     }
 
     private fun next(seed: Long, prev: BloomStage, ops: Ops, intactGrowth: Boolean): BloomStage? {
