@@ -609,24 +609,23 @@ internal class ProgressStore(
 
     suspend fun endBloom(
         clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true, onlyIfSaved: Boolean = false,
-    ) {
+    ): Boolean =
         withContext(Dispatchers.IO) {
             bloomWrites.withLock {
                 inSession {
-                    val current = visible ?: savedBloom() ?: return@inSession
-                    if (current.run.ended != null) return@inSession
+                    val current = visible ?: savedBloom() ?: return@inSession true
+                    if (current.run.ended != null) return@inSession true
                     // A run is recorded once: not again when an earlier end of it has already left the saved run.
                     if (onlyIfSaved && savedBloom()?.run?.let { it.seed == current.run.seed && it.ended == null } != true)
-                        return@inSession
+                        return@inSession true
                     val stamp = clock()
                     val run = current.run.advance(current.time(stamp))
-                    if (run.ended == null && !abandon) return@inSession
+                    if (run.ended == null && !abandon) return@inSession true
                     val ended = if (run.ended != null) run else run.copy(hp = 0.0, ended = run.at)
-                    writeBloom(current.update(ended, stamp), record = true, consume = abandon)
-                }
+                    writeBloom(current.update(ended, stamp), record = true, consume = abandon) != null
+                } != false
             }
         }
-    }
 
     private fun closeBloom(edit: SharedPreferences.Editor, clock: () -> Stamp, read: (String) -> String?) {
         edit.dropBloom()

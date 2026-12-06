@@ -927,192 +927,197 @@ internal fun PlayGame(
             withContext(FadeDuration) { bonusShown.animateTo(if (showBonus) 1f else 0f, tween(140)) }
         }
         val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
-        DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg).deaf(menu.mounted || bonusOpen)
+        DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg)
             .onGloballyPositioned { origin = it.positionInWindow() },
             quiet = { playBounds.contains(it) }) {
-            val density = LocalDensity.current
-            val width = maxWidth
-            val height = maxHeight
-            val feature = fold
-            val horizontal = feature?.takeIf { it.orientation == FoldingFeature.Orientation.HORIZONTAL }?.bounds
-            val vertical = feature?.takeIf { it.orientation == FoldingFeature.Orientation.VERTICAL }?.bounds
-            fun x(px: Int) = with(density) { (px - origin.x).toDp() }.coerceIn(0.dp, width)
-            fun y(px: Int) = with(density) { (px - origin.y).toDp() }.coerceIn(0.dp, height)
-            val belowHinge = horizontal?.let { y(it.bottom) }
+            BoxWithConstraints(Modifier.fillMaxSize().deaf(menu.mounted || bonusOpen)) {
+                val density = LocalDensity.current
+                val width = maxWidth
+                val height = maxHeight
+                val feature = fold
+                val horizontal = feature?.takeIf { it.orientation == FoldingFeature.Orientation.HORIZONTAL }?.bounds
+                val vertical = feature?.takeIf { it.orientation == FoldingFeature.Orientation.VERTICAL }?.bounds
+                fun x(px: Int) = with(density) { (px - origin.x).toDp() }.coerceIn(0.dp, width)
+                fun y(px: Int) = with(density) { (px - origin.y).toDp() }.coerceIn(0.dp, height)
+                val belowHinge = horizontal?.let { y(it.bottom) }
 
-            val fullHeader = if (demoWord != null) 0.dp else minOf(height, if (height < 520.dp) 56.dp else 84.dp)
-            val minWord = if (tapMode) 48.dp else 32.dp
-            val minGridHeight = (16 + 24 * rows + 4 * (rows - 1)).dp
-            val compactHeader = (height - minGridHeight - minimumWheel - minWord).coerceIn(0.dp, fullHeader)
-            val desiredHeader = if (horizontal != null) fullHeader else compactHeader.takeIf { it >= 32.dp } ?: 0.dp
-            val stackHeader = if (timed || onHome != null) maxOf(desiredHeader, minOf(height, 48.dp)) else desiredHeader
-            val stackHeight = height - stackHeader
-            val stackRoom = if (belowHinge != null) height - belowHinge else
-                (stackHeight - minGridHeight).coerceAtLeast(minimumWheel + minWord)
-                    .coerceAtMost((stackHeight - (12 + 5 * rows).dp).coerceAtLeast(0.dp))
-            val stackCap = if (horizontal != null) 440.dp else
-                floor(stackHeight.value * .42f).dp.coerceIn(minimumWheel, 420.dp)
-            val stackPlay = measurePlay(width, stackRoom, stackCap, minWord)
-            val stackBottom = horizontal?.let { y(it.top) } ?: (height - stackPlay.height)
-            val leftWidth = vertical?.let { x(it.left) } ?: (width / 2)
-            val rightStart = vertical?.let { x(it.right) } ?: leftWidth
-            val sideRoom = height - fullHeader
-            val sidePlay = measurePlay(width - rightStart, sideRoom, 440.dp, minWord)
-            val sideGrid = measureGrid(leftWidth, sideRoom, cols, rows)
-            val stackGrid = measureGrid(width, stackBottom - stackHeader, cols, rows)
-            // Keep the 48 dp bounds padding and enough ring radius for nonoverlapping 44 dp hits.
-            val touchWheel = (48 + 44 / sin(PI / level.wheel.length.coerceAtLeast(2))).toFloat().dp
-            val sideBySide = when {
-                horizontal != null -> false
-                vertical != null -> true
-                minOf(sidePlay.wheel, stackPlay.wheel) < touchWheel -> sidePlay.wheel > stackPlay.wheel
-                else -> sideGrid.cell > stackGrid.cell
-            }
-            val grid = if (sideBySide) sideGrid else stackGrid
-            val header = if (sideBySide) fullHeader else stackHeader
-            val gridWidth = if (sideBySide) leftWidth else width
-            val gridHeight = if (sideBySide) sideRoom else (stackBottom - header).coerceAtLeast(0.dp)
-            val play = if (sideBySide) sidePlay else stackPlay
-            val playX = if (sideBySide) rightStart else 0.dp
-            val playY = when {
-                belowHinge != null -> belowHinge + (stackRoom - play.height) / 2
-                sideBySide -> header + (sideRoom - play.height) / 2
-                else -> stackBottom
-            }
-            val gridTopLeft = Offset((gridWidth - grid.width).value / 2,
-                header.value + (gridHeight - grid.height).value / 2)
-            val stride = (grid.cell + grid.gap).value
-            val fit = BoardCamera(grid.cell.value, stride,
-                gridTopLeft + Offset(grid.width.value, grid.height.value) / 2f - midpoint * stride)
-            val camera = if (growth == null || growth.fadeAt != null) fit else growth.old.camera.toward(fit, refit)
-            val currentCamera by rememberUpdatedState(camera)
-            val currentFit by rememberUpdatedState(fit)
+                val fullHeader = if (demoWord != null) 0.dp else minOf(height, if (height < 520.dp) 56.dp else 84.dp)
+                val minWord = if (tapMode) 48.dp else 32.dp
+                val minGridHeight = (16 + 24 * rows + 4 * (rows - 1)).dp
+                val compactHeader = (height - minGridHeight - minimumWheel - minWord).coerceIn(0.dp, fullHeader)
+                val desiredHeader = if (horizontal != null) fullHeader else compactHeader.takeIf { it >= 32.dp } ?: 0.dp
+                val stackHeader = if (timed || onHome != null) maxOf(desiredHeader, minOf(height, 48.dp)) else desiredHeader
+                val stackHeight = height - stackHeader
+                val stackRoom = if (belowHinge != null) height - belowHinge else
+                    (stackHeight - minGridHeight).coerceAtLeast(minimumWheel + minWord)
+                        .coerceAtMost((stackHeight - (12 + 5 * rows).dp).coerceAtLeast(0.dp))
+                val stackCap = if (horizontal != null) 440.dp else
+                    floor(stackHeight.value * .42f).dp.coerceIn(minimumWheel, 420.dp)
+                val stackPlay = measurePlay(width, stackRoom, stackCap, minWord)
+                val stackBottom = horizontal?.let { y(it.top) } ?: (height - stackPlay.height)
+                val leftWidth = vertical?.let { x(it.left) } ?: (width / 2)
+                val rightStart = vertical?.let { x(it.right) } ?: leftWidth
+                val sideRoom = height - fullHeader
+                val sidePlay = measurePlay(width - rightStart, sideRoom, 440.dp, minWord)
+                val sideGrid = measureGrid(leftWidth, sideRoom, cols, rows)
+                val stackGrid = measureGrid(width, stackBottom - stackHeader, cols, rows)
+                // Keep the 48 dp bounds padding and enough ring radius for nonoverlapping 44 dp hits.
+                val touchWheel = (48 + 44 / sin(PI / level.wheel.length.coerceAtLeast(2))).toFloat().dp
+                val sideBySide = when {
+                    horizontal != null -> false
+                    vertical != null -> true
+                    minOf(sidePlay.wheel, stackPlay.wheel) < touchWheel -> sidePlay.wheel > stackPlay.wheel
+                    else -> sideGrid.cell > stackGrid.cell
+                }
+                val grid = if (sideBySide) sideGrid else stackGrid
+                val header = if (sideBySide) fullHeader else stackHeader
+                val gridWidth = if (sideBySide) leftWidth else width
+                val gridHeight = if (sideBySide) sideRoom else (stackBottom - header).coerceAtLeast(0.dp)
+                val play = if (sideBySide) sidePlay else stackPlay
+                val playX = if (sideBySide) rightStart else 0.dp
+                val playY = when {
+                    belowHinge != null -> belowHinge + (stackRoom - play.height) / 2
+                    sideBySide -> header + (sideRoom - play.height) / 2
+                    else -> stackBottom
+                }
+                val gridTopLeft = Offset((gridWidth - grid.width).value / 2,
+                    header.value + (gridHeight - grid.height).value / 2)
+                val stride = (grid.cell + grid.gap).value
+                val fit = BoardCamera(grid.cell.value, stride,
+                    gridTopLeft + Offset(grid.width.value, grid.height.value) / 2f - midpoint * stride)
+                val camera = if (growth == null || growth.fadeAt != null) fit else growth.old.camera.toward(fit, refit)
+                val currentCamera by rememberUpdatedState(camera)
+                val currentFit by rememberUpdatedState(fit)
 
-            val hasMenu = onHome != null || bloomMenu != null
-            val reserveMenu = hasMenu && vertical == null
-            val headerSize = Modifier.size(if (vertical != null) gridWidth else width, header)
-                .padding(end = if (reserveMenu) 56.dp else 0.dp)
-            if (hud != null) Box(headerSize, contentAlignment = Alignment.Center) { hud() }
-            else if (header >= 32.dp) Box(headerSize.padding(end = if (reserveMenu) 4.dp else 20.dp),
-                contentAlignment = Alignment.CenterEnd) {
-                val countDescription = pluralStringResource(R.plurals.words_found, total, count, total)
-                val entryCount = remember { count }
-                val countBump = eventMotion(count.takeIf { it > entryCount }, 1.2f, 1f, spring(.5f, 500f))
-                Box(Modifier.graphicsLayer { uniformScale(countBump.value) }
-                    .background(p.surface, CircleShape).padding(horizontal = 11.dp, vertical = 6.dp)
-                    .semantics { contentDescription = countDescription }) {
-                    Label(stringResource(R.string.count_out_of, count, total), 14, p.ink)
-                }
-            }
-            fun finishing() = completed && onCelebrated != null
-            // While picking, a tap on an empty cell opens its letter.
-            fun cellTapped(cell: Cell) {
-                if (!picking || finishing() || cell in progress.revealed) return
-                picking = false
-                update(progress.copy(revealed = progress.revealed + cell, hinted = progress.hinted + cell))
-                feedback(Beat.Hint, 0)
-            }
-            // Reads states only: the cells keep the first `define` they were given.
-            fun bounds(cell: Cell, view: BoardCamera) = with(density) {
-                val at = view.at(cell)
-                val half = view.side / 2
-                Rect((at.x - half).dp.toPx(), (at.y - half).dp.toPx(), (at.x + half).dp.toPx(), (at.y + half).dp.toPx())
-            }
-            val playRect = with(density) {
-                Rect(playX.toPx(), playY.toPx(), width.toPx(), (playY + play.height).toPx())
-            }
-            SideEffect { playBounds = playRect }
-            // A new resting layout would leave the card over the word or the wheel.
-            LaunchedEffect(fit, playRect) { definitions.close() }
-            // A crossing shows every found word through it, and no other.
-            fun define(cell: Cell) {
-                if (picking || finishing()) return
-                val words = level.words.indices.filter {
-                    level.words[it].word in found.names && cell in wordCells[it]
-                }
-                if (words.isEmpty()) return
-                val shown = words.flatMap { wordCells[it] }
-                // A moving camera carries the cells from here to their resting places.
-                feedback(definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
-                    playBounds, shown.map { bounds(it, currentCamera) }), 0)
-            }
-            Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
-                flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,
-                picking, ::cellTapped, if (finishing() || touching) null else ::define)
-            if (celebrating) WinDots(fit.at(midpoint), grid, p, winTime.asState(), Modifier.matchParentSize())
-            fun hint() {
-                if (!finishing()) picking = !picking && !progress.revealed.containsAll(cells.keys)
-            }
-            PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
-                progress.bonus.size, p, feedback, Modifier.offset(playX, playY).pointerInput(Unit) {
-                    // While a finger is on the play area, no cell offers its definition.
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        touching = true
-                        try {
-                            do { val event = awaitPointerEvent(PointerEventPass.Initial) } while (event.changes.any { it.pressed })
-                        } finally { touching = false }
+                val hasMenu = onHome != null || bloomMenu != null
+                val reserveMenu = hasMenu && vertical == null
+                val headerSize = Modifier.size(if (vertical != null) gridWidth else width, header)
+                    .padding(end = if (reserveMenu) 56.dp else 0.dp)
+                if (hud != null) Box(headerSize, contentAlignment = Alignment.Center) { hud() }
+                else if (header >= 32.dp) Box(headerSize.padding(end = if (reserveMenu) 4.dp else 20.dp),
+                    contentAlignment = Alignment.CenterEnd) {
+                    val countDescription = pluralStringResource(R.plurals.words_found, total, count, total)
+                    val entryCount = remember { count }
+                    val countBump = eventMotion(count.takeIf { it > entryCount }, 1.2f, 1f, spring(.5f, 500f))
+                    Box(Modifier.graphicsLayer { uniformScale(countBump.value) }
+                        .background(p.surface, CircleShape).padding(horizontal = 11.dp, vertical = 6.dp)
+                        .semantics { contentDescription = countDescription }) {
+                        Label(stringResource(R.string.count_out_of, count, total), 14, p.ink)
                     }
-                },
-                onHint = if (timed || demoWord != null || !hints) null else ::hint,
-                onBonus = { showBonus = true }, acceptsInput = { !finishing() },
-                demoWord = demoWord.takeIf { count == 0 }, picking = picking,
-                onTrace = { picking = false }) { word, starts, respond ->
-                submit(word, found.names) { verdict ->
-                    val result = when {
-                        !timed && verdict is Trace.Grid && level.words[verdict.index].word in found.names -> Trace.Found
-                        verdict == Trace.Bonus && word in progress.bonus -> Trace.Found
-                        else -> verdict
+                }
+                fun finishing() = completed && onCelebrated != null
+                // While picking, a tap on an empty cell opens its letter.
+                fun cellTapped(cell: Cell) {
+                    if (!picking || finishing() || cell in progress.revealed) return
+                    picking = false
+                    update(progress.copy(revealed = progress.revealed + cell, hinted = progress.hinted + cell))
+                    feedback(Beat.Hint, 0)
+                }
+                // Reads states only: the cells keep the first `define` they were given.
+                fun bounds(cell: Cell, view: BoardCamera) = with(density) {
+                    val at = view.at(cell)
+                    val half = view.side / 2
+                    Rect((at.x - half).dp.toPx(), (at.y - half).dp.toPx(), (at.x + half).dp.toPx(), (at.y + half).dp.toPx())
+                }
+                val playRect = with(density) {
+                    Rect(playX.toPx(), playY.toPx(), width.toPx(), (playY + play.height).toPx())
+                }
+                SideEffect { playBounds = playRect }
+                // A new resting layout would leave the card over the word or the wheel.
+                LaunchedEffect(fit, playRect) { definitions.close() }
+                // A crossing shows every found word through it, and no other.
+                fun define(cell: Cell) {
+                    if (picking || finishing()) return
+                    val words = level.words.indices.filter {
+                        level.words[it].word in found.names && cell in wordCells[it]
                     }
-                    val beat = when (result) {
-                        is Trace.Grid -> {
-                            val hit = wordCells[result.index]
-                            if (!reducedMotion) {
-                                val duration = if (timed) 190 else 240
-                                val stagger = if (timed) 16 else 24
-                                flights += hit.zip(starts).mapIndexedNotNull { i, (cell, start) ->
-                                    if (cell in progress.revealed) return@mapIndexedNotNull null
-                                    Flight(level.step, cell, cells.getValue(cell), start.center - origin, play.wheel,
-                                        duration, i * stagger, start.diameterPx())
+                    if (words.isEmpty()) return
+                    val shown = words.flatMap { wordCells[it] }
+                    // A moving camera carries the cells from here to their resting places.
+                    feedback(definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
+                        playBounds, shown.map { bounds(it, currentCamera) }), 0)
+                }
+                Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
+                    flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,
+                    picking, ::cellTapped, if (finishing() || touching) null else ::define)
+                if (celebrating) WinDots(fit.at(midpoint), grid, p, winTime.asState(), Modifier.matchParentSize())
+                fun hint() {
+                    if (!finishing()) picking = !picking && !progress.revealed.containsAll(cells.keys)
+                }
+                PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
+                    progress.bonus.size, p, feedback, Modifier.offset(playX, playY).pointerInput(Unit) {
+                        // While a finger is on the play area, no cell offers its definition.
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            touching = true
+                            try {
+                                do { val event = awaitPointerEvent(PointerEventPass.Initial) } while (event.changes.any { it.pressed })
+                            } finally { touching = false }
+                        }
+                    },
+                    onHint = if (timed || demoWord != null || !hints) null else ::hint,
+                    onBonus = { showBonus = true }, acceptsInput = { !finishing() },
+                    demoWord = demoWord.takeIf { count == 0 }, picking = picking,
+                    onTrace = { picking = false }) { word, starts, respond ->
+                    submit(word, found.names) { verdict ->
+                        val result = when {
+                            !timed && verdict is Trace.Grid && level.words[verdict.index].word in found.names -> Trace.Found
+                            verdict == Trace.Bonus && word in progress.bonus -> Trace.Found
+                            else -> verdict
+                        }
+                        val beat = when (result) {
+                            is Trace.Grid -> {
+                                val hit = wordCells[result.index]
+                                if (!reducedMotion) {
+                                    val duration = if (timed) 190 else 240
+                                    val stagger = if (timed) 16 else 24
+                                    flights += hit.zip(starts).mapIndexedNotNull { i, (cell, start) ->
+                                        if (cell in progress.revealed) return@mapIndexedNotNull null
+                                        Flight(level.step, cell, cells.getValue(cell), start.center - origin, play.wheel,
+                                            duration, i * stagger, start.diameterPx())
+                                    }
                                 }
+                                update(progress.copy(revealed = progress.revealed + hit))
+                                if (timed && found.names.size == total) {
+                                    flights = flights.filter { it.step == level.step }
+                                    previous = ClearedBoard(level.step, level.words, cells, currentCamera)
+                                }
+                                Beat.Grid.takeIf { timed || found.names.size < total }
                             }
-                            update(progress.copy(revealed = progress.revealed + hit))
-                            if (timed && found.names.size == total) {
-                                flights = flights.filter { it.step == level.step }
-                                previous = ClearedBoard(level.step, level.words, cells, currentCamera)
+                            Trace.Bonus -> {
+                                update(progress.copy(bonus = progress.bonus + word))
+                                Beat.Bonus
                             }
-                            Beat.Grid.takeIf { timed || found.names.size < total }
+                            Trace.Found -> {
+                                val index = level.words.indexOfFirst { it.word.equals(word, ignoreCase = true) }
+                                pulse = pulse.first + 1 to wordCells.getOrNull(index).orEmpty()
+                                Beat.Found
+                            }
+                            Trace.None -> Beat.Miss
                         }
-                        Trace.Bonus -> {
-                            update(progress.copy(bonus = progress.bonus + word))
-                            Beat.Bonus
-                        }
-                        Trace.Found -> {
-                            val index = level.words.indexOfFirst { it.word.equals(word, ignoreCase = true) }
-                            pulse = pulse.first + 1 to wordCells.getOrNull(index).orEmpty()
-                            Beat.Found
-                        }
-                        Trace.None -> Beat.Miss
+                        if (beat != null) feedback(beat, 0)
+                        respond(result)
                     }
-                    if (beat != null) feedback(beat, 0)
-                    respond(result)
                 }
+                for (flight in flights) key(flight.step, flight.cell) {
+                    val target = if (growth != null && flight.step == growth.old.step) growth.old.camera else camera
+                    FlyLetter(flight, target, p) { flights = flights - flight }
+                }
+                if (hasMenu && !finishing()) GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
             }
-            for (flight in flights) key(flight.step, flight.cell) {
-                val target = if (growth != null && flight.step == growth.old.step) growth.old.camera else camera
-                FlyLetter(flight, target, p) { flights = flights - flight }
+            if (bonusOpen) Overlay({ showBonus = false }, inner = {
+                // A definition opened from the list closes first.
+                definitions.open.also { if (it) { feedback(Beat.Back, 0); definitions.close() } }
+            }) { choose ->
+                BonusWords(progress.bonus, p, language = level.language, define = {
+                    // The chip has sounded already; the card opens over the list.
+                    definitions.show(listOf(it), keep = playBounds)
+                }, modifier = Modifier.align(Alignment.Center).widthIn(min = 160.dp, max = 340.dp).heightIn(max = maxHeight * .7f)
+                    .graphicsLayer {
+                        alpha = bonusShown.value
+                        if (!reducedMotion) uniformScale(.92f + .08f * alpha)
+                    }.clickable(interactionSource = null, indication = null) { choose { feedback(Beat.Back, 0) } })
             }
-            if (hasMenu && !finishing()) GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
-        }
-        if (bonusOpen) Overlay({ showBonus = false }) { choose ->
-            BonusWords(progress.bonus, p, language = level.language, define = {
-                // The chip has sounded already.
-                choose { definitions.show(listOf(it), keep = playBounds) }
-            }, modifier = Modifier.align(Alignment.Center).widthIn(min = 160.dp, max = 340.dp).heightIn(max = maxHeight * .7f)
-                .graphicsLayer {
-                    alpha = bonusShown.value
-                    if (!reducedMotion) uniformScale(.92f + .08f * alpha)
-                }.clickable(interactionSource = null, indication = null) { choose { feedback(Beat.Back, 0) } })
         }
     }
     if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart)
