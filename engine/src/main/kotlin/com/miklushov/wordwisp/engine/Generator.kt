@@ -100,9 +100,6 @@ private fun obviousCoverage(lex: Lexicon, rules: Rules, root: String, state: Sta
     return if (total == 0) 1.0 else state.words.count { rules.isObvious(lex, it.word.id) }.toDouble() / total
 }
 
-// Every tenth level after the opening takes a certified chaos root, when the mode is chaotic.
-private const val CHAOS_EVERY = 10
-
 internal fun generate(lex: Lexicon, tier: Tier, pool: CertifiedTier, index: Int, salt: Long, chaotic: Boolean = false): Level {
     require(index >= 0)
     val (certified, openingCount, chaos) = pool
@@ -131,9 +128,10 @@ internal fun generate(lex: Lexicon, tier: Tier, pool: CertifiedTier, index: Int,
     val range = lex.rules(tier).effective
     val target = range.first + (range.last - range.first) * (phase / 4.0)
     val seed = if (salt == 0L) index.toLong() else mix(salt, index.toLong())
-    val rootId = if (chaotic && !onboarding && chaos.isNotEmpty() && index % CHAOS_EVERY == CHAOS_EVERY - 1) {
-        chaos[permIndex(chaos.size, index / CHAOS_EVERY % chaos.size, mix(tier.id, 0xC4A05, salt))]
-    } else certified[j]
+    // Each chaos root takes one fixed slot per root cycle, the slots spread evenly after the opening: it returns
+    // after exactly one cycle, like no normal root does sooner.
+    val slot = (0 until chaos.size).firstOrNull { openingLevels + it * (certified.size - openingLevels) / chaos.size == index % certified.size }
+    val rootId = if (chaotic && !onboarding && slot != null) chaos[permIndex(chaos.size, slot, mix(tier.id, 0xC4A05, salt))] else certified[j]
     return generate(lex, tier, rootId, seed, target, onboarding,
         onboardingSeed = if (salt == 0L) PROBE_SEED else seed, chaotic = chaotic)
 }
