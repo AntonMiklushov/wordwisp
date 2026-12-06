@@ -243,6 +243,7 @@ internal class ProgressStore(
                     }
                 }
             }
+            if (board[CHAOS_KEY] != true) old += chaoticKeys(board)
             old.filterNot { "index:" in it }.forEach(edit::remove)
             val unfinished = board.keys.filter { name ->
                 val key = name.removePrefix("ru:")
@@ -280,7 +281,14 @@ internal class ProgressStore(
     }
 
     private inline fun <T> inSession(write: () -> T): T? = synchronized(prefs) {
-        if (session == null || session == bloomPrefs.getLong(SESSION_GENERATION, 0)) write() else null
+        if (session == null || session == bloomPrefs.getLong(SESSION_GENERATION, 0)) write().also { purgeChaotic() } else null
+    }
+
+    // Chaotic boards never outlive the switch: removed from the store, not hidden at read time.
+    private fun purgeChaotic() = synchronized(prefs) {
+        if (chaos()) return@synchronized
+        val gone = chaoticKeys(prefs.all)
+        if (gone.isNotEmpty()) prefs.edit().apply { gone.forEach(::remove) }.apply()
     }
 
     private fun endlessSalt(): Long = synchronized(prefs) {
@@ -343,7 +351,10 @@ internal class ProgressStore(
     fun saveSettings(settings: GameSettings) = prefs.edit().putBoolean("tapMode", settings.tapMode)
         .putBoolean("sound", settings.sound).putBoolean("haptics", settings.haptics)
         .putString("theme", settings.theme).putBoolean(CHAOS_KEY, settings.chaos)
-        .apply { if (chaos() && !settings.chaos) putInt(EPOCH_KEY, chaosEpoch() + 1) }.apply()
+        .apply {
+            if (chaos() && !settings.chaos) putInt(EPOCH_KEY, chaosEpoch() + 1)
+            if (!settings.chaos) chaoticKeys(prefs.all).forEach(::remove)
+        }.apply()
 
     fun editorShape() = array("custom-editor:shape") { cells().toSet() }
     fun saveEditorShape(shape: Set<Cell>) = prefs.edit()
@@ -353,7 +364,7 @@ internal class ProgressStore(
     fun editorCode() = read("custom-editor:code") { it }.orEmpty()
     fun saveEditorCode(code: String) = prefs.edit().putString(prefKey("custom-editor:code"), code).apply()
     fun editorFill() = array("custom-editor:fill") {
-        getJSONArray(0).takeIf { it.currentVersion() && !(chaoticCode(getString(1)) && !chaos()) }?.let { it.level() to getString(1) }
+        getJSONArray(0).takeIf { it.currentVersion()}?.let { it.level() to getString(1) }
     }
     fun saveEditorFill(fill: Pair<Level, String>?) = prefs.edit().apply {
         if (fill == null) remove(prefKey("custom-editor:fill"))
@@ -388,14 +399,11 @@ internal class ProgressStore(
 
     // Daily results and their letters are kept whatever board is left beside them.
     private fun dropped(key: String) =
-        (otherVersion(key) && !(key.startsWith("daily:") && prefs.contains(prefKey("result:$key")))) || chaosHidden(key)
-
-    // A board made in chaotic mode is gone while the switch is off; a normal board stays when it goes on.
-    private fun chaosHidden(key: String) = array("level:$key") { optBoolean(CHAOTIC_FIELD) } == true && !chaos()
+        (otherVersion(key) && !(key.startsWith("daily:") && prefs.contains(prefKey("result:$key"))))
 
     // Custom share codes can intentionally open a board in another language.
     private fun Level.belongs(key: String) =
-        !otherVersion(key) && !chaosHidden(key) && (key.startsWith("custom:") || wheel.matchesAlphabet())
+        !otherVersion(key) && (key.startsWith("custom:") || wheel.matchesAlphabet())
     private fun savedLevel(key: String) = array("level:$key", JSONArray::level)
     private fun hasStarted(languagePrefix: String, key: String): Boolean =
         prefs.contains("${languagePrefix}progress:$key") || prefs.contains("${languagePrefix}elapsed:$key") ||
@@ -453,7 +461,11 @@ internal class ProgressStore(
         return if (key.startsWith("daily:") && result(key) != null)
             saved.copy(revealed = level.words.flatMapTo(HashSet()) { it.cells() }) else saved
     }
+    // With the switch off, a write for a board that is gone would resurrect part of a purged chaotic board.
+    private fun orphan(key: String) = !chaos() && !key.startsWith("daily:") && !prefs.contains(prefKey("level:$key"))
+
     fun saveProgress(key: String, progress: GameProgress, route: String, millis: Long) = inSession {
+        if (orphan(key)) return@inSession
         prefs.edit().putString(prefKey("progress:$key"), progress.encode()).putString(prefKey("active-board"), route)
             .putLong(prefKey("elapsed:$key"), millis).apply()
     }
@@ -498,6 +510,7 @@ internal class ProgressStore(
 
     fun finish(key: String, day: Int?, now: LocalDate, progress: GameProgress, millis: Long) = inSession {
         result(key)?.let { return@inSession it }
+        if (orphan(key)) return@inSession null
         val edit = prefs.edit()
         val completed = days("completed")
         if (day != null && now == dailyDate(day) && completed.add(day)) {
@@ -709,7 +722,7 @@ internal class ProgressStore(
     }
 
     private fun <T> read(key: String, decode: (String) -> T) =
-        runCatching { prefs.getString(prefKey(key), null)?.let(decode) }.getOrNull()
+        purgeChaotic().let { runCatching { prefs.getString(prefKey(key), null)?.let(decode) }.getOrNull() }
 
     private fun <T> array(key: String, decode: JSONArray.() -> T) = read(key) { JSONArray(it).decode() }
 
@@ -794,6 +807,18 @@ internal fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1),
 private const val CHAOTIC_FIELD = 10
 internal fun Level.encode(chaotic: Boolean = false) = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),
     JSONArray(autoFound), difficulty, step, ops, GEN_VERSION, *(if (chaotic) arrayOf(true) else emptyArray())).toString()
+
+// Every key of a board made in chaotic mode (marked by its last level field), and the editor fill of a chaotic code.
+private fun chaoticKeys(all: Map<String, *>) = all.flatMap { (name, value) ->
+    val key = name.removePrefix("ru:")
+    val code = name.removeSuffix(key)
+    when {
+        key.startsWith("level:") && (value as? String)?.endsWith(",true]") == true ->
+            listOf("level:", "progress:", "elapsed:", "result:").map { code + it + key.removePrefix("level:") }
+        key == "custom-editor:fill" && runCatching { chaoticCode(JSONArray(value as String).getString(1)) }.getOrDefault(false) -> listOf(name)
+        else -> emptyList()
+    }
+}
 
 internal fun chaoticCode(code: String) = runCatching { ShareCode.decode(code).chaotic }.getOrDefault(false)
 
