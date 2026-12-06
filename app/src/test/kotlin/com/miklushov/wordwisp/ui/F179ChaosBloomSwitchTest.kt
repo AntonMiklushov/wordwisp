@@ -2,6 +2,9 @@ package com.miklushov.wordwisp.ui
 
 import android.content.SharedPreferences
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -110,8 +113,56 @@ class F179ChaosBloomSwitchTest {
             Triple(replacement.run.seed, null, expectedScores()), Triple(current?.run?.seed, current?.run?.ended, scoreLists(prefs)))
     }
 
+    @Test fun quickReenableEndsTheOriginalRunWithBankingHeld() = quickReenableEndsOriginalRun(holdBanking = true)
+
+    @Test fun quickReenableEndsTheOriginalRunWithBankingFree() = quickReenableEndsOriginalRun(holdBanking = false)
+
+    private fun quickReenableEndsOriginalRun(holdBanking: Boolean) {
+        val launch = mutableIntStateOf(0)
+        scenario(launch = launch) { prefs, store, _ ->
+            val gate = if (holdBanking) switchOff() else {
+                f101Tap("setting:chaos")
+                null
+            }
+            try {
+                check(!store.chaos())
+                f101Tap("setting:chaos")
+                f101Tap("chaos-on")
+                check(store.chaos())
+                println("F179 quick re-enable: holdBanking=$holdBanking, held=${gate != null}")
+            } finally {
+                gate?.releaseAndJoin()
+            }
+
+            fun enterBloom(): Pair<Long?, Map<String, List<Int>>> {
+                f101Tap("mode:bloom")
+                waitUntil("Bloom opens a wheel or result", 10_000) {
+                    motionTagExists("wheel") || motionTagExists("bloom-result")
+                }
+                val resumedOldSeed = if (motionTagExists("bloom-result")) null else {
+                    val live = requireNotNull(runBlocking { store.bloom() })
+                    live.run.seed.takeIf { it == oldSeed }
+                }
+                return resumedOldSeed to scoreLists(prefs)
+            }
+
+            f101Tap("home")
+            val firstEntry = enterBloom()
+
+            ProgressStore.closeSession(prefs, prefs, "ru") { stamp }
+            runOnIdle { launch.intValue++ }
+            waitUntil("Home ready after cold start", 10_000) { motionTagExists("home-screen") }
+            val coldEntry = enterBloom()
+
+            val expected = null to expectedScores()
+            assertEquals("Quick off/on (holdBanking=$holdBanking): (resumed old seed, scores) before and after cold start",
+                listOf(expected, expected), listOf(firstEntry, coldEntry))
+        }
+    }
+
     private fun scenario(
         failFirstScore: Boolean = false,
+        launch: MutableIntState? = null,
         test: AndroidComposeUiTest<ComponentActivity>.(SharedPreferences, ProgressStore, AtomicBoolean) -> Unit,
     ) = f101Window(F101Window(390, 844, 1f, "ru"), motionScale = 0f) { real ->
         val failed = AtomicBoolean()
@@ -141,7 +192,9 @@ class F179ChaosBloomSwitchTest {
         store.saveDifficulty(Tier.MEDIUM)
         val old = BloomRun.start(engine, oldSeed, stamp.wall, oldTier, chaotic = true).copy(score = oldScore)
         runBlocking { checkNotNull(store.saveBloom(BloomSave(old, stamp), false, null)) }
-        setContent { App(engine, prefs, { launchDate }, { stamp.wall }, { stamp.mono }, { stamp.boot }) }
+        setContent {
+            key(launch?.intValue) { App(engine, prefs, { launchDate }, { stamp.wall }, { stamp.mono }, { stamp.boot }) }
+        }
         waitUntil("Home ready", 10_000) { motionTagExists("home-screen") }
         f101Tap("settings")
         test(prefs, store, failed)
