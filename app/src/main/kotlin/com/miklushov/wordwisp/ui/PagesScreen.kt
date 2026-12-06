@@ -32,6 +32,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.miklushov.wordwisp.ProgressStore
@@ -61,13 +65,18 @@ internal fun SettingsScreen(
   Page("settings-screen", p, stringResource(R.string.settings), home) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = tileTopPadding)) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val columns = if (maxWidth >= 214.dp * scale) 2 else 1
+        val width = maxWidth
         val dark = settings.dark()
         val feedback = rememberFeedback()
         val turnOnFeedback: (Beat, Int) -> Unit = remember(feedback) { { beat, _ -> feedback(beat, 3) } }
+        val titleSize = 16
+        val words = listOf(R.string.tap_mode, R.string.sound, R.string.haptics, R.string.theme, R.string.game_language,
+            R.string.chaos_mode).map { stringResource(it) to titleSize } +
+            listOf(R.string.on, R.string.off, R.string.theme_light, R.string.theme_dark, R.string.theme_system,
+                R.string.russian, R.string.english).map { stringResource(it) to 13 }
+        val columns = fitColumns(width, words, 12, 2)
         val tileHeight = if (columns == 1) Modifier.heightIn(min = 114.dp + 16.dp * (scale - 1f))
             else Modifier.height(114.dp + 76.dp * (scale - 1f))
-        val titleSize = if (columns == 2 && maxWidth < 240.dp * scale) 14 else 16
         val theme = when (settings.theme) {
             "light" -> R.string.theme_light
             "dark" -> R.string.theme_dark
@@ -130,14 +139,13 @@ internal fun SettingsScreen(
             // How to play, About and Licences: one row of three.
             val pages = listOf(Triple("setting:howto", "howto", R.string.how_to_play) to "tutorial",
                 Triple("about", "about", R.string.about) to "about", Triple("licences", "licences", R.string.licences) to "notices")
-            PageTileRows(3, 3) { i, modifier ->
+            val bottom = pages.map { stringResource(it.first.third) to 14 }
+            PageTileRows(3, fitColumns(width, bottom, 8, 3)) { i, modifier ->
                 val (tile, route) = pages[i]
                 PageTile(modifier.height(92.dp + 40.dp * (scale - 1f)), tile.first, tile.second,
                     p.tileSurface(dark), p.tileGlyph(dark), padding = 8, iconSize = 24,
                     onClick = { open(route) }) {
-                    // Three tiles even at 320 dp: the label shrinks before it would break inside a word.
-                    Label(stringResource(tile.third), 14, p.ink, bold = true, multiline = true,
-                        autoSize = TextAutoSize.StepBased(10.sp, 14.sp, .5.sp))
+                    Label(stringResource(tile.third), 14, p.ink, bold = true, multiline = true)
                 }
             }
         }
@@ -225,6 +233,18 @@ internal fun ResultTiles(tiles: List<ResultTile>, p: Palette, entrance: State<Fl
             }
         }
     }
+}
+
+/** The most columns, up to [most], whose tiles still hold the longest word of every label whole at this width and font scale. */
+@Composable
+private fun fitColumns(width: Dp, labels: List<Pair<String, Int>>, padding: Int, most: Int): Int {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widest = labels.maxOf { (text, size) ->
+        val style = TextStyle(fontFamily = lexend, fontWeight = FontWeight.SemiBold, fontSize = size.sp)
+        text.split(' ').maxOf { with(density) { measurer.measure(it, style, softWrap = false).size.width.toDp() } }
+    }
+    return (most downTo 2).firstOrNull { (width - tileGap * (it - 1)) / it - (2 * padding).dp >= widest } ?: 1
 }
 
 @Composable
