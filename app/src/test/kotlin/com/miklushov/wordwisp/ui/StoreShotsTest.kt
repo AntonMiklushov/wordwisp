@@ -108,7 +108,7 @@ class StoreShotsTest(private val locale: String) {
     private fun phone(
         name: String, tag: String, act: ComposeUiTest.(ProgressStore) -> Unit = {},
         seed: suspend (Engine, ProgressStore) -> Unit,
-    ) = shot("phoneScreenshots/$name.png", "w400dp-h800dp-port-notnight-432dpi", 1080, 2160) { engine, write ->
+    ) = shot("phoneScreenshots/$name.png", "w450dp-h800dp-port-notnight-384dpi", 1080, 1920) { engine, write ->
         val prefs = requireNotNull(activity).getSharedPreferences("store-shot", Context.MODE_PRIVATE)
         check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language)
             .putBoolean("tutorial-done", true).putLong(ENDLESS_SALT_KEY, 7)

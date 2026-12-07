@@ -6,7 +6,7 @@ request. The fdroiddata pipeline should build `v0.5.0` unsigned and verify the
 GitHub APK against that build. Fastlane metadata is already in the app repo.
 [F-Droid submission guide](https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/)
 
-`StoreShotsTest` renders the phone screenshots (1080 × 2160, light, both
+`StoreShotsTest` renders the phone screenshots (1080 × 1920, light, both
 languages, `play` flavor) and the 1024 × 500 feature graphics into the Fastlane
 folders; without the property it writes nothing:
 
