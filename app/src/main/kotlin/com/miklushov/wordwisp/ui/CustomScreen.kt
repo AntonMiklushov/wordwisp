@@ -197,10 +197,10 @@ internal fun CustomScreen(
                     modifier = Modifier, alignment = Alignment.Center) {
                     val decoded = ShareCode.find(input)
                     if (decoded == null) codeError = resources.getString(R.string.invalid_code)
-                    else if (!ShareCode.isCurrent(decoded))
-                        codeError = resources.getString(R.string.old_code)
                     else if (!allowedChaos(decoded.chaotic))
                         codeError = resources.getString(R.string.code_unavailable)
+                    else if (!ShareCode.isCurrent(decoded))
+                        codeError = resources.getString(R.string.old_code)
                     else if (decoded.chaotic && !chaos) {
                         pending = decoded
                         confirm.mounted = true
