@@ -77,8 +77,14 @@ internal class F191PlayStoreOracleTest : F191StoreFixture() {
     @Test fun playRejectsChaoticImportWithSwitchOff() = rejectImport(false)
     @Test fun playRejectsChaoticImportWithStaleSwitchOn() = rejectImport(true)
 
-    private fun rejectImport(stale: Boolean) = launch(chaos = stale) { _, store ->
-        val code = ShareCode.encode(shape, 1, "en", true)
+    @Test fun playRejectsOlderChaoticCodeAsUnavailable() = rejectImport(false, olderCode = true)
+
+    private fun rejectImport(stale: Boolean, olderCode: Boolean = false) = launch(chaos = stale) { _, store ->
+        val current = ShareCode.encode(shape, 1, "en", true)
+        val code = if (olderCode) {
+            val decoded = ShareCode.decode(current)
+            ShareCode.encode(decoded.copy(genVersion = (decoded.genVersion + 15) % 16))
+        } else current
         f101Tap("custom")
         motionTag("code-input").performTextReplacement(code)
         f101Tap("import")
@@ -89,8 +95,7 @@ internal class F191PlayStoreOracleTest : F191StoreFixture() {
         assertFalse("Play opened a board for a chaotic import", motionTagExists("wheel"))
         assertFalse("Play showed a preview for a chaotic import", motionTagExists("play-custom"))
         assertNull("Play saved a board for a chaotic import", store.level("custom:$code"))
-        onNodeWithText("unavailable in this version", substring = true, ignoreCase = true,
-            useUnmergedTree = true).assertIsDisplayed()
+        motionTag("code-error").assertTextContains("This grid code is unavailable in this version.")
     }
 
     @Test fun playReplacesUnstartedEndless() = replaceEndless(false)
