@@ -92,7 +92,6 @@ private const val DIFFICULTY_KEY = "difficulty"
 internal const val PROGRESS_PREFS = "wordwisp"
 internal const val ENDLESS_SALT_KEY = "endless-salt"
 private const val CHAOS_KEY = "chaos"
-private const val EPOCH_KEY = "chaos-epoch"
 private const val SESSION_GENERATION = "session-generation"
 private const val GENERATOR_KEY = "generator"
 
@@ -160,8 +159,6 @@ internal data class Stamp(val wall: Long, val mono: Long, val boot: Int?) {
 
 internal data class BloomSave(
     val run: BloomRun, val stamp: Stamp, val retired: Set<String> = emptySet(), val personalBest: Boolean = false,
-    /** The chaos epoch the run started in: switching chaotic mode off ends every run of an earlier one. */
-    val epoch: Int = 0,
 ) {
     fun time(now: Stamp): Long {
         val elapsed = if (now.continues(stamp)) now.mono - stamp.mono
@@ -199,7 +196,7 @@ private suspend fun <T> boardLoad(name: String, block: suspend () -> T): T {
         synchronized(boardLoads) { if (--load.users == 0) boardLoads.remove(name) }
     }
 }
-internal val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 internal class ProgressStore(
     private val prefs: SharedPreferences, language: String = "en", private val bloomPrefs: SharedPreferences = prefs,
@@ -243,7 +240,6 @@ internal class ProgressStore(
                     }
                 }
             }
-            if (board[CHAOS_KEY] != true) old += chaoticKeys(board)
             old.filterNot { "index:" in it }.forEach(edit::remove)
             val unfinished = board.keys.filter { name ->
                 val key = name.removePrefix("ru:")
@@ -282,14 +278,6 @@ internal class ProgressStore(
 
     private inline fun <T> inSession(write: () -> T): T? = synchronized(prefs) {
         if (session == null || session == bloomPrefs.getLong(SESSION_GENERATION, 0)) write() else null
-    }
-
-    // Chaotic boards never outlive the switch: removed at switch-off and cold start (all of them), and here
-    // by the read or write that meets one with the switch off (data of older builds or crashes), never hidden.
-    private fun chaoticGone(key: String, marked: Boolean): Boolean {
-        if (!marked || chaos()) return false
-        prefs.edit().apply { listOf("level:", "progress:", "elapsed:", "result:").forEach { remove(prefKey(it + key)) } }.apply()
-        return true
     }
 
     private fun endlessSalt(): Long = synchronized(prefs) {
@@ -341,22 +329,15 @@ internal class ProgressStore(
 
     /** Chaotic mode: the chaos words may appear on Endless, Custom and Bloom boards. */
     fun chaos() = prefs.getBoolean(CHAOS_KEY, false)
-    fun chaosEpoch() = prefs.getInt(EPOCH_KEY, 0)
-    private fun BloomSave.outlived() = run.chaotic && (!chaos() || epoch < chaosEpoch())
 
     fun difficulty() = Tier.entries.firstOrNull { it.name == prefs.getString(DIFFICULTY_KEY, null) } ?: Tier.MEDIUM
 
     // One value for the device: both languages share it.
     fun saveDifficulty(tier: Tier) = prefs.edit().putString(DIFFICULTY_KEY, tier.name).apply()
 
-    // The snapshot and the publish share the board-write monitor, so no chaotic board lands between them.
-    fun saveSettings(settings: GameSettings) = synchronized(prefs) { prefs.edit().putBoolean("tapMode", settings.tapMode)
+    fun saveSettings(settings: GameSettings) = prefs.edit().putBoolean("tapMode", settings.tapMode)
         .putBoolean("sound", settings.sound).putBoolean("haptics", settings.haptics)
-        .putString("theme", settings.theme).putBoolean(CHAOS_KEY, settings.chaos)
-        .apply {
-            if (chaos() && !settings.chaos) putInt(EPOCH_KEY, chaosEpoch() + 1)
-            if (!settings.chaos) chaoticKeys(prefs.all).forEach(::remove)
-        }.apply() }
+        .putString("theme", settings.theme).putBoolean(CHAOS_KEY, settings.chaos).apply()
 
     fun editorShape() = array("custom-editor:shape") { cells().toSet() }
     fun saveEditorShape(shape: Set<Cell>) = prefs.edit()
@@ -366,13 +347,10 @@ internal class ProgressStore(
     fun editorCode() = read("custom-editor:code") { it }.orEmpty()
     fun saveEditorCode(code: String) = prefs.edit().putString(prefKey("custom-editor:code"), code).apply()
     fun editorFill() = array("custom-editor:fill") {
-        getJSONArray(0).takeIf { it.currentVersion() && !fillGone(getString(1)) }?.let { it.level() to getString(1) }
-    }
-    private fun fillGone(code: String) = (chaoticCode(code) && !chaos()).also {
-        if (it) prefs.edit().remove(prefKey("custom-editor:fill")).apply()
+        getJSONArray(0).takeIf { it.currentVersion() }?.let { it.level() to getString(1) }
     }
     fun saveEditorFill(fill: Pair<Level, String>?) = prefs.edit().apply {
-        if (fill == null || fillGone(fill.second)) remove(prefKey("custom-editor:fill"))
+        if (fill == null) remove(prefKey("custom-editor:fill"))
         else putString(prefKey("custom-editor:fill"), json(JSONArray(fill.first.encode()), fill.second).toString())
     }.apply()
 
@@ -404,7 +382,7 @@ internal class ProgressStore(
 
     // Daily results and their letters are kept whatever board is left beside them.
     private fun dropped(key: String) =
-        (otherVersion(key) && !(key.startsWith("daily:") && prefs.contains(prefKey("result:$key"))))
+        otherVersion(key) && !(key.startsWith("daily:") && prefs.contains(prefKey("result:$key")))
 
     // Custom share codes can intentionally open a board in another language.
     private fun Level.belongs(key: String) =
@@ -414,12 +392,17 @@ internal class ProgressStore(
         prefs.contains("${languagePrefix}progress:$key") || prefs.contains("${languagePrefix}elapsed:$key") ||
             prefs.contains("${languagePrefix}result:$key")
 
+    private fun savedChaotic(key: String) = read("level:$key") { JSONArray(it).optBoolean(CHAOTIC_FIELD) }
     fun level(key: String) = savedLevel(key)?.takeIf { it.belongs(key) }
     suspend fun endless(engine: Engine, tier: Tier, index: Int): Level {
         val key = "endless:${tier.name}:$index"
-        // The salt comes first: making it drops unsalted drafts.
         val chaotic = chaos()
-        return board(key, before = ::endlessSalt, chaotic = chaotic) { engine.endless(tier, index, endlessSalt(), chaotic) }
+        // The salt comes first: making it drops unsalted drafts. A draft made under the other switch is made again.
+        val before = {
+            endlessSalt()
+            if (savedChaotic(key) == !chaotic && !hasStarted(prefix, key)) prefs.edit().remove(prefKey("level:$key")).apply()
+        }
+        return board(key, before = before, chaotic = chaotic) { engine.endless(tier, index, endlessSalt(), chaotic) }
     }
     /** A Daily is made once, stored under [key] and kept: what was seen never changes. */
     suspend fun daily(engine: Engine, tier: Tier, day: Int, key: String) = board(key) { engine.daily(tier, day) }
@@ -447,7 +430,7 @@ internal class ProgressStore(
         prefs.edit().apply {
             val stored = savedLevel(key)
             val marked = chaotic || key.startsWith("custom:") && chaoticCode(key.substringAfterLast(':'))
-            if (stored?.belongs(key) != true && !chaoticGone(key, marked)) {
+            if (stored?.belongs(key) != true) {
                 putString(prefKey("level:$key"), level.encode(marked))
                 // A replaced foreign board takes its progress and result with it; a solved Daily keeps both.
                 if (stored != null && !(key.startsWith("daily:") && result(key) != null)) remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
@@ -467,12 +450,7 @@ internal class ProgressStore(
         return if (key.startsWith("daily:") && result(key) != null)
             saved.copy(revealed = level.words.flatMapTo(HashSet()) { it.cells() }) else saved
     }
-    // With the switch off, a write for a board that is gone would resurrect part of a purged chaotic board.
-    private fun orphan(key: String) = !chaos() && !key.startsWith("daily:") && !prefs.contains(prefKey("level:$key"))
-
-    private inline fun <T> boardWrite(key: String, write: () -> T): T? = inSession { if (orphan(key)) null else write() }
-
-    fun saveProgress(key: String, progress: GameProgress, route: String, millis: Long) = boardWrite(key) {
+    fun saveProgress(key: String, progress: GameProgress, route: String, millis: Long) = inSession {
         prefs.edit().putString(prefKey("progress:$key"), progress.encode()).putString(prefKey("active-board"), route)
             .putLong(prefKey("elapsed:$key"), millis).apply()
     }
@@ -511,12 +489,12 @@ internal class ProgressStore(
 
     fun elapsed(key: String) =
         if (dropped(key)) 0L else runCatching { prefs.getLong(prefKey("elapsed:$key"), 0) }.getOrDefault(0)
-    fun saveElapsed(key: String, millis: Long) = boardWrite(key) {
+    fun saveElapsed(key: String, millis: Long) = inSession {
         prefs.edit().putLong(prefKey("elapsed:$key"), millis).apply()
     }
 
-    fun finish(key: String, day: Int?, now: LocalDate, progress: GameProgress, millis: Long) = boardWrite(key) {
-        result(key)?.let { return@boardWrite it }
+    fun finish(key: String, day: Int?, now: LocalDate, progress: GameProgress, millis: Long) = inSession {
+        result(key)?.let { return@inSession it }
         val edit = prefs.edit()
         val completed = days("completed")
         if (day != null && now == dailyDate(day) && completed.add(day)) {
@@ -581,25 +559,7 @@ internal class ProgressStore(
     }
 
     suspend fun bloom() = withContext(Dispatchers.IO) {
-        // A chaotic run the switch has outlived is ended and banked before anything else is shown or saved.
-        bloomWrites.withLock { inSession { if (resolveChaotic()) savedBloom() else null } }
-    }
-
-    /** Switching chaotic mode off ends the chaotic run for good: banked once, under its own tier and language. */
-    suspend fun endChaoticBloom() {
-        withContext(Dispatchers.IO) { bloomWrites.withLock { inSession { resolveChaotic() } } }
-    }
-
-    // Under the save lock. Judged by the switch now, so a newer run, or a run after a quick off and on, is left alone.
-    // False when the banking commit failed: the run stays saved, and no replacement may be written over it.
-    private fun resolveChaotic(): Boolean {
-        val current = savedBloom() ?: return true
-        if (!current.outlived()) return true
-        // savedBloom() returns an ended run only once its score is banked (in its own image, or by savedBloom itself):
-        // so an ended run is removed without recording, a live one is ended and recorded in the same commit that removes it.
-        val live = current.run.ended == null
-        val ended = if (live) current.run.copy(hp = 0.0, ended = current.run.at) else current.run
-        return writeBloom(current.update(ended, current.stamp), record = live, consume = true) != null
+        bloomWrites.withLock { inSession { savedBloom() } }
     }
 
     /** Ends [visible] outside the screen that leaves, which the caller cannot wait for. */
@@ -634,9 +594,6 @@ internal class ProgressStore(
     suspend fun saveBloom(state: BloomSave, record: Boolean, confirmed: ((BloomSave) -> Unit)?): BloomSave? =
         bloomWrites.withLock {
             withContext(Dispatchers.IO + NonCancellable) {
-                if (inSession { resolveChaotic() } != true) return@withContext null
-                // A chaotic state of an earlier epoch is never written: its run was just resolved, or is banked already.
-                if (state.outlived()) return@withContext null
                 if (confirmed == null || state.run.ended != null) {
                     val saved = inSession { writeBloom(state, record) }
                     if (saved != null) confirmed?.invoke(saved)
@@ -670,11 +627,6 @@ internal class ProgressStore(
             bloomWrites.withLock {
                 inSession {
                     val current = visible ?: savedBloom() ?: return@inSession
-                    // An outlived chaotic run is banked by its one resolution only, whether visible or saved.
-                    if (current.outlived()) {
-                        resolveChaotic()
-                        return@inSession
-                    }
                     if (current.run.ended != null) return@inSession
                     // A run is recorded once: not again when an earlier end of it has already left the saved run.
                     if (onlyIfSaved && savedBloom()?.run?.let { it.seed == current.run.seed && it.ended == null } != true)
@@ -695,9 +647,7 @@ internal class ProgressStore(
         // An ended run snapshot already carries its score in the same committed image.
         if (run?.run?.ended != null) return
         val current = decodeBloom(read(prefKey("bloom-confirmed"))) ?: run ?: return
-        val advanced = if (current.run.ended != null) current.run else current.run.advance(current.time(clock()))
-        // A run made in chaotic mode ends with the switch, also when the app was closed before the switch went off.
-        val ended = if (advanced.ended == null && current.outlived()) advanced.copy(hp = 0.0, ended = advanced.at) else advanced
+        val ended = if (current.run.ended != null) current.run else current.run.advance(current.time(clock()))
         if (ended.ended != null) edit.recordBloom(ended, decodeScores(read(prefKey(topKey(ended.tier)))))
     }
 
@@ -731,9 +681,7 @@ internal class ProgressStore(
     }
 
     private fun <T> read(key: String, decode: (String) -> T) =
-        runCatching { prefs.getString(prefKey(key), null)?.takeUnless { key.startsWith("level:") && chaoticGone(key.removePrefix("level:"), it.endsWith(",true]")) }
-                ?.let(decode)
-        }.getOrNull()
+        runCatching { prefs.getString(prefKey(key), null)?.let(decode) }.getOrNull()
 
     private fun <T> array(key: String, decode: JSONArray.() -> T) = read(key) { JSONArray(it).decode() }
 
@@ -819,24 +767,12 @@ private const val CHAOTIC_FIELD = 10
 internal fun Level.encode(chaotic: Boolean = false) = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),
     JSONArray(autoFound), difficulty, step, ops, GEN_VERSION, *(if (chaotic) arrayOf(true) else emptyArray())).toString()
 
-// Every key of a board made in chaotic mode (marked by its last level field), and the editor fill of a chaotic code.
-private fun chaoticKeys(all: Map<String, *>) = all.flatMap { (name, value) ->
-    val key = name.removePrefix("ru:")
-    val code = name.removeSuffix(key)
-    when {
-        key.startsWith("level:") && (value as? String)?.endsWith(",true]") == true ->
-            listOf("level:", "progress:", "elapsed:", "result:").map { code + it + key.removePrefix("level:") }
-        key == "custom-editor:fill" && runCatching { chaoticCode(JSONArray(value as String).getString(1)) }.getOrDefault(false) -> listOf(name)
-        else -> emptyList()
-    }
-}
-
 internal fun chaoticCode(code: String) = runCatching { ShareCode.decode(code).chaotic }.getOrDefault(false)
 
 private fun BloomSave.pack() = with(run) {
     json(seed, stage.pack(), startedAt, hp, flow, at, score, JSONArray(found), JSONArray(solved),
         words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest, tier.name,
-        *(if (chaotic) arrayOf<Any>(true, epoch) else emptyArray()))
+        *(if (chaotic) arrayOf<Any>(true) else emptyArray()))
 }
 
 private fun JSONArray.bloomSave(): BloomSave {
@@ -860,7 +796,7 @@ private fun JSONArray.bloomSave(): BloomSave {
     require(run.ended?.let { it == run.at && run.hp == 0.0 } ?: (run.hp > 0.0))
     val stamp = Stamp(getLong(13), getLong(14), if (isNull(16)) null else getInt(16).takeIf { it >= 0 })
     require(stamp.mono >= 0)
-    return BloomSave(run, stamp, getJSONArray(15).strings().toSet(), getBoolean(17), optInt(20))
+    return BloomSave(run, stamp, getJSONArray(15).strings().toSet(), getBoolean(17))
 }
 
 private fun String.isWord(min: Int) = length in min..8 && all { it in 'a'..'z' || it in 'а'..'я' || it == 'ё' }

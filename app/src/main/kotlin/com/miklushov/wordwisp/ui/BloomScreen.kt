@@ -65,7 +65,7 @@ internal fun BloomScreen(
         val loaded = withContext(Dispatchers.Default) {
             runCatching {
                 val saved = store.bloom()
-                (saved ?: BloomSave(BloomRun.start(engine, start.wall, start.wall, tier, chaotic), start, epoch = store.chaosEpoch())) to (saved == null)
+                (saved ?: BloomSave(BloomRun.start(engine, start.wall, start.wall, tier, chaotic), start)) to (saved == null)
             }
         }
         val (initial, fresh) = loaded.getOrElse { failed = true; return@LaunchedEffect }
@@ -108,7 +108,7 @@ internal fun BloomScreen(
                 points.value = Points()
                 hpGain.value = null
                 restarted = true
-                if (!publish(BloomSave(freshRun, stamp, epoch = store.chaosEpoch()), before = { store.endBloom({ input.stamp }, current) })) break
+                if (!publish(BloomSave(freshRun, stamp), before = { store.endBloom({ input.stamp }, current) })) break
                 restarting = false
                 continue
             }
