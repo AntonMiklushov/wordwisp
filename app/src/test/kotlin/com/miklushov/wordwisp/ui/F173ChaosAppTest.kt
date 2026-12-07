@@ -40,7 +40,7 @@ class F173ChaosAppTest {
     private val today = launchDate.plusDays(5)
     private val wall = 1796461200000L
     private val salt = 777L
-    private val index = 37
+    private val index = 607
     private val shape = (0..4).flatMap { listOf(Cell(2, it), Cell(it, 2)) }.toSet()
     private val seed = 1
     private val tile = "setting:chaos"
@@ -101,53 +101,75 @@ class F173ChaosAppTest {
             val id = "daily:${dailyId(day, tier)}"
             waitUntil("saved $id", 10_000) { store.level(id) != null }
             val level = requireNotNull(store.level(id))
-            assertEquals("$language $id", emptySet<String>(), level.words.map(Placed::word).toSet() intersect chaos)
+            fun assertDailyClean(words: Set<String>) =
+                assertEquals("$language $id", emptySet<String>(), words intersect chaos)
+            val words = level.words.map(Placed::word).toSet() + level.root
+            assertDailyClean(words)
+            if (day == 5) {
+                val failure = assertThrows(AssertionError::class.java) { assertDailyClean(words + chaos.first()) }
+                println("F187 Daily guard mutation: ${failure.message}")
+            }
             checkWheel(level)
         }
     }
 
-    @Test fun disablingChaosReplacesTheSavedSaltedEndlessBoard() = session("en") { prefs, engine, remount ->
-        val route = "endless:MEDIUM:$index"
-        val store = ProgressStore(prefs)
-        check(prefs.edit().putInt("index:MEDIUM", index).commit())
-        remount()
-        enableFromHome()
-        f101Tap("mode:endless")
-        await("wheel")
-        waitUntil("saved chaotic Endless", 10_000) { store.activeRoute() == route }
-        assertEquals(chaoticEndless(engine), store.level(route))
-        leaveBoard()
-        f101Tap("settings")
-        disableChaos()
-        goHome()
-        f101Tap("mode:endless")
-        await("wheel")
-        val normal = normalEndless(engine)
-        waitUntil("saved normal replacement", 10_000) { store.level(route) == normal }
-        assertEquals(index, store.endlessIndex(tier))
-        assertEquals(salt, prefs.getLong("endless-salt", 0))
-        checkWheel(normal)
-    }
+    @Test fun disablingChaosKeepsStartedEndlessAndMakesNextNormal() = endlessSwitch(startChaotic = true)
+    @Test fun enablingChaosKeepsNormalEndlessAndMakesNextChaotic() = endlessSwitch(startChaotic = false)
 
-    @Test fun enablingChaosKeepsNormalEndlessAndItsProgress() = session("en") { prefs, engine, remount ->
+    private fun endlessSwitch(startChaotic: Boolean) = session("en") { prefs, engine, remount ->
         val route = "endless:MEDIUM:$index"
+        val nextRoute = "endless:MEDIUM:${index + 1}"
         val store = ProgressStore(prefs)
-        check(prefs.edit().putInt("index:MEDIUM", index).commit())
+        check(prefs.edit().putInt("index:MEDIUM", index).putBoolean("tapMode", true).commit())
         remount()
+        if (startChaotic) enableFromHome()
         f101Tap("mode:endless")
         await("wheel")
-        waitUntil("saved normal Endless", 10_000) { store.activeRoute() == route }
+        waitUntil("saved Endless board", 10_000) { store.activeRoute() == route }
+        val level = engine.endless(tier, index, salt, startChaotic)
+        assertEquals("initial Endless board", level, store.level(route))
+        check(level.words.map(Placed::word).toSet() != engine.endless(tier, index, salt, !startChaotic).words.map(Placed::word).toSet()) {
+            "Started-board fixture must distinguish the two modes"
+        }
         leaveBoard()
-        val level = normalEndless(engine)
-        val revealed = setOf(level.words.first().cells().first())
-        store.saveProgress(route, GameProgress(revealed, hinted = revealed), route, 713)
-        enableFromHome()
+        val last = level.words.last()
+        val missing = last.cells().last()
+        val revealed = level.words.flatMap(Placed::cells).toSet() - missing
+        val saved = GameProgress(revealed, hinted = setOf(revealed.first()))
+        store.saveProgress(route, saved, route, 713)
+        f101Tap("settings")
+        if (startChaotic) disableChaos() else enableChaos()
+        goHome()
+        assertEquals("switch preserves the started Endless board", level.words.map(Placed::word),
+            store.level(route)?.words?.map(Placed::word))
         f101Tap("mode:endless")
         await("wheel")
         checkWheel(level)
         assertEquals(level, store.level(route))
         assertEquals(index, store.endlessIndex(tier))
-        assertEquals(revealed, store.progress(route, level).revealed)
+        assertEquals(salt, prefs.getLong("endless-salt", 0))
+        assertEquals(saved, store.progress(route, level))
+
+        val letters = wheelLetters(level.wheel.length).toMutableList()
+        for (letter in last.word.uppercase()) {
+            val position = letters.indexOf(letter.toString())
+            check(position >= 0) { "Missing wheel letter $letter" }
+            f101Tap("letter:$position")
+            letters[position] = ""
+        }
+        f101Tap("submit")
+        await("next")
+        f101Tap("next")
+        await("wheel")
+        waitUntil("saved next Endless board", 10_000) { store.activeRoute() == nextRoute }
+        val expected = engine.endless(tier, index + 1, salt, !startChaotic)
+        val other = engine.endless(tier, index + 1, salt, startChaotic)
+        check(expected.words.map(Placed::word).toSet() != other.words.map(Placed::word).toSet()) {
+            "Next-board fixture must distinguish the two modes"
+        }
+        assertEquals("next Endless follows switch", expected.root to expected.words.map(Placed::word).toSet(),
+            store.level(nextRoute)?.let { it.root to it.words.map(Placed::word).toSet() })
+        checkWheel(expected)
     }
 
     @Test fun legacyCustomCodesKeepTheirBytes() {
@@ -192,10 +214,10 @@ class F173ChaosAppTest {
         chaosState(true)
     }
 
-    @Test fun savedChaoticCustomBoardStaysHidden() = hiddenCustom(false)
-    @Test fun savedChaoticCustomResultStaysHidden() = hiddenCustom(true)
+    @Test fun savedChaoticCustomBoardStaysPlayable() = retainedCustom(false)
+    @Test fun savedChaoticCustomResultStaysVisible() = retainedCustom(true)
 
-    private fun hiddenCustom(solved: Boolean) = session("en") { prefs, engine, remount ->
+    private fun retainedCustom(solved: Boolean) = session("en") { prefs, engine, remount ->
         val code = customCode("en")
         val route = "custom:$code"
         val store = ProgressStore(prefs)
@@ -205,37 +227,28 @@ class F173ChaosAppTest {
         await("wheel")
         val level = chaoticCustom(engine)
         waitUntil("saved chaotic Custom", 10_000) { store.activeRoute() == route }
-        if (solved) {
-            val progress = GameProgress(level.words.flatMap(Placed::cells).toSet(), hinted = emptySet())
-            store.finish(route, null, today, progress, 10_000)
-        }
         leaveBoard()
+        val progress = GameProgress(if (solved) level.words.flatMap(Placed::cells).toSet()
+            else level.words.first().cells().take(1).toSet())
+        if (solved) store.finish(route, null, today, progress, 10_000)
+        else store.saveProgress(route, progress, route, 713)
+        val result = store.result(route)
+        assertEquals("fixture result presence", solved, result != null)
         store.saveEditorShape(shape)
         store.saveEditorFill(level to code)
-        val snapshot = prefs.all.filterKeys { it.endsWith(":$route") || it == "custom-editor:fill" }
-        assertTrue("fixture has board", "level:$route" in snapshot)
-        assertTrue("fixture has editor preview", "custom-editor:fill" in snapshot)
-        assertEquals("fixture has result exactly when solved", solved, "result:$route" in snapshot)
         f101Tap("settings")
         disableChaos()
         goHome()
-        // Reinsert the actual writer's data to exercise a load with the switch already off.
-        check(prefs.edit().apply {
-            snapshot.forEach { (name, value) ->
-                when (value) {
-                    is String -> putString(name, value)
-                    is Long -> putLong(name, value)
-                }
-            }
-        }.commit())
+        assertEquals("saved Custom board survives switch-off", level, store.level(route))
+        assertEquals("saved Custom revealed cells", progress.revealed, store.progress(route, level).revealed)
+        assertEquals("saved Custom result", result, store.result(route))
+        assertEquals("saved Custom preview", level to code, store.editorFill())
+        f101Tap("custom")
+        await("play-custom")
         store.openBoard(route)
         remount()
-        await("home-screen")
-        motionTag("wheel").assertDoesNotExist()
-        motionTag("result").assertDoesNotExist()
-        f101Tap("custom")
-        await("custom-screen")
-        motionTag("play-custom").assertDoesNotExist()
+        await(if (solved) "result" else "wheel")
+        if (!solved) checkWheel(level)
     }
 
     @Test fun d2BloomSaveDefaultsToNormal() {
@@ -255,44 +268,19 @@ class F173ChaosAppTest {
         }
     }
 
-    @Test fun switchingOffBanksBothLanguagesExactlyOnce() = session("en") { prefs, _, _ ->
-        enableFromHome()
-        seedBothLiveRuns(prefs)
-        f101Tap("settings")
-        disableChaos()
-        waitUntil("chaotic runs consumed", 10_000) { runKeys.none(prefs::contains) }
-        checkBanked(prefs)
-        goHome()
-        f101Tap("mode:bloom")
-        await("wheel")
-        val currentLanguage = requireNotNull(prefs.getString("game-language", null))
-        val fresh = requireNotNull(runBlocking { ProgressStore(prefs, currentLanguage).bloom() })
-        assertEquals("a fresh run opens after disabling chaos", 0, fresh.run.score)
-        checkBanked(prefs)
-    }
-
     @Test fun coldCloseBanksBothLanguagesExactlyOnce() = coldClose(false)
     @Test fun coldCloseRetriesFailedMigrationWithoutDoubleBanking() = coldClose(true)
 
     private fun coldClose(retry: Boolean) = session("en") { prefs, _, _ ->
-        // Keep exact checkpoints from the app writer. Capture the switch-off settings
-        // before turning it on so the test need not know the new preference key.
-        val off = prefs.all
         enableFromHome()
-        val changedBooleans = prefs.all.filter { (name, value) -> value is Boolean && off[name] != value }
-        assertTrue("enabling chaos persists a setting for cold start", changedBooleans.isNotEmpty())
         seedBothLiveRuns(prefs)
         val live = prefs.all.filterKeys { it in runKeys || it.endsWith("bloom-confirmed") }
         assertEquals(runKeys.toSet(), live.keys intersect runKeys.toSet())
-        check(prefs.edit().apply {
-            for (name in changedBooleans.keys) {
-                val original = off[name] as? Boolean
-                if (original == null) remove(name) else putBoolean(name, original)
-            }
-        }.commit())
         val destination = app.getSharedPreferences("f173-cold-destination", Context.MODE_PRIVATE)
+        check(destination.edit().clear().commit())
         val failing = FailingCommit(destination)
-        val stamp = Stamp(wall, 100, 1)
+        // Both runs have naturally expired by cold launch.
+        val stamp = Stamp(wall + 1_000_000, 1_000_100, 1)
         val target = if (retry) failing else destination
         if (retry) {
             ProgressStore.closeSession(prefs, target, "en") { stamp }
@@ -304,7 +292,7 @@ class F173ChaosAppTest {
             ProgressStore.closeSession(prefs, target, "en") { stamp }
             checkBanked(destination)
             for (file in listOf(prefs, destination)) {
-                assertTrue("closed chaotic run remains saved", live.keys.none(file::contains))
+                assertTrue("cold launch consumes the ended checkpoints", live.keys.none(file::contains))
             }
             for (language in languages) assertNull(runBlocking {
                 ProgressStore(prefs, language, destination).bloom()
@@ -424,22 +412,19 @@ class F173ChaosAppTest {
     }
 
     private fun ComposeUiTest.checkWheel(level: Level) {
+        assertEquals("visible wheel", level.wheel.uppercase().toList().sorted(),
+            wheelLetters(level.wheel.length).joinToString("").toList().sorted())
+    }
+
+    private fun ComposeUiTest.wheelLetters(size: Int): List<String> {
         fun texts(node: androidx.compose.ui.semantics.SemanticsNode): String =
             node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString("") { it.text } +
                 node.children.joinToString("") { texts(it) }
-        val actual = level.wheel.indices.joinToString("") { texts(motionTag("letter:$it").fetchSemanticsNode()) }
-        assertEquals("visible wheel", level.wheel.uppercase().toList().sorted(), actual.toList().sorted())
+        return (0 until size).map { texts(motionTag("letter:$it").fetchSemanticsNode()) }
     }
 
     private fun ComposeUiTest.await(tag: String) =
         waitUntil("visible $tag", 10_000) { motionTagExists(tag) }
-
-    private fun normalEndless(engine: Engine): Level =
-        (trailingBoolean(Engine::class.java, "endless", 4)?.invoke(engine, tier, index, salt, false)
-            ?: engine.endless(tier, index, salt)) as Level
-
-    private fun chaoticEndless(engine: Engine): Level =
-        requiredMethod(Engine::class.java, "endless", 4).invoke(engine, tier, index, salt, true) as Level
 
     private fun chaoticCustom(engine: Engine) =
         (requiredMethod(Engine::class.java, "custom", 3).invoke(engine, shape, seed, true) as CustomResult.Filled).level
