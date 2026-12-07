@@ -189,10 +189,11 @@ class F29EndlessGeneration {
     @RealObject private lateinit var engine: Engine
 
     @Implementation
-    protected fun endless(tier: Tier, index: Int, salt: Long): Level {
+    protected fun endless(tier: Tier, index: Int, salt: Long, chaotic: Boolean): Level {
         fun generate(): Level = Shadow.directlyOn(engine, Engine::class.java, "endless",
             ClassParameter.from(Tier::class.java, tier), ClassParameter.from(Int::class.javaPrimitiveType!!, index),
-            ClassParameter.from(Long::class.javaPrimitiveType!!, salt))
+            ClassParameter.from(Long::class.javaPrimitiveType!!, salt),
+            ClassParameter.from(Boolean::class.javaPrimitiveType!!, chaotic))
         return if (tier == Tier.EASY && index == 1) gate.observe(::generate) else generate()
     }
 

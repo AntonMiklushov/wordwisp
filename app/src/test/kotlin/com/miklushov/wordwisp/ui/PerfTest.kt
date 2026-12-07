@@ -376,10 +376,11 @@ class PerfGenerationShadow {
     @RealObject private lateinit var engine: Engine
 
     @Implementation
-    protected fun endless(tier: Tier, index: Int, salt: Long): Level =
+    protected fun endless(tier: Tier, index: Int, salt: Long, chaotic: Boolean): Level =
         Shadow.directlyOn<Level, Engine>(engine, Engine::class.java, "endless",
             ClassParameter.from(Tier::class.java, tier), ClassParameter.from(Int::class.javaPrimitiveType!!, index),
-            ClassParameter.from(Long::class.javaPrimitiveType!!, salt))
+            ClassParameter.from(Long::class.javaPrimitiveType!!, salt),
+            ClassParameter.from(Boolean::class.javaPrimitiveType!!, chaotic))
             .also { if (Looper.myLooper() != Looper.getMainLooper()) completed.add("${tier.name}:$index") }
 
     companion object {

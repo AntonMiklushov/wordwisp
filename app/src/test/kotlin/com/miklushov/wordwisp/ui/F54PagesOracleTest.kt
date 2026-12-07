@@ -41,7 +41,7 @@ class F54PagesOracleTest {
     private val languages = listOf("en", "ru")
     private val themes = listOf("light", "dark")
     private val toggles = listOf("setting:tapMode", "setting:sound", "setting:haptics")
-    private val settings = toggles + listOf("setting:theme", "setting:language")
+    private val settings = toggles + listOf("setting:theme", "setting:language", "setting:chaos")
     private val settingsTiles = settings + listOf("setting:howto", "about", "licences")
     private val engines by lazy {
         languages.associateWith(RuntimeEnvironment.getApplication().assets::readEngine)
@@ -62,18 +62,27 @@ class F54PagesOracleTest {
             assertTrue("Home shares a row with or overlaps a tile",
                 tiles.filter { it.boundsInRoot.height > 0 }.all { it.boundsInRoot.bottom <= home.boundsInRoot.top + 1 })
         }
-        checks.verify("Five equal Settings tiles") {
+        checks.verify("Six equal Settings tiles") {
             equalTileSizes(settings)
         }
-        checks.verify("Two Settings columns") {
+        checks.verify("Most Settings columns that keep words whole") {
             val rows = settings.groupBy { tag(it).getUnclippedBoundsInRoot().top }
-            assertEquals("Settings row populations", listOf(2, 2, 1), rows.values.map { it.size })
+            // Measured at 16sp in the test renderer: "language" and "Виброотклик" are the widest words.
+            val widestWord = if (language == "en") {
+                if (window.scale == 1f) 76 else 95
+            } else {
+                if (window.scale == 1f) 99 else 124
+            }
+            // The page has 40dp of horizontal margins, a 12dp gap, and 24dp of padding per tile.
+            val twoColumnWordSpace = (window.width - 40 - 12) / 2f - 24
+            val columns = if (twoColumnWordSpace >= widestWord) 2 else 1
+            assertEquals("Settings row populations", settings.chunked(columns).map { it.size }, rows.values.map { it.size })
         }
         // Regression guard: a combined caption and value also exposes the current value.
         checks.verify("Current Settings values are visible") {
             val expected = listOf(R.string.off, R.string.off, R.string.off,
                 if (window.theme == "light") R.string.theme_light else R.string.theme_dark,
-                if (language == "en") R.string.english else R.string.russian)
+                if (language == "en") R.string.english else R.string.russian, R.string.off)
             settings.zip(expected).forEach { (name, value) -> visibleValue(name, words.getString(value)) }
         }
         for (name in settingsTiles) checks.verify("$name wraps only at word boundaries") {
