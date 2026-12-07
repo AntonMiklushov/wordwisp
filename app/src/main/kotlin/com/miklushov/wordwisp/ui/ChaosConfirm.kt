@@ -27,6 +27,8 @@ import kotlinx.coroutines.withContext
 internal fun ChaosConfirm(p: Palette, state: GameMenuState, turnOn: () -> Unit) {
     if (!state.mounted) return
     val progress = remember { Animatable(0f) }
+    val feedback = rememberFeedback()
+    val turnOnCue: (Beat, Int) -> Unit = remember(feedback) { { beat, _ -> feedback(beat, 3) } }
     val slide = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
     LaunchedEffect(state.open) {
         val target = if (state.open) 1f else 0f
@@ -45,7 +47,9 @@ internal fun ChaosConfirm(p: Palette, state: GameMenuState, turnOn: () -> Unit) 
             Label(stringResource(R.string.chaos_warning), 16, p.ink, multiline = true)
             ActionRow {
                 ActionTile("chaos-cancel", "close", stringResource(R.string.chaos_cancel), p) { choose {} }
-                ActionTile("chaos-on", "chaos", stringResource(R.string.chaos_turn_on), p, main = true) { choose(turnOn) }
+                CompositionLocalProvider(LocalFeedback provides turnOnCue) {
+                    ActionTile("chaos-on", "chaos", stringResource(R.string.chaos_turn_on), p, main = true) { choose(turnOn) }
+                }
             }
         }
     }

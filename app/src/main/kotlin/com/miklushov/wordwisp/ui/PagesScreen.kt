@@ -122,7 +122,7 @@ internal fun SettingsScreen(
                         toggleableState = ToggleableState(on)
                     }
                 }
-                CompositionLocalProvider(LocalFeedback provides if (on == false) turnOnFeedback else feedback) {
+                CompositionLocalProvider(LocalFeedback provides if (on == false && control.tag != "chaos") turnOnFeedback else feedback) {
                     PageTile(modifier.then(tileHeight).then(semantics), "setting:${control.tag}", control.tag,
                         background, glyph, padding = 12, iconSize = 28, onClick = control.onClick) {
                         Label(stringResource(control.label), titleSize, p.ink, bold = true, multiline = true)
