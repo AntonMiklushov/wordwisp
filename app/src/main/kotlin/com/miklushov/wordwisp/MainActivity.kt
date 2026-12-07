@@ -248,6 +248,16 @@ internal class ProgressStore(
                     (key.startsWith("progress:") && prefix + "result:" + key.removePrefix("progress:") !in board)
             }
             unfinished.forEach(edit::remove)
+            // A board played before the marker existed gets it from the play fields, before they are reset.
+            val shown = listOf("en", "ru").flatMap { code ->
+                val store = ProgressStore(prefs, code)
+                Tier.entries.mapNotNull { tier ->
+                    val route = "endless:${tier.name}:${prefs.getInt(store.prefKey("index:${tier.name}"), 0)}"
+                    val row = store.prefKey("level:$route")
+                    store.shownKey(route).takeIf { row in board && row !in old && store.hasStarted(store.prefix, route) }
+                        ?.also { edit.putString(it, route) }
+                }
+            }
 
             val separate = bloomPrefs !== prefs
             val bloom = if (separate) bloomPrefs.all else board
@@ -271,7 +281,7 @@ internal class ProgressStore(
             }
             val bloomChanges = bloomKeys + listOf(SESSION_GENERATION, "migrated")
             if (separate && !bloomEdit.commitOrRestore(bloomPrefs, bloom, bloomChanges)) return@synchronized
-            val boardChanges = unfinished + old + LANGUAGE_KEY + GENERATOR_KEY + if (separate) legacy else bloomChanges
+            val boardChanges = unfinished + old + shown + LANGUAGE_KEY + GENERATOR_KEY + if (separate) legacy else bloomChanges
             edit.commitOrRestore(prefs, board, boardChanges)
         }
     }
@@ -393,8 +403,11 @@ internal class ProgressStore(
             prefs.contains("${languagePrefix}result:$key")
 
     private fun savedChaotic(key: String) = read("level:$key") { JSONArray(it).optBoolean(CHAOTIC_FIELD) }
-    // An unstarted Endless draft made under the other switch is made again by endless().
-    internal fun stale(key: String) = key.startsWith("endless:") && !hasStarted(prefix, key) && savedChaotic(key) == !chaos()
+    // The last board shown of a tier: unlike progress and time, it outlives a cold start.
+    private fun shownKey(key: String) = prefKey("shown:" + key.substringBeforeLast(':'))
+    // An Endless draft never shown nor played, made under the other switch, is made again by endless().
+    internal fun stale(key: String) = key.startsWith("endless:") && prefs.getString(shownKey(key), null) != key &&
+        !hasStarted(prefix, key) && savedChaotic(key) == !chaos()
     fun level(key: String) = savedLevel(key)?.takeIf { it.belongs(key) }
     suspend fun endless(engine: Engine, tier: Tier, index: Int): Level {
         val key = "endless:${tier.name}:$index"
@@ -439,7 +452,10 @@ internal class ProgressStore(
             }
             if (route != null) {
                 putString(prefKey("active-board"), route)
-                if (key.startsWith("endless:") && !hasStarted(prefix, key)) putLong(prefKey("elapsed:$key"), 0L)
+                if (key.startsWith("endless:")) {
+                    putString(shownKey(key), key)
+                    if (!hasStarted(prefix, key)) putLong(prefKey("elapsed:$key"), 0L)
+                }
             }
         }.apply()
     }
