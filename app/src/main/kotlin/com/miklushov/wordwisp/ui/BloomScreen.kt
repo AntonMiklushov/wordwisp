@@ -244,7 +244,13 @@ private fun BloomContent(
         val words = pluralStringResource(R.plurals.words, run.words, run.words)
         val stage = stringResource(R.string.bloom_stage, run.stage.stage)
         val entrance = eventMotion(end, 0f, 1f, tween(620, easing = LinearEasing), initial = 0f)
-        Page("bloom-result", p, stringResource(R.string.bloom) + " · " + run.tier.title(), dismiss, Modifier.graphicsLayer {
+        val unfound = remember(run) {
+            run.stage.words.filterIndexed { index, _ -> index !in run.solved }
+                .sortedWith(compareBy({ it.r }, { it.c })).map { it.word.uppercase() }
+        }
+        val definitions = remember { Definitions() }
+        DefinitionLayer(definitions, engine.language, p, Modifier.fillMaxSize()) {
+        Page("bloom-result", p, stringResource(R.string.bloom) + " · " + run.tier.title(), dismiss, Modifier.align(Alignment.TopCenter).graphicsLayer {
             alpha = (entrance.value * 3f).coerceAtMost(1f)
             translationY = 24.dp.toPx() * (1f - alpha)
         }, tiles = {
@@ -265,10 +271,15 @@ private fun BloomContent(
             Label(stringResource(R.string.bloom_best_flow, (run.bestFlow * 100).roundToInt()), 17, p.ink)
             val seconds = ((end - run.startedAt) / 1000).coerceAtLeast(0)
             Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
+            if (unfound.isNotEmpty()) BonusWords(unfound, p, Modifier.fillMaxWidth(), scroll = false,
+                wordTag = "unfound-word", language = engine.language, title = R.string.bloom_not_found) {
+                definitions.show(listOf(it))
+            }
             if (scores.isNotEmpty()) {
                 val date = remember(end) { Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault()).toLocalDate() }
                 BloomHistoryChart(scores, p, entrance, current = BloomScore(run.score, date.toString()))
             }
+        }
         }
     }
 }

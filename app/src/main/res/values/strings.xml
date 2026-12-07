@@ -126,6 +126,7 @@
     <string name="bloom_longest">Longest %1$s</string>
     <string name="bloom_best_flow">Best flow %1$d%%</string>
     <string name="bloom_time">Time %1$s</string>
+    <string name="bloom_not_found">Not found</string>
     <string name="bloom_again">Play again</string>
     <string name="bloom_scores">Top scores</string>
     <string name="bloom_this_run">This run</string>

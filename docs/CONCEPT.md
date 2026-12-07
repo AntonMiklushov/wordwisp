@@ -142,7 +142,8 @@ Working name. A survival mode where the grid grows.
   along the HP bar; its multiplier label pops when it rises.
 - Run end: the board fades out with a low thud, then the score counts up
   beside the personal best (with a celebration when beaten), stage,
-  words, longest word, best flow, and time. The screen stays awake while
+  words, longest word, best flow, and time, and the grid words left
+  unfilled ("Not found", in grid reading order). The screen stays awake while
   a run is live. A local top-10 list keeps
   past runs with dates. Share text carries the score. All of it stays on
   the device. Bloom never affects streaks.
@@ -584,6 +585,8 @@ Candidate metrics, to be tuned against levels the owner rates:
   Bloom offers Play again.
   Daily (including the archive), Endless, and Custom results list the
   visible bonus words in the order the player found them, when present.
+  The Bloom result lists unfilled grid words in the same chip panel; a
+  defined word opens its card.
 - **Stats** shows Daily totals and streaks in four tiles, followed by a
   Monday-first calendar for the last five weeks and a solve-time histogram.
   Endless shows levels finished by tier. Bloom shows the best score and

@@ -1118,16 +1118,16 @@ internal fun PlayGame(
     if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart)
 }
 
-/** A panel that holds the bonus words as chips wrapping into rows. */
+/** A panel that holds words (bonus, or not found) as chips wrapping into rows. */
 @Composable
-private fun BonusWords(
+internal fun BonusWords(
     words: List<String>, p: Palette, modifier: Modifier, scroll: Boolean = true, wordTag: String = "bonus-word",
-    language: String, define: (String) -> Unit,
+    language: String, title: Int = R.string.bonus_words, define: (String) -> Unit,
 ) {
     val defined by definedWords(language, words)
     val panel = modifier.clip(RoundedCornerShape(20.dp)).background(p.surface)
     Column((if (scroll) panel.verticalScroll(rememberScrollState()) else panel).padding(14.dp), Arrangement.spacedBy(8.dp)) {
-        Label(stringResource(R.string.bonus_words), 17, p.ink, bold = true)
+        Label(stringResource(title), 17, p.ink, bold = true)
         if (words.isEmpty()) Label(stringResource(R.string.no_bonus_words), 15, p.muted, multiline = true)
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // A word with a definition is a button; the others keep the same size.

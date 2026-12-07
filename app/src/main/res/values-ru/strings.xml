@@ -121,6 +121,7 @@
     <string name="bloom_longest">Самое длинное слово: %1$s</string>
     <string name="bloom_best_flow">Лучший ритм %1$d%%</string>
     <string name="bloom_time">Время %1$s</string>
+    <string name="bloom_not_found">Не найдены</string>
     <string name="bloom_again">Сыграть ещё</string>
     <string name="bloom_scores">Лучшие результаты</string>
     <string name="bloom_this_run">Этот заход</string>
