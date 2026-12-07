@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -142,6 +144,23 @@ class F42UiOracleTest {
             val nodes = onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes()
             val failures = mutableListOf<String>()
             val actions = nodes.filterNot { it.isInteractiveContent(screen.route) }
+            if (screen.route == "bloom") {
+                val mislabeled = actions.filter { it.tag?.startsWith("unfound-word") == true }
+                for (node in mislabeled) failures += "${node.tag} is a screen action outside the scrolling Bloom panel"
+                val actionTop = actions.minOfOrNull { it.positionInWindow.y }
+                val heading = onAllNodes(hasText("Not found"), useUnmergedTree = true)
+                    .fetchSemanticsNodes().singleOrNull()
+                if (heading != null && actionTop != null) {
+                    val panel = checkNotNull(heading.layoutInfo.parentInfo).coordinates.boundsInWindow()
+                    val viewport = heading.bloomScrollAncestor()?.boundsInWindow
+                    if (panel.height > 0 && panel.bottom > actionTop) {
+                        failures += "Unfound panel ends at y=${panel.bottom} and overlaps the action row starting at y=$actionTop"
+                    }
+                    if (viewport == null || viewport.bottom > actionTop) {
+                        failures += "Unfound panel scroll viewport must end above the action row: $viewport vs y=$actionTop"
+                    }
+                }
+            }
             for (required in screen.required) {
                 if (nodes.none { it.tag == required && it.boundsInWindow.height > 0 }) {
                     failures += "$required missing or off-screen on entry"
@@ -180,11 +199,16 @@ class F42UiOracleTest {
 
     // All click targets are measured. Only the page actions must occupy the thumb zone.
     private fun SemanticsNode.isInteractiveContent(route: String) = when (route) {
+        "bloom" -> tag?.startsWith("unfound-word") == true && bloomScrollAncestor() != null
         "archive" -> tag?.startsWith("archive:") == true
         "settings" -> tag?.startsWith("setting:") == true || tag in listOf("about", "licences")
         "custom" -> tag?.startsWith("ecell:") == true || tag == "code-input"
         else -> tag?.startsWith("cell:") == true && generateSequence(parent) { it.parent }.any { it.tag == "result" }
     }
+
+    private fun SemanticsNode.bloomScrollAncestor() = generateSequence(parent) { it.parent }
+        .takeWhile { it.tag != "bloom-result" }
+        .firstOrNull { SemanticsProperties.VerticalScrollAxisRange in it.config }
 
     @Test
     @Config(qualifiers = "en-rUS-w390dp-h2200dp-port-notnight-mdpi")

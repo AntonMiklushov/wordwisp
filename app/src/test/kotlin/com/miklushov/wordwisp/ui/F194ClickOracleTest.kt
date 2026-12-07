@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.*
@@ -21,6 +22,8 @@ import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.time.Duration
+import kotlin.concurrent.thread
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.*
 import org.junit.Test
@@ -32,6 +35,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowAudioTrack
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.reflector.Direct
 import org.robolectric.util.reflector.ForType
 import org.robolectric.util.reflector.Reflector.reflector
@@ -82,13 +86,161 @@ class F194ClickOracleTest {
         waitForIdle()
         val actual = beats.map { (beat, index, haptics) ->
             F194Trace.clear()
-            runOnUiThread { feedback(beat, index) }
+            mainClock.autoAdvance = false
+            try {
+                runOnUiThread { feedback(beat, index) }
+                waitUntil(timeoutMillis = 5_000) { F194Trace.clips.isNotEmpty() }
+            } finally {
+                mainClock.autoAdvance = true
+            }
             mainClock.advanceTimeBy(500)
-            waitUntil(timeoutMillis = 5_000) { F194Trace.clips.isNotEmpty() }
             assertEquals("$beat haptics", haptics, F194Trace.haptics.toList())
             F194Trace.clips.toList().single()
         }
         assertEquals("Beat clip fingerprints in ${beats.map { it.first }} order", beatClips, actual)
+    }
+
+    @Test fun expiredQueuedSelectDoesNotSynthesizeOrBuild() = f101Window {
+        mainClock.autoAdvance = false
+        val gate = F194WarmupGate()
+        val blocker = UnpreparedPlayer()
+        val queued = UnpreparedPlayer()
+        F194Trace.gate = gate
+        val sender = thread { blocker.play(Beat.Grid) }
+        try {
+            assertTrue("Blocker reached its PCM write", gate.entered.await(5, TimeUnit.SECONDS))
+            F194Trace.work.clear()
+            runOnUiThread { queued.play(Beat.Select, 1) }
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            runOnUiThread { queued.play(Beat.Back, 2) }
+        } finally {
+            gate.release.countDown()
+            sender.join(5_000)
+            F194Trace.gate = null
+        }
+        try {
+            waitUntil(timeoutMillis = 5_000) { -2042576925 in F194Trace.clips }
+            val work = F194Trace.work.map { it.first }
+            assertFalse("Expired Select synthesized PCM: $work", "synthesize(Select, 1)" in work)
+            assertEquals("Only the fresh Back should build: $work", 1, work.count { it == "AudioTrack.Builder.build" })
+        } finally {
+            blocker.close()
+            queued.close()
+        }
+    }
+
+    @Test fun oneDaemonHandlesAnOrderedBurstAcrossManyPlayers() = f101Window {
+        mainClock.autoAdvance = false
+        val players = List(24) { UnpreparedPlayer() }
+        try {
+            F194Trace.clear()
+            runOnUiThread { players.forEachIndexed { i, player -> player.play(Beat.Select, 1 + i % 2) } }
+            waitUntil(timeoutMillis = 5_000) { F194Trace.clips.size == players.size }
+            assertEquals("Every crossing plays in request order", List(players.size) { selectClips[it % 2] },
+                F194Trace.clips.toList())
+            val threads = F194Trace.work.map { it.second }.toSet()
+            assertEquals("One audio thread for 24 players: $threads", 1, threads.size)
+            val worker = threads.single()
+            assertTrue("Expected an off-main daemon, saw $worker",
+                worker !== Looper.getMainLooper().thread && worker.isDaemon && worker.name == "wordwisp-audio")
+        } finally {
+            players.forEach { it.close() }
+        }
+    }
+
+    @Test fun stoppingCleansUpDuringWarmupDespiteTheQueuedClicks() = cleanupDuringWarmup(stop = true)
+
+    @Test fun disablingSoundCleansUpDuringWarmupDespiteTheQueuedClicks() = cleanupDuringWarmup(stop = false)
+
+    private fun cleanupDuringWarmup(stop: Boolean) = f101Window {
+        val gate = F194WarmupGate()
+        val blockerGate = F194WarmupGate()
+        val blocker = UnpreparedPlayer()
+        val marker = UnpreparedPlayer()
+        val enabled = mutableStateOf(true)
+        lateinit var feedback: (Beat, Int) -> Unit
+        F194Trace.clear()
+        F194Trace.gate = gate
+        setContent {
+            val callback = rememberFeedback(GameSettings(sound = enabled.value, haptics = false))
+            SideEffect { feedback = callback }
+        }
+        try {
+            assertTrue("Bank reached its first PCM write", gate.entered.await(5, TimeUnit.SECONDS))
+            runOnUiThread { feedback(Beat.Back, 2) }
+            waitUntil(timeoutMillis = 5_000) { -2042576925 in F194Trace.clips }
+            F194Trace.gate = blockerGate
+            val sender = thread { blocker.play(Beat.Grid) }
+            try {
+                assertTrue("Other player reached its PCM write", blockerGate.entered.await(5, TimeUnit.SECONDS))
+                runOnUiThread {
+                    repeat(3) { feedback(Beat.Back, 2) }
+                    if (stop) {
+                        val lifecycle = requireNotNull(activity).lifecycle as LifecycleRegistry
+                        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+                        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+                    } else enabled.value = false
+                }
+                waitForIdle()
+                assertTrue("Cleanup must stop the playing track before the worker resumes", F194Trace.playing.isEmpty())
+                assertEquals("Queued actions must still be pending at cleanup", 1, F194Trace.clips.size)
+            } finally {
+                blockerGate.release.countDown()
+                sender.join(5_000)
+            }
+            runOnUiThread { marker.play(Beat.Hint) }
+            waitUntil(timeoutMillis = 5_000) { -1773385402 in F194Trace.clips }
+            assertEquals("Canceled clicks never play after cleanup", listOf(-2042576925, -1329129598, -1773385402),
+                F194Trace.clips.toList())
+        } finally {
+            gate.release.countDown()
+            F194Trace.gate = null
+            blocker.close()
+            marker.close()
+        }
+    }
+
+    @Test fun selectThatExpiresDuringFallbackReleaseDoesNotSynthesizeOrBuild() = f101Window {
+        mainClock.autoAdvance = false
+        val player = UnpreparedPlayer()
+        val marker = UnpreparedPlayer()
+        try {
+            F194Trace.clear()
+            runOnUiThread { player.play(Beat.Grid) }
+            waitUntil(timeoutMillis = 5_000) { -1329129598 in F194Trace.clips }
+            F194Trace.work.clear()
+            val delayOnce = AtomicBoolean()
+            F194Trace.onStop = {
+                if (delayOnce.compareAndSet(false, true)) ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            }
+            runOnUiThread {
+                player.play(Beat.Select, 1)
+                marker.play(Beat.Hint)
+            }
+            waitUntil(timeoutMillis = 5_000) { -1773385402 in F194Trace.clips }
+            val work = F194Trace.work.map { it.first }
+            assertFalse("Select expired during old-track release, then still synthesized PCM: $work",
+                "synthesize(Select, 1)" in work)
+            assertEquals("Only Hint should build: $work", 1, work.count { it == "AudioTrack.Builder.build" })
+        } finally {
+            F194Trace.onStop = null
+            player.close()
+            marker.close()
+        }
+    }
+
+    private class UnpreparedPlayer {
+        private val type = Class.forName("com.miklushov.wordwisp.ui.ClickPlayer")
+        private val player = type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+
+        fun play(beat: Beat, index: Int = 0) {
+            type.getDeclaredMethod("play", Beat::class.java, Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(player, beat, index)
+        }
+
+        fun close() {
+            type.getDeclaredMethod("close").apply { isAccessible = true }.invoke(player)
+        }
     }
 
     private fun homeDrag(restart: Boolean = false, verify: (DragTrace) -> Unit) = f101Window { prefs ->
@@ -116,12 +268,13 @@ class F194ClickOracleTest {
                 assertTrue("Restarted bank reached its first off-main write",
                     gate.entered.await(5, TimeUnit.SECONDS))
             }
+            // Waiting for the worker must not age fresh crossings on the simulated clock.
+            mainClock.autoAdvance = false
             F194Trace.clear()
             slider.performTouchInput { down(Offset(24f, bottom - 16f)) }
             slider.performTouchInput { moveTo(Offset(width / 3f, bottom - 16f)) }
             if (!restart) slider.performTouchInput { moveTo(Offset(width * 2 / 3f, bottom - 16f)) }
             waitForIdle()
-            gate?.release?.countDown()
             val expectedCrossings = if (restart) 1 else 2
             waitUntil(timeoutMillis = 5_000) { F194Trace.clips.size >= expectedCrossings }
             val trace = DragTrace(F194Trace.mainWork.toList(), F194Trace.clips.toList(),
@@ -132,6 +285,7 @@ class F194ClickOracleTest {
             assertEquals("Releasing after the final crossing adds no click", trace.clips, F194Trace.clips.toList())
             assertEquals("Releasing after the final crossing adds no haptic", trace.haptics, F194Trace.haptics.toList())
         } finally {
+            mainClock.autoAdvance = true
             gate?.release?.countDown()
             F194Trace.gate = null
         }
@@ -165,12 +319,17 @@ internal class F194WarmupGate {
 }
 
 internal object F194Trace {
+    val work = ConcurrentLinkedQueue<Pair<String, Thread>>()
+    val playing = java.util.concurrent.ConcurrentHashMap.newKeySet<F194Track>()
+    @Volatile var onStop: (() -> Unit)? = null
     val clips = ConcurrentLinkedQueue<Int>()
     val mainWork = ConcurrentLinkedQueue<String>()
     val haptics = ConcurrentLinkedQueue<Int>()
     @Volatile var gate: F194WarmupGate? = null
 
     fun clear() {
+        work.clear()
+        playing.clear()
         clips.clear()
         mainWork.clear()
         haptics.clear()
@@ -179,6 +338,7 @@ internal object F194Trace {
     fun onMain() = Thread.currentThread() === Looper.getMainLooper().thread
 
     fun audio(operation: String) {
+        work += operation to Thread.currentThread()
         if (onMain()) mainWork += operation
     }
 }
@@ -214,10 +374,15 @@ internal class F194Track : ShadowAudioTrack() {
 
     @Implementation override fun play() {
         F194Trace.audio("AudioTrack.play")
+        F194Trace.playing += this
         F194Trace.clips += checkNotNull(fingerprint) { "Playback without PCM" }
     }
 
-    @Implementation fun stop() = F194Trace.audio("AudioTrack.stop")
+    @Implementation fun stop() {
+        F194Trace.audio("AudioTrack.stop")
+        F194Trace.playing -= this
+        F194Trace.onStop?.invoke()
+    }
 
     @Implementation fun reloadStaticData(): Int {
         F194Trace.audio("AudioTrack.reloadStaticData")

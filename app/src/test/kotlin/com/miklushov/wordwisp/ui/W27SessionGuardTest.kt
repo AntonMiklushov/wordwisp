@@ -30,7 +30,6 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -108,7 +107,9 @@ class W27SessionGuardTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitUntilAtLeastOneExists(hasTestTag("home-screen"), timeoutMillis = 10_000)
             onNodeWithTag("daily", useUnmergedTree = true).performClick()
-            runOnIdle { assertTrue("The first Home action requests sound", F55AudioTrackShadow.plays.isNotEmpty()) }
+            waitUntil("The first Home action plays sound", timeoutMillis = 5_000) {
+                F55AudioTrackShadow.plays.isNotEmpty()
+            }
         }
     }
 }

@@ -164,10 +164,21 @@ class F195BloomUnsolvedTest {
         }
     }
 
-    @Test fun panelChangesVisiblyBetweenFirstResultFrameAndSettledEntrance() = f101Window { prefs ->
-        val engine = context.assets.readEngine("en")
-        val run = opening(engine, wall)
-        save(ProgressStore(prefs), expire(run))
+    @Test fun englishPanelWrapsAndAnimatesAt320DpWithLargeText() =
+        narrowPanel("en", english, listOf("triangle", "integral", "altering", "relating"))
+
+    @Test fun russianPanelWrapsAndAnimatesAt320DpWithLargeText() =
+        narrowPanel("ru", russian, listOf("картина", "картин", "крантик", "нитка"))
+
+    private fun narrowPanel(language: String, heading: String, words: List<String>) = f101Window(
+        F101Window(320, 640, 1.3f, language)
+    ) { prefs ->
+        val engine = context.assets.readEngine(language)
+        val start = opening(engine, wall)
+        val run = start.copy(stage = start.stage.copy(words = words.mapIndexed { row, word ->
+            Placed(word, row, 0, 0)
+        }))
+        save(ProgressStore(prefs, language), expire(run))
         mainClock.autoAdvance = false
         setContent { App(engine, prefs, { launchDate }, { wall }, { 0L }, { null }) }
         waitUntil("first Bloom result frame", 10_000) {
@@ -175,8 +186,8 @@ class F195BloomUnsolvedTest {
         }
         // Semantic visibility alone cannot see the alpha of the result's graphics layer.
         val expected = expectedUnsolved(run)
-        val labels = listOf(english, expected.first())
-        val nodes = labels.map { onNode(inResult and hasText(it, ignoreCase = true), useUnmergedTree = true) }
+        val animatedLabels = listOf(heading, expected.first())
+        val nodes = animatedLabels.map { onNode(inResult and hasText(it, ignoreCase = true), useUnmergedTree = true) }
         fun contrast(node: SemanticsNodeInteraction): Float {
             if (!node.isDisplayed()) return 0f
             val image = node.captureToImage().toPixelMap()
@@ -189,9 +200,16 @@ class F195BloomUnsolvedTest {
             nodes.map(::contrast)
         }
         mainClock.advanceTimeBy(500)
-        assertPanel("settled entrance", english, expected)
+        assertPanel("settled entrance", heading, expected)
+        val chips = checkNotNull(panelChips(heading, expected))
+        assertTrue("Chips should wrap at 320 dp: ${chips.map { it.positionInRoot }}",
+            chips.map { it.positionInRoot.y }.distinct().size > 1)
+        chips.forEach { chip ->
+            assertTrue("Chip is outside the 320 dp window: ${labels(chip)} at ${chip.positionInRoot}",
+                chip.positionInRoot.x >= 0 && chip.positionInRoot.x + chip.size.width <= 320)
+        }
         val settled = nodes.map(::contrast)
-        for ((index, label) in labels.withIndex()) {
+        for ((index, label) in animatedLabels.withIndex()) {
             val samples = during.map { it[index] }
             val final = settled[index]
             assertTrue("'$label' should have visible ink at rest, contrast=$final", final > .1f)

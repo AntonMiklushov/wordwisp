@@ -612,6 +612,6 @@ class F55AudioTrackShadow : ShadowAudioTrack() {
     }
 
     companion object {
-        val plays = mutableListOf<AudioTrack>()
+        val plays = java.util.concurrent.CopyOnWriteArrayList<AudioTrack>()
     }
 }
