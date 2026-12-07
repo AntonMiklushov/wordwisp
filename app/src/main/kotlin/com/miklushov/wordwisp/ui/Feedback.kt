@@ -2,12 +2,14 @@ package com.miklushov.wordwisp.ui
 
 import android.media.*
 import android.os.Build
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants as Haptic
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Executors
 import kotlinx.coroutines.*
 import kotlin.math.*
 import kotlin.random.Random
@@ -71,6 +73,8 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
 }
 
 private class ClickPlayer {
+    // One thread keeps clicks in order; prepare stays off it so a first tap never waits for the bank.
+    private val audio = Executors.newSingleThreadExecutor()
     private var bank = emptyMap<Beat, List<AudioTrack?>>()
     private var fallback: AudioTrack? = null
     private val allocated = mutableSetOf<AudioTrack>()
@@ -87,8 +91,13 @@ private class ClickPlayer {
         }
     }
 
-    @Synchronized
     fun play(beat: Beat, index: Int) {
+        val asked = SystemClock.uptimeMillis()
+        audio.execute { start(beat, index, asked) }
+    }
+
+    @Synchronized
+    private fun start(beat: Beat, index: Int, asked: Long) {
         if (closed) return
         val clips = bank[beat]
         val track = if (clips != null) clips[index.coerceIn(0, clips.lastIndex)] else {
@@ -96,6 +105,8 @@ private class ClickPlayer {
             // The first tap can arrive before the asynchronous bank is ready.
             loadClip(synthesize(beat, index.coerceIn(0, 7)), immediate = true).also { fallback = it }
         } ?: return
+        // A late select tick would be noticed, whether the queue or the fallback build delayed it.
+        if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
         runCatching {
             track.stop()
             track.reloadStaticData()
@@ -103,9 +114,11 @@ private class ClickPlayer {
         }
     }
 
+    // Releases before returning: nothing may still play or stay allocated after ON_STOP.
     @Synchronized
     fun close() {
         closed = true
+        audio.shutdown()
         allocated.forEach(AudioTrack::stopAndRelease)
         allocated.clear()
         fallback = null
