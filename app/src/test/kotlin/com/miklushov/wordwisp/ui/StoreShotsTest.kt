@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
@@ -60,11 +59,7 @@ class StoreShotsTest(private val locale: String) {
     private val endlessKey = "endless:MEDIUM:23"
     private val settings = GameSettings(theme = "light", sound = false, haptics = false)
 
-    // 640 dp is too short for all of Home: scroll the header out whole, so that the slider shows and nothing is cut at the top.
-    @Test fun home() = phone("01-home", "home-screen", act = {
-        val top = onNodeWithTag("daily-card", true).fetchSemanticsNode().boundsInRoot.top
-        onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, top - 8 * 3) }
-    }) { engine, store ->
+    @Test fun home() = phone("01-home", "home-screen") { engine, store ->
         val daily = store.daily(engine, Tier.MEDIUM, day, dailyKey)
         store.markPlayed(day, Tier.MEDIUM)
         val found = daily.words.take(3).flatMap { it.cells() }.toSet()
@@ -113,7 +108,7 @@ class StoreShotsTest(private val locale: String) {
     private fun phone(
         name: String, tag: String, act: ComposeUiTest.(ProgressStore) -> Unit = {},
         seed: suspend (Engine, ProgressStore) -> Unit,
-    ) = shot("phoneScreenshots/$name.png", "w360dp-h640dp-port-notnight-xxhdpi", 1080, 1920) { engine, write ->
+    ) = shot("phoneScreenshots/$name.png", "w400dp-h800dp-port-notnight-432dpi", 1080, 2160) { engine, write ->
         val prefs = requireNotNull(activity).getSharedPreferences("store-shot", Context.MODE_PRIVATE)
         check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language)
             .putBoolean("tutorial-done", true).putLong(ENDLESS_SALT_KEY, 7)
