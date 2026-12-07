@@ -99,6 +99,7 @@ private class ClickPlayer {
     @Synchronized
     private fun start(beat: Beat, index: Int, asked: Long) {
         if (closed) return
+        if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
         val clips = bank[beat]
         val track = if (clips != null) clips[index.coerceIn(0, clips.lastIndex)] else {
             fallback?.let(::release)
