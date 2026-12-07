@@ -393,6 +393,8 @@ internal class ProgressStore(
             prefs.contains("${languagePrefix}result:$key")
 
     private fun savedChaotic(key: String) = read("level:$key") { JSONArray(it).optBoolean(CHAOTIC_FIELD) }
+    // An unstarted Endless draft made under the other switch is made again by endless().
+    internal fun stale(key: String) = key.startsWith("endless:") && !hasStarted(prefix, key) && savedChaotic(key) == !chaos()
     fun level(key: String) = savedLevel(key)?.takeIf { it.belongs(key) }
     suspend fun endless(engine: Engine, tier: Tier, index: Int): Level {
         val key = "endless:${tier.name}:$index"
@@ -400,7 +402,7 @@ internal class ProgressStore(
         // The salt comes first: making it drops unsalted drafts. A draft made under the other switch is made again.
         val before = {
             endlessSalt()
-            if (savedChaotic(key) == !chaotic && !hasStarted(prefix, key)) prefs.edit().remove(prefKey("level:$key")).apply()
+            if (stale(key)) prefs.edit().remove(prefKey("level:$key")).apply()
         }
         return board(key, before = before, chaotic = chaotic) { engine.endless(tier, index, endlessSalt(), chaotic) }
     }

@@ -320,7 +320,7 @@ private fun PuzzleScreen(
     // A Daily route names its tier unless it is the weekday's own.
     val dailyTier = if (calendar) parts.getOrNull(2)?.let(Tier::valueOf) ?: weekdayTier(index) else Tier.MEDIUM
     val progressKey = if (day != null) "daily:${dailyId(index, dailyTier)}" else route
-    val cached = remember { store.level(progressKey) }
+    val cached = remember { store.level(progressKey).takeIf { !store.stale(progressKey) } }
     val loaded by load(engine, Dispatchers.Default, initial = cached, onLoaded = onLoaded@{ level ->
         // A board that arrives after the player has left, before this page is gone, saves nothing.
         if (!current()) return@onLoaded
