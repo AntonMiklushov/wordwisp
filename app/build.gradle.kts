@@ -16,8 +16,8 @@ android {
         applicationId = "com.miklushov.wordwisp"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "0.7.1"
+        versionCode = 16
+        versionName = "0.7.2"
     }
 
     // "wordwisp" holds the app certificate, "wordwisp.upload" the separate Play upload key.

@@ -1,0 +1,1 @@
+The end of a Bloom run lists the words you did not find; tap one for its definition. The difficulty slider no longer stutters at each click.
