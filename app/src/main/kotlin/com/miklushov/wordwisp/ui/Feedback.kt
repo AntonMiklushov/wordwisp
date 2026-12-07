@@ -72,9 +72,10 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
     }
 }
 
+// One shared daemon thread keeps clicks in order for every player; prepare stays off it so a first tap never waits for the bank.
+private val audio by lazy { Executors.newSingleThreadExecutor { Thread(it, "wordwisp-audio").apply { isDaemon = true } } }
+
 private class ClickPlayer {
-    // One thread keeps clicks in order; prepare stays off it so a first tap never waits for the bank.
-    private val audio = Executors.newSingleThreadExecutor()
     private var bank = emptyMap<Beat, List<AudioTrack?>>()
     private var fallback: AudioTrack? = null
     private val allocated = mutableSetOf<AudioTrack>()
@@ -119,7 +120,6 @@ private class ClickPlayer {
     @Synchronized
     fun close() {
         closed = true
-        audio.shutdown()
         allocated.forEach(AudioTrack::stopAndRelease)
         allocated.clear()
         fallback = null
