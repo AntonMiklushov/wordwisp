@@ -119,24 +119,32 @@ class F189ColdLaunchTest {
         return wheel to nodes("cell:").map(::tag).toSortedSet()
     }
 
-    @Test fun coldLaunchKeepsBothUnexpiredChaoticBloomRuns() = runBlocking {
-        val prefs = app.getSharedPreferences("f189-bloom-main", MODE_PRIVATE)
-        val bloom = app.getSharedPreferences("f189-bloom-checkpoints", MODE_PRIVATE)
-        check(prefs.edit().clear().commit() && bloom.edit().clear().commit())
-        val languages = listOf("en", "ru")
-        val stores = languages.associateWith { ProgressStore(prefs, it, bloom) }
-        stores.getValue("en").saveSettings(GameSettings(chaos = true))
-        val runs = languages.associateWith { language ->
-            val run = BloomRun.start(app.assets.readEngine(language), 104L, stamp.wall, Tier.HARD, true)
-            checkNotNull(stores.getValue(language).saveBloom(BloomSave(run, stamp), false, null))
-            run.seed
+    @Test fun coldLaunchTreatsUnexpiredBloomRunsTheSameInBothModes() = runBlocking {
+        suspend fun coldLaunch(chaotic: Boolean) = run {
+            val prefs = app.getSharedPreferences("f189-bloom-main", MODE_PRIVATE)
+            val bloom = app.getSharedPreferences("f189-bloom-checkpoints", MODE_PRIVATE)
+            check(prefs.edit().clear().commit() && bloom.edit().clear().commit())
+            val stores = listOf("en", "ru").associateWith { ProgressStore(prefs, it, bloom) }
+            fun scores() = stores.mapValues { (_, store) -> Tier.entries.map(store::bloomScores) }
+            for ((language, store) in stores) {
+                val engine = app.assets.readEngine(language)
+                val run = BloomRun.start(engine, 104L, stamp.wall, Tier.HARD, chaotic).copy(score = 315)
+                val prior = run.copy(seed = 103L, score = if (language == "en") 125 else 225, hp = 0.0, ended = stamp.wall)
+                checkNotNull(store.saveBloom(BloomSave(prior, stamp), true, null))
+                checkNotNull(store.saveBloom(BloomSave(run, stamp), false, null))
+                check(store.bloom()?.run == run && run.advance(stamp.wall).ended == null)
+            }
+            val history = scores()
+            ProgressStore.closeSession(prefs, bloom, "en") { stamp }
+            val checkpoints = bloom.all.keys.filter { it.substringAfterLast(':') in setOf("bloom-run", "bloom-confirmed") }.toSortedSet()
+            val after = scores()
+            println("Bloom cold launch chaos=$chaotic: scores=$after, checkpoints=$checkpoints")
+            Triple(history, after, checkpoints)
         }
-        stores.getValue("en").saveSettings(GameSettings(chaos = false))
 
-        ProgressStore.closeSession(prefs, bloom, "en") { stamp }
-        val restored = languages.associateWith { language ->
-            ProgressStore(prefs, language, bloom).bloom()?.run?.seed
-        }
-        assertEquals("unexpired chaotic Bloom runs after cold launch while off", runs, restored)
+        val normal = coldLaunch(false)
+        assertEquals("D2 keeps the existing scores", normal.first, normal.second)
+        assertEquals("D2 drops live checkpoints", emptySet<String>(), normal.third)
+        assertEquals("Unexpired chaotic and normal runs have identical cold-launch outcomes", normal, coldLaunch(true))
     }
 }
