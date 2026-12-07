@@ -79,6 +79,8 @@
     <string name="chaos_warning">Word filtering is greatly relaxed: swear words and insults may appear.</string>
     <string name="chaos_turn_on">Turn on</string>
     <string name="chaos_cancel">Cancel</string>
+    <string name="chaos_unavailable">Not available in the Google Play version</string>
+    <string name="code_unavailable">This grid code is unavailable in this version.</string>
     <string name="off">Off</string>
     <string name="next">Next</string>
     <string name="share">Share</string>

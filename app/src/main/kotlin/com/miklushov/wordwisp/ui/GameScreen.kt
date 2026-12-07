@@ -61,6 +61,7 @@ import androidx.lifecycle.*
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.miklushov.wordwisp.*
+import com.miklushov.wordwisp.BuildConfig
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.*
 import java.time.LocalDate
@@ -465,7 +466,7 @@ private fun PuzzleScreen(
                         if (code != null) {
                             val shared = level.shareCode(code)
                             ShareMenu(palette, stringResource(R.string.custom_share, squares, total,
-                                counts.joinToString(" · "), shared, SOURCE_URL))
+                                counts.joinToString(" · "), shared, BuildConfig.STORE_URL))
                             ShareMenu(palette, codeMessage(shared), code = true, main = false)
                         } else {
                             val tail = counts + pluralStringResource(R.plurals.share_streak, solved.streak, solved.streak)
@@ -686,7 +687,7 @@ private fun Loading(message: Int, failure: Throwable?, leaving: Boolean) {
 internal fun Long.minutesSeconds() = "${this / 60}:${(this % 60).toString().padStart(2, '0')}"
 
 @Composable
-internal fun codeMessage(code: String) = stringResource(R.string.grid_code_share, code, SOURCE_URL)
+internal fun codeMessage(code: String) = stringResource(R.string.grid_code_share, code, BuildConfig.STORE_URL)
 
 @Composable
 internal fun ShareMenu(p: Palette, text: String, code: Boolean = false, main: Boolean = true) {

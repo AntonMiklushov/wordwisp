@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.miklushov.wordwisp.BuildConfig
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.dailyId
@@ -53,7 +55,7 @@ internal val Palette.tileDetail get() = lerp(muted, ink, .25f)
 private data class Setting(
     val tag: String, val label: Int, val checked: Boolean? = null,
     val value: Int? = checked?.let { if (it) R.string.on else R.string.off },
-    val onClick: () -> Unit,
+    val enabled: Boolean = true, val onClick: () -> Unit,
 )
 
 @Composable
@@ -103,7 +105,7 @@ internal fun SettingsScreen(
                 value = if (language == "ru") R.string.russian else R.string.english) {
                 chooseLanguage(if (language == "ru") "en" else "ru")
             },
-            Setting("chaos", R.string.chaos_mode, settings.chaos) {
+            Setting("chaos", R.string.chaos_mode, settings.chaos, enabled = BuildConfig.CHAOS) {
                 if (settings.chaos) update(settings.copy(chaos = false))
                 else { confirm.mounted = true; confirm.open = true }
             },
@@ -123,8 +125,9 @@ internal fun SettingsScreen(
                     }
                 }
                 CompositionLocalProvider(LocalFeedback provides if (on == false && control.tag != "chaos") turnOnFeedback else feedback) {
-                    PageTile(modifier.then(tileHeight).then(semantics), "setting:${control.tag}", control.tag,
-                        background, glyph, padding = 12, iconSize = 28, onClick = control.onClick) {
+                    PageTile(modifier.then(tileHeight).then(semantics).alpha(if (control.enabled) 1f else .6f),
+                        "setting:${control.tag}", control.tag, background, glyph, padding = 12, iconSize = 28,
+                        enabled = control.enabled, onClick = control.onClick) {
                         Label(stringResource(control.label), titleSize, p.ink, bold = true, multiline = true)
                         if (value != null) Box(Modifier.clearAndSetSemantics {}) {
                             if (on == null) Label(value, 13, p.tileDetail, multiline = true)
@@ -134,6 +137,12 @@ internal fun SettingsScreen(
                         } else Spacer(Modifier.height(16.dp * scale))
                     }
                 }
+            }
+            // The chaos tile is last, so the note takes the last column, right under it.
+            if (!BuildConfig.CHAOS) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(tileGap)) {
+                repeat(columns - 1) { Spacer(Modifier.weight(1f)) }
+                Label(stringResource(R.string.chaos_unavailable), 13, p.tileDetail, Modifier.weight(1f),
+                    multiline = true, textAlign = TextAlign.Center)
             }
             Spacer(Modifier.height(20.dp))
             // How to play, About and Licences: one row of three.
@@ -264,10 +273,10 @@ private fun PageTileRows(count: Int, columns: Int, tile: @Composable (Int, Modif
 @Composable
 private fun PageTile(
     modifier: Modifier, tag: String, icon: String, fill: Color,
-    glyph: Color, padding: Int, iconSize: Int, mark: Color? = null, onClick: () -> Unit,
+    glyph: Color, padding: Int, iconSize: Int, mark: Color? = null, enabled: Boolean = true, onClick: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.menuClick(tag, onClick = onClick).background(fill, homeTileShape).drawBehind {
+    Column(modifier.menuClick(tag, enabled, onClick).background(fill, homeTileShape).drawBehind {
         // A dot in the corner: solved, but at another difficulty.
         if (mark != null) drawCircle(mark, 5.dp.toPx(), Offset(size.width - 16.dp.toPx(), 16.dp.toPx()))
     }.padding(padding.dp),

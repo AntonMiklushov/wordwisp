@@ -17,10 +17,11 @@ is on a `noexec` mount.
 ```sh
 export JAVA_HOME=/home/admin/toolchain/jdk-17
 export ANDROID_HOME=/home/admin/toolchain/android-sdk
-sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run :tools:test :app:testDebugUnitTest
+sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run :tools:test :app:testFdroidDebugUnitTest :app:testPlayDebugUnitTest
 ```
 
-The debug APK is generated in `app/build/outputs/apk/debug/`. On a fresh clone,
+The debug APKs are generated in `app/build/outputs/apk/fdroid/debug/` and
+`app/build/outputs/apk/play/debug/`. On a fresh clone,
 run `python3 -B design/russian/fetch.py` once before `:tools:run`; it downloads
 the Russian sources (see `design/russian/README.md`).
 
@@ -35,14 +36,19 @@ in your user Gradle properties. Use absolute paths outside the checkout for
 the keystore and the single-line password file. The key and keystore share
 that password. Builds with all three properties unset produce an unsigned APK.
 
+There are two store flavors. The properties above sign `fdroid` (F-Droid and
+GitHub). The `play` bundle (`:app:bundlePlayRelease`) is signed only with the
+separate upload key in `wordwisp.upload.storeFile`, `.passwordFile` and
+`.keyAlias`; otherwise it is unsigned.
+
 Build from a clean release commit with the SDK and JDK configured as above
 and apksigcopier on your PATH. [apksigcopier](https://github.com/obfusk/apksigcopier)
 
 ```sh
 version=0.5.0
-sh ./gradlew --no-daemon :app:assembleRelease
-apk="app/build/outputs/apk/release/wordwisp-$version.apk"
-cp app/build/outputs/apk/release/app-release.apk "$apk"
+sh ./gradlew --no-daemon :app:assembleFdroidRelease
+apk="app/build/outputs/apk/fdroid/release/wordwisp-$version.apk"
+cp app/build/outputs/apk/fdroid/release/app-fdroid-release.apk "$apk"
 sh tools/repro-check.sh "$apk"
 git tag -a "v$version" -m "Wordwisp $version"
 git push origin "v$version"

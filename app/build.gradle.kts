@@ -20,21 +20,38 @@ android {
         versionName = "0.6.5"
     }
 
-    val releaseStore = providers.gradleProperty("wordwisp.storeFile").orNull?.takeIf { it.isNotBlank() }
-    val releasePassword = providers.gradleProperty("wordwisp.passwordFile").orNull?.takeIf { it.isNotBlank() }
-    val releaseAlias = providers.gradleProperty("wordwisp.keyAlias").orNull?.takeIf { it.isNotBlank() }
-    val releaseSigning = listOf(releaseStore, releasePassword, releaseAlias)
-    require(releaseSigning.all { it == null } || releaseSigning.none { it == null }) {
-        "Set all three Wordwisp release signing properties or leave all three unset."
-    }
-    if (releaseStore != null && releasePassword != null && releaseAlias != null) {
-        signingConfigs.create("release") {
-            storeFile = file(releaseStore)
-            storePassword = providers.fileContents(layout.projectDirectory.file(releasePassword))
+    // "wordwisp" holds the app certificate, "wordwisp.upload" the separate Play upload key.
+    fun signing(name: String, prefix: String): com.android.build.api.dsl.ApkSigningConfig? {
+        val (store, password, alias) = listOf("storeFile", "passwordFile", "keyAlias")
+            .map { key -> providers.gradleProperty("$prefix.$key").orNull?.takeIf { it.isNotBlank() } }
+        if (store == null && password == null && alias == null) return null
+        require(store != null && password != null && alias != null) {
+            "Set all three $prefix signing properties or leave all three unset."
+        }
+        return signingConfigs.create(name) {
+            storeFile = file(store)
+            storePassword = providers.fileContents(layout.projectDirectory.file(password))
                 .asText.get().trimEnd('\r', '\n')
-            keyAlias = releaseAlias
+            keyAlias = alias
             keyPassword = storePassword
             enableV1Signing = false
+        }
+    }
+
+    // Signing is per store, so the release build type sets none.
+    flavorDimensions += "store"
+    productFlavors {
+        create("fdroid") {
+            dimension = "store"
+            signingConfig = signing("release", "wordwisp")
+            buildConfigField("boolean", "CHAOS", "true")
+            buildConfigField("String", "STORE_URL", "\"https://github.com/AntonMiklushov/wordwisp/releases\"")
+        }
+        create("play") {
+            dimension = "store"
+            signingConfig = signing("upload", "wordwisp.upload")
+            buildConfigField("boolean", "CHAOS", "false")
+            buildConfigField("String", "STORE_URL", "\"https://play.google.com/store/apps/details?id=com.miklushov.wordwisp\"")
         }
     }
 
@@ -44,12 +61,12 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             vcsInfo { include = false }
-            signingConfig = signingConfigs.findByName("release")
         }
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

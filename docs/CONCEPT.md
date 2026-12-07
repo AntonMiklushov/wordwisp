@@ -596,6 +596,10 @@ Candidate metrics, to be tuned against levels the owner rates:
 - **Settings:** two columns of pastel tiles show tap mode, sound, haptics,
   theme, language, and their current values, alongside How to play. About
   and Licences sit below in smaller tiles, with Home pinned at the bottom.
+- **Store builds:** `fdroid` (F-Droid, GitHub) has chaotic mode. `play`
+  (Google Play) shows its switch off and disabled with a note, makes only
+  normal boards, and never shows chaotic ones saved by an `fdroid` install.
+  Custom shares link to the build's own store page.
 - **About:** version, licence identifier and the [source code repository](https://github.com/AntonMiklushov/wordwisp).
   The Source code action opens the link in the browser.
 

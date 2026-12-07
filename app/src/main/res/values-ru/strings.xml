@@ -74,6 +74,8 @@
     <string name="chaos_warning">Смысловая фильтрация сильно ослаблена: могут попадаться ругательства и оскорбления.</string>
     <string name="chaos_turn_on">Включить</string>
     <string name="chaos_cancel">Отмена</string>
+    <string name="chaos_unavailable">Недоступно в версии из Google Play</string>
+    <string name="code_unavailable">Этот код сетки недоступен в этой версии.</string>
     <string name="off">Выкл.</string>
     <string name="next">Далее</string>
     <string name="share">Поделиться</string>

@@ -338,7 +338,7 @@ internal class ProgressStore(
         prefs.getBoolean("haptics", true), prefs.getString("theme", "system") ?: "system", chaos())
 
     /** Chaotic mode: the chaos words may appear on Endless, Custom and Bloom boards. */
-    fun chaos() = prefs.getBoolean(CHAOS_KEY, false)
+    fun chaos() = BuildConfig.CHAOS && prefs.getBoolean(CHAOS_KEY, false)
 
     fun difficulty() = Tier.entries.firstOrNull { it.name == prefs.getString(DIFFICULTY_KEY, null) } ?: Tier.MEDIUM
 
@@ -347,7 +347,9 @@ internal class ProgressStore(
 
     fun saveSettings(settings: GameSettings) = prefs.edit().putBoolean("tapMode", settings.tapMode)
         .putBoolean("sound", settings.sound).putBoolean("haptics", settings.haptics)
-        .putString("theme", settings.theme).putBoolean(CHAOS_KEY, settings.chaos).apply()
+        .putString("theme", settings.theme)
+        // A build without chaos keeps the stored switch for one that has it.
+        .apply { if (BuildConfig.CHAOS) putBoolean(CHAOS_KEY, settings.chaos) }.apply()
 
     fun editorShape() = array("custom-editor:shape") { cells().toSet() }
     fun saveEditorShape(shape: Set<Cell>) = prefs.edit()
@@ -357,7 +359,8 @@ internal class ProgressStore(
     fun editorCode() = read("custom-editor:code") { it }.orEmpty()
     fun saveEditorCode(code: String) = prefs.edit().putString(prefKey("custom-editor:code"), code).apply()
     fun editorFill() = array("custom-editor:fill") {
-        getJSONArray(0).takeIf { it.currentVersion() }?.let { it.level() to getString(1) }
+        getJSONArray(0).takeIf { it.currentVersion() && allowedChaos(chaoticCode(getString(1))) }
+            ?.let { it.level() to getString(1) }
     }
     fun saveEditorFill(fill: Pair<Level, String>?) = prefs.edit().apply {
         if (fill == null) remove(prefKey("custom-editor:fill"))
@@ -396,7 +399,8 @@ internal class ProgressStore(
 
     // Custom share codes can intentionally open a board in another language.
     private fun Level.belongs(key: String) =
-        !otherVersion(key) && (key.startsWith("custom:") || wheel.matchesAlphabet())
+        !otherVersion(key) && allowedChaos(savedChaotic(key) == true) &&
+            (key.startsWith("custom:") || wheel.matchesAlphabet())
     private fun savedLevel(key: String) = array("level:$key", JSONArray::level)
     private fun hasStarted(languagePrefix: String, key: String): Boolean =
         prefs.contains("${languagePrefix}progress:$key") || prefs.contains("${languagePrefix}elapsed:$key") ||
@@ -566,7 +570,8 @@ internal class ProgressStore(
     private fun decodeBloom(text: String?) =
         decodeArray(text) { bloomSave().takeIf { it.run.stage.wheel.matchesAlphabet() } }
 
-    private fun bloomSnapshot(key: String) = decodeBloom(bloomValue(key))
+    // Not in decodeBloom: a cold start still banks the score of a drained chaotic run.
+    private fun bloomSnapshot(key: String) = decodeBloom(bloomValue(key))?.takeIf { allowedChaos(it.run.chaotic) }
     private fun bloomValue(key: String) = runCatching { bloomFile.getString(prefKey(key), null) }.getOrNull()
 
     private fun savedBloom(): BloomSave? {
@@ -784,6 +789,9 @@ internal fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1),
 private const val CHAOTIC_FIELD = 10
 internal fun Level.encode(chaotic: Boolean = false) = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),
     JSONArray(autoFound), difficulty, step, ops, GEN_VERSION, *(if (chaotic) arrayOf(true) else emptyArray())).toString()
+
+/** The one gate for saved chaotic data: a build without chaos neither shows nor resumes it. */
+internal fun allowedChaos(chaotic: Boolean) = BuildConfig.CHAOS || !chaotic
 
 internal fun chaoticCode(code: String) = runCatching { ShareCode.decode(code).chaotic }.getOrDefault(false)
 

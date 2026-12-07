@@ -30,6 +30,8 @@ import androidx.compose.ui.res.stringResource
 import com.miklushov.wordwisp.EngineAssets
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
+import com.miklushov.wordwisp.allowedChaos
+import com.miklushov.wordwisp.chaoticCode
 import com.miklushov.wordwisp.encode
 import com.miklushov.wordwisp.level
 import com.miklushov.wordwisp.pack
@@ -50,7 +52,7 @@ private val editorShapeSaver = listSaver<Set<Cell>, Int>(
 
 private val editorFillSaver = Saver<Pair<Level, String>?, List<String>>(
     save = { it?.let { (level, code) -> listOf(level.encode(), code) } },
-    restore = { JSONArray(it[0]).level() to it[1] },
+    restore = { saved -> (JSONArray(saved[0]).level() to saved[1]).takeIf { allowedChaos(chaoticCode(it.second)) } },
 )
 
 @Composable
@@ -197,6 +199,8 @@ internal fun CustomScreen(
                     if (decoded == null) codeError = resources.getString(R.string.invalid_code)
                     else if (!ShareCode.isCurrent(decoded))
                         codeError = resources.getString(R.string.old_code)
+                    else if (!allowedChaos(decoded.chaotic))
+                        codeError = resources.getString(R.string.code_unavailable)
                     else if (decoded.chaotic && !chaos) {
                         pending = decoded
                         confirm.mounted = true

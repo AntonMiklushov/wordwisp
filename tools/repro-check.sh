@@ -22,12 +22,12 @@ for copy in first independently-rebuilt; do
     tar -C "$work/$copy" -xf "$work/source.tar"
     (
         cd "$work/$copy"
-        sh ./gradlew --offline --no-daemon --no-build-cache :app:assembleRelease \
+        sh ./gradlew --offline --no-daemon --no-build-cache :app:assembleFdroidRelease \
             -Pwordwisp.storeFile= -Pwordwisp.passwordFile= -Pwordwisp.keyAlias=
     )
 done
 
-apk=app/build/outputs/apk/release/app-release-unsigned.apk
+apk=app/build/outputs/apk/fdroid/release/app-fdroid-release-unsigned.apk
 first="$work/first/$apk"
 second="$work/independently-rebuilt/$apk"
 sha256sum "$first" "$second"
