@@ -88,7 +88,7 @@ class F131CustomShareOracleTest {
         val n = fixture.level.words.size
         val fraction = Regex("(?<!\\d)$n\\s*/\\s*$n(?!\\d)")
         assertTrue("$language result must say $n/$n: $message", fraction.containsMatchIn(message))
-        val counts = fraction.replace(message.replace(fixture.code, "").replace(url, ""), "")
+        val counts = fraction.replace(message.replace(fixture.code, "").replace(expectedCustomShareUrl(), ""), "")
         for (count in listOf(1, 2)) {
             assertTrue("$language result must include the hint (1) and bonus (2) counts: $message",
                 Regex("(?<!\\d)$count(?!\\d)").containsMatchIn(counts))
@@ -104,7 +104,7 @@ class F131CustomShareOracleTest {
         }
 
     private fun assertShareInstructions(fixture: Fixture, message: String) {
-        val expected = listOf(fixture.code, fixture.label(R.string.custom_grid), fixture.label(R.string.import_code), url)
+        val expected = listOf(fixture.code, fixture.label(R.string.custom_grid), fixture.label(R.string.import_code), expectedCustomShareUrl())
         val missing = expected.filterNot { it in message }
         assertTrue("${fixture.language} share payload is missing $missing. ACTION_SEND EXTRA_TEXT was <$message>",
             missing.isEmpty())

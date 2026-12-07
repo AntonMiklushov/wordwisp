@@ -92,7 +92,7 @@ class F135ShareCopyOracleTest {
                 return@runAndroidComposeUiTest
             }
 
-            val url = "https://github.com/AntonMiklushov/wordwisp"
+            val url = expectedCustomShareUrl()
             val codeCopy = if (language == "ru") """
                 Код сетки Wordwisp: $code
                 В Wordwisp откройте «Своя сетка» → «Открыть» и вставьте это сообщение.
