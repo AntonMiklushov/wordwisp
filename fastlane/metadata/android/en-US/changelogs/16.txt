@@ -1,1 +1,1 @@
-The end of a Bloom run lists the words you did not find; tap one for its definition. The difficulty slider no longer stutters at each click.
+The end of a Bloom run lists the words you did not find; tap one for its definition. The difficulty slider's click sounds now play in the background, to reduce stutter while dragging.
