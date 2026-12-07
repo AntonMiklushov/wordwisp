@@ -104,7 +104,8 @@ private class ClickPlayer {
         val clips = bank[beat]
         val track = if (clips != null) clips[index.coerceIn(0, clips.lastIndex)] else {
             fallback?.let(::release)
-            // The first tap can arrive before the asynchronous bank is ready.
+            // Release may take a Select tick past 100 ms; recheck before synthesis. The first tap can arrive before the asynchronous bank is ready.
+            if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
             loadClip(synthesize(beat, index.coerceIn(0, 7)), immediate = true).also { fallback = it }
         } ?: return
         // A late select tick would be noticed, whether the queue or the fallback build delayed it.
