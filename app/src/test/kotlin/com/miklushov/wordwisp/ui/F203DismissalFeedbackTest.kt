@@ -2,6 +2,10 @@ package com.miklushov.wordwisp.ui
 
 import android.content.SharedPreferences
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -14,6 +18,7 @@ import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -130,6 +135,38 @@ class F203DismissalFeedbackTest {
         onRoot().performTouchInput { click(submit) }
         waitUntil("rejected confirmation makes Bloom unavailable", 5_000) { motionTagExists("bloom-unavailable") }
         assertEquals("The rejected submit has no beat, so the dismissal gives its Back", listOf(Beat.Back), beats())
+    }
+
+    @Test
+    @Config(shadows = [F200ClickPlayer::class])
+    fun delayedCueFromAnEarlierActionDoesNotSilenceEmptySpaceDismissal() = f101Window {
+        val definitions = Definitions()
+        lateinit var feedback: (Beat, Int) -> Unit
+        val earlierAction = CompletableDeferred<Unit>()
+        setContent {
+            feedback = rememberFeedback(GameSettings(haptics = false))
+            CompositionLocalProvider(LocalFeedback provides feedback) {
+                DefinitionLayer(definitions, "en", rememberPalette(), Modifier.fillMaxSize()) {}
+            }
+            LaunchedEffect(Unit) {
+                earlierAction.await()
+                feedback(Beat.Shuffle, 0)
+            }
+        }
+        runOnIdle { definitions.show(listOf("stone")) }
+        waitUntil("card displayed", 5_000) { motionTagExists("definition-text") }
+        waitForIdle()
+        val empty = Offset(8f, 8f)
+        outsideCard(empty)
+        F200ClickPlayer.requests.clear()
+        onRoot().performTouchInput { down(empty) }
+        waitUntil("empty pointer dismisses the card", 5_000) { !motionTagExists("definition") }
+        assertTrue("The tap has produced no feedback before release", beats().isEmpty())
+        earlierAction.complete(Unit)
+        waitUntil("earlier action emits its delayed cue", 5_000) { beats() == listOf(Beat.Shuffle) }
+        onRoot().performTouchInput { up() }
+        waitForIdle()
+        assertEquals("The earlier cue and the empty-space dismissal each sound", listOf(Beat.Shuffle, Beat.Back), beats())
     }
 
     private fun AndroidComposeUiTest<ComponentActivity>.openEndless(prefs: SharedPreferences) {
