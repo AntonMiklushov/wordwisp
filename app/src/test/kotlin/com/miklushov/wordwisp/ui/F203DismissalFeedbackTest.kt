@@ -37,16 +37,24 @@ class F203DismissalFeedbackTest {
     @Config(shadows = [F200ClickPlayer::class])
     fun earlierShuffleDoesNotSilenceEmptySpaceDismissal() = f101Window { prefs ->
         openEndless(prefs)
+        tap("definition")
+        waitUntil("initial card fully closed", 5_000) { !motionTagExists("definition") }
         val empty = Offset(8f, 8f)
-        outsideCard(empty)
         mainClock.autoAdvance = false
         try {
             F200ClickPlayer.requests.clear()
-            motionTag("shuffle").performClick()
-            mainClock.advanceTimeBy(16)
-            assertTrue("The earlier Shuffle is in progress: ${beats()}", Beat.Shuffle in beats())
+            motionTag("shuffle").performTouchInput { click() }
+            mainClock.advanceTimeBy(32)
+            motionTag("cell:0:0").assertHasClickAction().performTouchInput { click() }
+            assertTrue("The solved-word tap opened a card: ${beats()}", Beat.Select in beats())
+            waitUntil("a new card appears after Shuffle", 5_000) {
+                mainClock.advanceTimeByFrame()
+                motionTagExists("definition-text")
+            }
+            assertTrue("Shuffle started and a solved-word tap opened a new card: ${beats()}",
+                Beat.Shuffle in beats() && Beat.Select in beats())
+            outsideCard(empty)
             F200ClickPlayer.requests.clear()
-            motionTag("definition").assertExists()
             onRoot().performTouchInput { down(empty) }
             val before = beats().size
             mainClock.advanceTimeBy(100)
@@ -56,7 +64,7 @@ class F203DismissalFeedbackTest {
         } finally {
             mainClock.autoAdvance = true
         }
-        waitUntil("card dismissed", 5_000) { !motionTagExists("definition") }
+        waitUntil("new card dismissed", 5_000) { !motionTagExists("definition") }
         assertEquals("Empty space still gives its own Back", listOf(Beat.Back), beats().filter { it != Beat.Shuffle })
     }
 
