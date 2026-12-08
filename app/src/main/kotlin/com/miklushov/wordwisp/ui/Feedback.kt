@@ -66,10 +66,16 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
                 Beat.Grid, Beat.Hint -> click
                 Beat.Miss -> thud
             })
-            if (beat == Beat.Grid || beat == Beat.Bonus || beat == Beat.Win) scope.launch {
-                repeat(if (beat == Beat.Win) 5 else 1) {
-                    delay(if (beat == Beat.Bonus) 60 else 70)
-                    view.performHapticFeedback(tick)
+            val repeats = when (beat) {
+                Beat.Win -> 5
+                Beat.Grid, Beat.Bonus -> 1
+                Beat.Shuffle -> index - 1
+                else -> 0
+            }
+            if (repeats > 0) scope.launch {
+                repeat(repeats) {
+                    delay(when (beat) { Beat.Shuffle -> 35; Beat.Bonus -> 60; else -> 70 })
+                    view.performHapticFeedback(if (beat == Beat.Shuffle) softTick else tick)
                 }
             }
         }
@@ -79,6 +85,9 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
 // One shared daemon thread keeps clicks in order for every player; prepare stays off it so a first tap never waits for the bank.
 private val audio by lazy { Executors.newSingleThreadExecutor { Thread(it, "wordwisp-audio").apply { isDaemon = true } } }
 
+// Select and Back step in pitch with the index; Shuffle's index is its tick count, one per wheel letter.
+private fun variants(beat: Beat) = when (beat) { Beat.Select, Beat.Back -> 8; Beat.Shuffle -> 9; else -> 1 }
+
 private class ClickPlayer {
     private var bank = emptyMap<Beat, List<AudioTrack?>>()
     private var fallback: AudioTrack? = null
@@ -87,7 +96,7 @@ private class ClickPlayer {
 
     fun prepare() {
         val tracks = Beat.entries.associateWith { beat ->
-            List(if (beat == Beat.Select || beat == Beat.Back) 8 else 1) { index ->
+            List(variants(beat)) { index ->
                 if (closed) null else loadClip(synthesize(beat, index))
             }
         }
@@ -110,7 +119,7 @@ private class ClickPlayer {
             fallback?.let(::release)
             // Release may take a Select tick past 100 ms; recheck before synthesis. The first tap can arrive before the asynchronous bank is ready.
             if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
-            loadClip(synthesize(beat, index.coerceIn(0, 7)), immediate = true).also { fallback = it }
+            loadClip(synthesize(beat, index.coerceIn(0, if (beat == Beat.Shuffle) 8 else 7)), immediate = true).also { fallback = it }
         } ?: return
         // A late select tick would be noticed, whether the queue or the fallback build delayed it.
         if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
@@ -226,7 +235,7 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
         }
         Beat.Found -> tick(.96, .72)
         Beat.Miss -> tick(.85, .78, snap = .19)
-        Beat.Shuffle -> tick(1.05, .63)
+        Beat.Shuffle -> repeat(maxOf(1, index)) { tick(1.05, .63, it * 35) }
         Beat.Hint -> tick(1.08, .92)
         Beat.Win -> repeat(6) { tick(.91 * 1.08.pow(it), .91, it * 70) }
     }

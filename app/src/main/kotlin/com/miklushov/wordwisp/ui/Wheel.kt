@@ -412,14 +412,8 @@ internal fun PlayArea(
                 dismissed = null
                 shuffling = true
                 order = next
+                currentFeedback(Beat.Shuffle, pitches)
                 scope.launch {
-                    launch shuffleTicks@{
-                        repeat(pitches) {
-                            if (!currentAcceptsInput()) return@shuffleTicks
-                            currentFeedback(Beat.Shuffle, 0)
-                            delay(35)
-                        }
-                    }
                     coroutineScope {
                         next.forEachIndexed { slot, id ->
                             launch { glyphs[id].glideTo(slot.toFloat() / pitches, spring(.8f, 225f)) }
