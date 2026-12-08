@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -138,9 +139,12 @@ internal fun DefinitionLayer(
             if (card.contains(down.position)) return@awaitEachGesture
             definitions.dropped = definitions.current
             definitions.close()
-            do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
-            // A tap on a word has taken `dropped` by now and sounds for itself.
-            if (definitions.dropped != null && !currentQuiet(down.position)) feedback(Beat.Back, 0)
+            var event: PointerEvent
+            do { event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
+            // A tap on a word has taken `dropped` by now, and a control has consumed the release; both sound for themselves.
+            if (definitions.dropped != null && !currentQuiet(down.position) && event.changes.none { it.isConsumed }) {
+                feedback(Beat.Back, 0)
+            }
             definitions.dropped = null
         }
     }) {
