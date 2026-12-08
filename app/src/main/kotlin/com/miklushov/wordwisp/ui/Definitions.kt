@@ -136,10 +136,17 @@ internal fun DefinitionLayer(
             if (card.contains(down.position)) return@awaitEachGesture
             definitions.dropped = definitions.current
             definitions.close()
-            val before = feedbackRequests
-            do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
-            // The dismissal sounds only if nothing else sounded in this gesture.
-            if (definitions.dropped != null && feedbackRequests == before) feedback(Beat.Back, 0)
+            var answered = false
+            while (true) {
+                // Only what a pointer event itself sets off counts, not a cue an earlier action sends between events.
+                val before = feedbackRequests
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                if (feedbackRequests != before) answered = true
+                if (event.changes.none { it.pressed }) break
+                awaitPointerEvent(PointerEventPass.Initial)
+            }
+            // The dismissal sounds only if nothing else sounded for this gesture.
+            if (definitions.dropped != null && !answered) feedback(Beat.Back, 0)
             definitions.dropped = null
         }
     }) {
