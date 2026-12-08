@@ -19,6 +19,9 @@ private const val TICK_FRAMES = RATE * 15 / 1000
 
 internal enum class Beat { Select, Back, Grid, Bonus, Found, Miss, Shuffle, Hint, Win }
 
+// Counts requests, not playbacks, so a gesture can tell whether anything has answered it.
+internal var feedbackRequests = 0
+
 internal val LocalFeedback = staticCompositionLocalOf<((Beat, Int) -> Unit)?> { null }
 
 internal val softTick
@@ -50,6 +53,7 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
     }
     return remember(view, lifecycle, scope, settings.haptics) {
         feedback@{ beat, index ->
+            feedbackRequests++
             if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return@feedback
             sound?.play(beat, index)
             if (!settings.haptics) return@feedback

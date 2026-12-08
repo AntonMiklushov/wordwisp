@@ -197,6 +197,8 @@ internal fun PlayArea(
                         if (link != null && trails[trail] === link) 2 * link.radiusAtSlot else 0f
                     }
                 }
+                // The word's beat may come after the release (Bloom, the win); it counts for this gesture.
+                feedbackRequests++
                 currentSubmit(traced, starts) { verdict ->
                     word.shake = verdict == Trace.None
                     if (currentTapMode && !word.shake && dismissed === word) dismissed = null

@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -112,17 +111,15 @@ internal class Definitions {
 }
 
 /**
- * The card over [content]. Any touch outside it closes it and still reaches what is under it;
- * [quiet] tells where that target gives its own feedback. A change of size closes it too.
+ * The card over [content]. Any touch outside it closes it and still reaches what is under it.
+ * A change of size closes it too.
  */
 @Composable
 internal fun DefinitionLayer(
     definitions: Definitions, language: String, p: Palette, modifier: Modifier = Modifier,
-    quiet: (androidx.compose.ui.geometry.Offset) -> Boolean = { false },
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     val feedback = rememberFeedback()
-    val currentQuiet by rememberUpdatedState(quiet)
     var card by remember { mutableStateOf(Rect.Zero) }
     val view = LocalView.current
     // Where TalkBack was when the card opened; closing the card by its own action goes back there.
@@ -139,12 +136,10 @@ internal fun DefinitionLayer(
             if (card.contains(down.position)) return@awaitEachGesture
             definitions.dropped = definitions.current
             definitions.close()
-            var event: PointerEvent
-            do { event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
-            // A tap on a word has taken `dropped` by now, and a control has consumed the release; both sound for themselves.
-            if (definitions.dropped != null && !currentQuiet(down.position) && event.changes.none { it.isConsumed }) {
-                feedback(Beat.Back, 0)
-            }
+            val before = feedbackRequests
+            do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
+            // The dismissal sounds only if nothing else sounded in this gesture.
+            if (definitions.dropped != null && feedbackRequests == before) feedback(Beat.Back, 0)
             definitions.dropped = null
         }
     }) {

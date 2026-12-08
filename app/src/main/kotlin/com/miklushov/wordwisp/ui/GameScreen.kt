@@ -928,8 +928,7 @@ internal fun PlayGame(
         }
         val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
         DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg).deaf(menu.mounted || bonusOpen)
-            .onGloballyPositioned { origin = it.positionInWindow() },
-            quiet = { playBounds.contains(it) }) {
+            .onGloballyPositioned { origin = it.positionInWindow() }) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight
