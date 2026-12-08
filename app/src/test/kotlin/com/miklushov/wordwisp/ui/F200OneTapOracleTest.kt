@@ -52,14 +52,25 @@ class F200OneTapOracleTest {
         cell.assertHasClickAction()
     }
 
-    @Test fun shuffleWithCard() = game("shuffle with card") {
+    @Test fun shuffleWithCard() = board {
         fun letters() = level.wheel.indices.map { slot ->
             motionTag("letter:$slot").fetchSemanticsNode().config[SemanticsProperties.Text].single().text
         }
-        val before = letters()
-        tap("shuffle")
-        mainClock.advanceTimeBy(500)
-        assertNotEquals("Shuffle changes the displayed letter order", before, letters())
+        fun shuffle(): List<Pair<Beat, Int>> {
+            val before = letters()
+            val requests = recordRequests { tap("shuffle") }
+            assertNotEquals("Shuffle changes the displayed letter order", before, letters())
+            return requests
+        }
+
+        motionTag("definition").assertDoesNotExist()
+        val withoutCard = shuffle()
+        assertTrue("Shuffle without a card emits its rattle: $withoutCard",
+            withoutCard.any { it.first == Beat.Shuffle })
+        openBoardCard()
+        val withCard = shuffle()
+        awaitClosedCard()
+        assertEquals("A definition card adds no request to Shuffle", withoutCard, withCard)
     }
 
     @Test fun gameBackWithCard() = game("system Back with card", beat = Beat.Back) {
@@ -102,20 +113,26 @@ class F200OneTapOracleTest {
     private fun game(
         label: String, openCard: Boolean = true, beat: Beat? = null,
         gesture: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
-    ) = f101Window { prefs ->
+    ) = board {
+        if (openCard) openBoardCard() else motionTag("definition").assertDoesNotExist()
+        oneRequest(label, beat) {
+            gesture()
+            awaitClosedCard()
+        }
+    }
+
+    private fun board(verify: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = f101Window { prefs ->
         val store = ProgressStore(prefs)
         store.rememberLevel(endless, level)
         store.saveProgress(endless, GameProgress(stone.cells().toSet()), endless, 0)
         launch(prefs)
         await("wheel")
-        if (openCard) {
-            tap("cell:0:0")
-            awaitCard()
-        } else motionTag("definition").assertDoesNotExist()
-        oneRequest(label, beat) {
-            gesture()
-            awaitClosedCard()
-        }
+        verify()
+    }
+
+    private fun ComposeUiTest.openBoardCard() {
+        tap("cell:0:0")
+        awaitCard()
     }
 
     private fun puzzleResult(
@@ -210,13 +227,17 @@ class F200OneTapOracleTest {
         waitUntil("definition card closes", 5_000) { !motionTagExists("definition") }
 
     private fun ComposeUiTest.oneRequest(label: String, beat: Beat? = null, gesture: () -> Unit) {
+        val requests = recordRequests(gesture)
+        assertEquals("$label feedback requests $requests", 1, requests.size)
+        if (beat != null) assertEquals("$label feedback beat", beat, requests.single().first)
+    }
+
+    private fun ComposeUiTest.recordRequests(gesture: () -> Unit): List<Pair<Beat, Int>> {
         F200ClickPlayer.requests.clear()
         gesture()
         mainClock.advanceTimeBy(500)
         waitForIdle()
-        val requests = F200ClickPlayer.requests.toList()
-        assertEquals("$label feedback requests $requests", 1, requests.size)
-        if (beat != null) assertEquals("$label feedback beat", beat, requests.single().first)
+        return F200ClickPlayer.requests.toList()
     }
 }
 
