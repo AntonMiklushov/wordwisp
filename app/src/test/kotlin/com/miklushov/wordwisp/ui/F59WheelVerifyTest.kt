@@ -238,17 +238,19 @@ class F59WheelVerifyTest {
 
     private fun LayoutInfo.center() = coordinates.localToRoot(Offset(width / 2f, height / 2f))
 
-    // A row is ink when its best pixel is within half of the window's median (background) colour distance from
-    // the ink, so a thin antialiased bar (the top of Golos Text's E) counts as it does for a thick one.
+    // The glyph must show solid ink (a pixel within .09 of the ink colour, as for Lexend), or it is blank or faded
+    // and measures 0. Rows then count as ink within .2 of it: wide enough for the antialiased thin bars of Golos
+    // Text (the E top bar is .137), far below the background (.77 and more).
     private fun PixelMap.inkHeight(center: Offset, ink: Color): Int {
         val x = center.x.roundToInt()
         val y = center.y.roundToInt()
         fun distance(col: Int, row: Int) = this[col, row].let {
             maxOf(abs(it.red - ink.red), abs(it.green - ink.green), abs(it.blue - ink.blue))
         }
-        val back = (y - 15..y + 15).flatMap { row -> (x - 15..x + 15).map { col -> distance(col, row) } }.sorted()[31 * 31 / 2]
-        val rows = (y - 15..y + 15).filter { row -> (x - 15..x + 15).any { col -> distance(col, row) <= back / 2 } }
-        return if (rows.isEmpty()) 0 else rows.last() - rows.first() + 1
+        val best = (y - 15..y + 15).associateWith { row -> (x - 15..x + 15).minOf { col -> distance(col, row) } }
+        if (best.values.none { it < .09f }) return 0
+        val rows = best.filterValues { it <= .2f }.keys
+        return if (rows.isEmpty()) 0 else rows.max() - rows.min() + 1
     }
 
     @Suppress("UNCHECKED_CAST")
