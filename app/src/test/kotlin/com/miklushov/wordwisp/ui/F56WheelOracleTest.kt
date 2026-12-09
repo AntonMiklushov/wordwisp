@@ -29,13 +29,11 @@ import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
-import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -299,7 +297,7 @@ class F56WheelOracleTest {
     }
 
     private fun capture(
-        sequence: String, dir: File? = null, csv: ((String) -> Unit)? = null, firstCellRevealed: Boolean = false,
+        sequence: String, firstCellRevealed: Boolean = false,
         pressHoldFrames: Int = 8, readPixels: ((Bitmap, List<Offset>) -> Unit)? = null, verify: (List<Frame>) -> Unit = {},
     ) = withBoard(firstCellRevealed) { result ->
         val samples = mutableListOf<Frame>()
@@ -315,20 +313,11 @@ class F56WheelOracleTest {
         var finger: Offset? = null
         fun record(event: String) {
             val shot = onRoot().captureToImage().asAndroidBitmap()
-            // Use the same rendered pixels that the optional PNG export writes.
             readPixels?.invoke(shot, rootPoints)
-            if (dir != null) File(dir, "frame-%03d.png".format(frame)).outputStream().use {
-                check(shot.compress(Bitmap.CompressFormat.PNG, 100, it))
-            }
             check(mainClock.currentTime - zero == frame * 16L) { "Input advanced the clock before frame $frame" }
-            val prefix = "$frame,${mainClock.currentTime - zero},$event"
-            finger?.let { csv?.invoke("$prefix,finger,-,${it.x + origin.x},${it.y + origin.y},,,,,,,") }
             // The draw pass records the actual circles delivered to the native path.
             val discs = runOnUiThread { F56WheelPath.latest() }.map {
                 it.copy(x = it.x + origin.x, y = it.y + origin.y)
-            }
-            for ((index, disc) in discs.withIndex()) {
-                csv?.invoke("$prefix,goo,$index,${disc.x},${disc.y},,,,,,${disc.r},${disc.kind}")
             }
             val grid = motionTag("grid").fetchSemanticsNode()
             val cellNodes = listOf("0:0", "0:1", "0:2", "0:3", "0:4", "1:3", "2:3", "3:3").map {
@@ -348,7 +337,6 @@ class F56WheelOracleTest {
                     val scaleX = layers.fold(1f) { product, layer -> product * layer.scaleX }
                     val scaleY = layers.fold(1f) { product, layer -> product * layer.scaleY }
                     val alpha = layers.fold(if (hasGlyph) 1f else 0f) { product, layer -> product * layer.alpha }
-                    csv?.invoke("$prefix,$item,$id,${middle.x},${middle.y},${info.width},${info.height},$scaleX,$scaleY,$alpha,,$detail")
                     return FlightSample(id, info.width, scaleX, alpha, middle)
                 }
                 row(wheelNode.layoutInfo, "layout", "wheel")

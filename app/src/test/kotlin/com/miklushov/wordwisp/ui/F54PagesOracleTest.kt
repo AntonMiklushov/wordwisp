@@ -3,7 +3,6 @@ package com.miklushov.wordwisp.ui
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
-import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +21,6 @@ import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.launchDate
 import com.miklushov.wordwisp.readEngine
-import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -158,6 +156,18 @@ class F54PagesOracleTest {
                 assertEquals("Home moved on scroll", home, tag("home").getUnclippedBoundsInRoot())
             }
         }
+
+    @Test fun pagesShots() {
+        val path = System.getProperty("wordwisp.pagesShotsDir")
+        assumeTrue("Set -Dwordwisp.pagesShotsDir to record PNGs", path != null)
+        for (theme in themes) for (page in listOf("settings", "archive")) {
+            withPage(Window(411, 1f, theme, height = 844), page, 6) { language, _ ->
+                val image = onRoot().captureToImage().asAndroidBitmap()
+                assertEquals("Screenshot width", 411, image.width)
+                assertEquals("Screenshot height", 844, image.height)
+            }
+        }
+    }
 
     private fun ComposeUiTest.startsBelow(title: Int, words: Resources, tile: String) {
         val heading = onNodeWithText(words.getString(title), useUnmergedTree = true)
