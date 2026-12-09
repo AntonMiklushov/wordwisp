@@ -14,7 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -563,6 +565,11 @@ internal fun PlayArea(
                         val fullRadius = wheelDiscRadius(start = selectedIndex == 0) * unit
                         val glyphSize = wheelGlyphSize(side)
                         val glyphPx = glyphSize.dp.px()
+                        fun fill(): Float {
+                            val strandRadius = if (on && selection.size > 1) fingerCapRadius * unit else 0f
+                            val radius = maxOf((link?.reach?.value ?: 0f) * fullRadius, parkedRadius, strandRadius)
+                            return (radius / (.45f * glyphPx)).coerceIn(0f, 1f)
+                        }
                         Label(glyph.letter.toString(), glyphSize, p.ink,
                             Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset {
                                 IntOffset((final.x - target / 2).roundToInt(), (final.y - target / 2).roundToInt())
@@ -582,10 +589,24 @@ internal fun PlayArea(
                                     }
                                 }
                             }.wrapContentSize(Alignment.Center), fixed = true, ink = ColorProducer {
-                                val strandRadius = if (on && selection.size > 1) fingerCapRadius * unit else 0f
-                                val radius = maxOf((link?.reach?.value ?: 0f) * fullRadius, parkedRadius, strandRadius)
-                                p.inkAt((radius / (.45f * glyphPx)).coerceIn(0f, 1f))
+                                if (p.lightInk) p.ink else p.inkAt(fill())
                             })
+                        // Dark ink on a light-ink palette shows only inside the tube.
+                        if (p.lightInk) Label(glyph.letter.toString(), glyphSize, p.onAccent,
+                            Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset {
+                                IntOffset((final.x - target / 2).roundToInt(), (final.y - target / 2).roundToInt())
+                            }.size(48.dp).drawWithContent {
+                                if (fill() >= .5f) {
+                                    val x = (final.x - target / 2).roundToInt().toFloat()
+                                    val y = (final.y - target / 2).roundToInt().toFloat()
+                                    translate(-x, -y) { clipPath(path) { translate(x, y) { this@drawWithContent.drawContent() } } }
+                                }
+                            }.graphicsLayer {
+                                val shift = drawnCenters.getOrElse(slot) { final } - final
+                                translationX = shift.x
+                                translationY = shift.y
+                                uniformScale(glyph.scale.value)
+                            }.clearAndSetSemantics {}.wrapContentSize(Alignment.Center), fixed = true)
                     }
                 }
             }

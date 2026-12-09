@@ -1426,7 +1426,7 @@ internal data class Palette(
     val bg: Color, val surface: Color, val hairline: Color, val ink: Color, val muted: Color,
     val accent: Color, val strong: Color, val onAccent: Color,
 ) {
-    private val lightInk = ink.luminance() > onAccent.luminance()
+    val lightInk = ink.luminance() > onAccent.luminance()
 
     fun inkAt(fill: Float): Color = if (lightInk) {
         // The dark palette needs a polarity switch while both inks contrast with the fill.
