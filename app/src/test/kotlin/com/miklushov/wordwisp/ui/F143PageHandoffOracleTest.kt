@@ -215,6 +215,16 @@ class F143PageHandoffOracleTest {
 
     @Test fun negativeDailyActiveRouteFallsBackToHome() = assertActiveRouteFallsBackToHome("daily:-1")
 
+    @Test fun negativeArchiveActiveRouteFallsBackToHome() = assertActiveRouteFallsBackToHome("archive:-1")
+
+    @Test fun negativeDailyActiveRouteWithTierFallsBackToHome() = assertActiveRouteFallsBackToHome("daily:-1:HARD")
+
+    @Test fun negativeArchiveActiveRouteWithTierFallsBackToHome() = assertActiveRouteFallsBackToHome("archive:-1:HARD")
+
+    @Test fun negativePreviewActiveRouteFallsBackToHome() = assertActiveRouteFallsBackToHome("preview:-1")
+
+    @Test fun negativePreviewActiveRouteWithTierFallsBackToHome() = assertActiveRouteFallsBackToHome("preview:-1:HARD")
+
     private fun assertActiveRouteFallsBackToHome(route: String) = f101Window { prefs ->
         check(prefs.edit().putString("active-board", route).commit())
         assertEquals("The startup fixture must expose the persisted route", route, ProgressStore(prefs).activeRoute())
