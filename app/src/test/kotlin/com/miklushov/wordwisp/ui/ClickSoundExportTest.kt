@@ -17,7 +17,7 @@ class ClickSoundExportTest {
         val directory = File("build/outputs/sounds").apply { mkdirs() }
         val format = AudioFormat(48_000f, 16, 1, true, false)
         for (beat in Beat.entries) {
-            val variants = if (beat == Beat.Select || beat == Beat.Back) 8 else 1
+            val variants = if (beat in listOf(Beat.Select, Beat.Back, Beat.Shuffle)) 8 else 1
             for (index in 0 until variants) {
                 val pcm = synthesize.invoke(null, beat, index) as ShortArray
                 val bytes = ByteBuffer.allocate(pcm.size * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)

@@ -17,7 +17,7 @@ import kotlin.random.Random
 private const val RATE = 48000
 private const val TICK_FRAMES = RATE * 15 / 1000
 
-internal enum class Beat { Select, Back, Grid, Bonus, Found, Miss, Shuffle, Hint, Win }
+internal enum class Beat { Select, Back, Tap, Close, On, Off, Dead, Grid, Bonus, Found, Miss, Shuffle, Hint, Win, Stage, Best, End, Warn }
 
 // Counts requests the lifecycle gate lets through, with sound and haptics on or off, so a gesture can tell whether anything has answered it.
 internal var feedbackRequests = 0
@@ -61,8 +61,8 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
             val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY
             val thud = if (Build.VERSION.SDK_INT >= 30) Haptic.REJECT else Haptic.LONG_PRESS
             view.performHapticFeedback(when (beat) {
-                Beat.Select, Beat.Bonus, Beat.Win -> tick
-                Beat.Back, Beat.Found, Beat.Shuffle -> softTick
+                Beat.Select, Beat.Bonus, Beat.Win, Beat.Stage, Beat.Best -> tick
+                Beat.Back, Beat.Found, Beat.Shuffle, Beat.Tap, Beat.Close, Beat.On, Beat.Off, Beat.Dead, Beat.End, Beat.Warn -> softTick
                 Beat.Grid, Beat.Hint -> click
                 Beat.Miss -> thud
             })
@@ -192,43 +192,74 @@ private class Biquad(frequency: Double, twiceQ: Double, private val bandPass: Bo
     }
 }
 
+// Palette: tick (noise transient plus sine body, optional glide), ring (decaying sine), plink = tick + ring.
 private fun synthesize(beat: Beat, index: Int): ShortArray {
-    var pcm = ShortArray(0)
-    fun tick(pitch: Double, gain: Double, delayMs: Int = 0, snap: Double = .30) {
+    var mix = DoubleArray(0)
+    fun grow(frames: Int) {
+        if (frames > mix.size) mix = mix.copyOf(frames)
+    }
+    fun tick(pitch: Double, gain: Double, delayMs: Int = 0, snap: Double = .30, band: Double = 3000.0,
+        body: Double = 1450.0, glide: Double = 1.0, twiceQ: Double = 3.0, ms: Int = 15) {
         val start = delayMs * RATE / 1000
-        pcm = pcm.copyOf(start + TICK_FRAMES)
+        val frames = ms * RATE / 1000
+        grow(start + frames)
         val noise = Random(29)
-        val band = Biquad(3000 * pitch, 3.0, bandPass = true)
+        val bandPass = Biquad(band * pitch, twiceQ, bandPass = true)
         val lowPass = Biquad(10_000.0, sqrt(2.0), bandPass = false)
         val highPass = 1 - exp(-2 * PI * 350 / RATE)
         var low = 0.0
-        repeat(TICK_FRAMES) { i ->
+        var phase = 0.0
+        repeat(frames) { i ->
             val t = i.toDouble() / RATE
-            val attackAndFade = minOf(1.0, t / .0003, (.015 - t) / .002)
-            val transient = snap * band.next(noise.nextDouble() * 2 - 1) * exp(-t / .0018)
-            val body = .11 * sin(2 * PI * 1450 * pitch * t) * exp(-t / .003)
-            val sample = (transient + body) * attackAndFade * gain
+            val attackAndFade = minOf(1.0, t / .0003, (ms / 1000.0 - t) / .002)
+            val transient = snap * bandPass.next(noise.nextDouble() * 2 - 1) * exp(-t / .0018)
+            val sine = .11 * sin(phase) * exp(-t / .003)
+            phase += 2 * PI * body * pitch * glide.pow(t / .015) / RATE
+            val sample = (transient + sine) * attackAndFade * gain
             low += highPass * (sample - low)
-            pcm[start + i] = (lowPass.next(sample - low) * Short.MAX_VALUE).roundToInt().toShort()
+            mix[start + i] += lowPass.next(sample - low)
         }
+    }
+    fun ring(hz: Double, gain: Double, delayMs: Int, tauMs: Double) {
+        val start = delayMs * RATE / 1000
+        val frames = (6 * tauMs * RATE / 1000).toInt()
+        grow(start + frames)
+        repeat(frames) { i ->
+            val t = i.toDouble() / RATE
+            mix[start + i] += gain * sin(2 * PI * hz * t) * minOf(1.0, t / .002) * exp(-t / (tauMs / 1000))
+        }
+    }
+    fun plink(pitch: Double, gain: Double, delayMs: Int, hz: Double, tauMs: Double = 22.0) {
+        tick(pitch, gain, delayMs)
+        ring(hz, gain * .2, delayMs, tauMs)
     }
     val step = 1.04.pow(index)
+    val scale = doubleArrayOf(1.0, 1.125, 1.25, 1.5, 1.667, 2.0)
     when (beat) {
         Beat.Select -> tick(step, 1.0)
-        Beat.Back -> tick(.92 * step, .70)
-        Beat.Grid -> {
-            tick(.94, 1.0)
-            tick(1.12, .95, 70)
-        }
+        Beat.Back -> tick(step, .70, body = 1334.0, glide = .6)
+        Beat.Tap -> tick(1.0, .85, band = 1800.0, body = 1100.0, glide = 1.4, twiceQ = 1.2)
+        Beat.Close -> tick(1.0, .60, band = 1500.0, body = 900.0, glide = .7, twiceQ = 1.2)
+        Beat.On -> repeat(2) { tick(1.0 + .25 * it, .80, it * 28, glide = 1.3) }
+        Beat.Off -> repeat(2) { tick(1.15 - .25 * it, .55, it * 28, glide = .75) }
+        Beat.Dead -> tick(.9, .60, snap = .20, band = 2000.0, body = 1300.0, ms = 9)
+        Beat.Grid -> plink(1.0, .9, 0, 2200.0)
         Beat.Bonus -> {
-            tick(1.0, .71)
-            tick(1.08, .64, 60)
+            plink(1.0, .75, 0, 2200.0, 20.0)
+            plink(1.2, .70, 50, 3300.0, 20.0)
         }
-        Beat.Found -> tick(.96, .72)
-        Beat.Miss -> tick(.85, .78, snap = .19)
-        Beat.Shuffle -> tick(1.05, .63)
-        Beat.Hint -> tick(1.08, .92)
-        Beat.Win -> repeat(6) { tick(.91 * 1.08.pow(it), .91, it * 70) }
+        Beat.Found -> repeat(2) { tick(.8, .5 - .05 * it, it * 40, snap = .15) }
+        Beat.Miss -> repeat(3) { tick(.85, .78, it * 16, snap = .19) }
+        Beat.Shuffle -> tick(.8 * 1.07.pow(index * 3 % 8), .63, band = 2600.0 + 150 * (index * 5 % 8))
+        Beat.Hint -> tick(.95, .92, band = 4000.0, body = 2600.0, twiceQ = 6.0)
+        Beat.Win -> repeat(6) { plink(.9 * sqrt(scale[it]), .85, it * 70, 1500 * scale[it], if (it == 5) 60.0 else 20.0) }
+        Beat.Stage -> repeat(3) { plink(1.0 + .12 * it, .85, it * 45, 2000 * scale[it * 2], 18.0) }
+        Beat.Best -> {
+            repeat(6) { plink(.9 * sqrt(scale[it]), .85, it * 70, 1500 * scale[it], 20.0) }
+            plink(1.4, .85, 420, 3900.0, 90.0)
+        }
+        Beat.End -> repeat(3) { tick(1.0 - .14 * it, .60, it * 90, glide = .8) }
+        Beat.Warn -> repeat(2) { tick(.8 - .1 * it, .55, it * 110) }
     }
-    return pcm
+    return ShortArray(mix.size) { (mix[it].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).roundToInt().toShort() }
 }
