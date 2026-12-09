@@ -3,6 +3,7 @@ package com.miklushov.wordwisp.engine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class F25Test {
     private val bytes = asset("ru/lexicon.bin")
@@ -11,7 +12,7 @@ class F25Test {
     private val levels by lazy {
         Tier.entries.flatMap { tier -> List(20) { "$tier[${it + 1}]" to engine.endless(tier, it) } } +
             Tier.entries.flatMap { tier ->
-                dailySurvey("ru", tier).take(21).mapIndexed { day, level -> "Daily $tier[${day + 1}]" to level }
+                dailyPrefix("ru", tier, 21).mapIndexed { day, level -> "Daily $tier[${day + 1}]" to level }
             }
     }
 
@@ -53,7 +54,7 @@ class F25Test {
             words.associateWith(::traceOnMatchingWheel).filterValues { it != Trace.Bonus })
     }
 
-    @Test fun vulgarKherIsAListedBonus() {
+    @Category(Slow::class) @Test fun vulgarKherIsAListedBonus() {
         val word = "хер"
         val level = Tier.entries.asSequence().flatMap { dailySurvey("ru", it).asSequence() }.first {
             canSpell(word, it.wheel) && it.words.none { answer -> answer.word == word }
@@ -62,7 +63,7 @@ class F25Test {
         assertEquals("Daily ${level.tier} wheel ${level.wheel}: $word", Trace.Bonus, actual)
     }
 
-    @Test fun vulgarKherIsNotGridEligible() {
+    @Category(Slow::class) @Test fun vulgarKherIsNotGridEligible() {
         val word = "хер"
         val hit = Tier.entries.asSequence().flatMap { dailySurvey("ru", it).asSequence() }
             .firstOrNull { level -> level.words.any { it.word == word } }

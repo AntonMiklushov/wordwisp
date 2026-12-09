@@ -4,6 +4,7 @@ import java.io.File
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 /** Shipped assets: exclusions, finishability, insult forms and a digest to compare between JVMs. */
 class F116GridTest {
@@ -42,7 +43,7 @@ class F116GridTest {
         assertEquals(emptyList<String>(), accepted)
     }
 
-    @Test fun gridsExcludeListsFitAndRepeat() {
+    @Category(Slow::class) @Test fun gridsExcludeListsFitAndRepeat() {
         for (language in listOf("en", "ru")) {
             val engine = engine(language)
             val lex = Lexicon(bytes((if (language == "en") "" else "ru/") + "lexicon.bin"))

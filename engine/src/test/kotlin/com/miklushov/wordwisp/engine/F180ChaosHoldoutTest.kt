@@ -5,6 +5,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class F180ChaosHoldoutTest {
     @Test fun chaoticCustomUsesTheNormalRootRepresentativeRule() {
@@ -49,7 +50,7 @@ class F180ChaosHoldoutTest {
         }
     }
 
-    @Test fun measureDirectorHoldoutsAndCheckCustomFills() {
+    @Category(Slow::class) @Test fun measureDirectorHoldoutsAndCheckCustomFills() {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }
             .first { File(it, "tools/data/grid").isDirectory }
         val shapes = File(root, "design/generator/final-proto/golden/custom.json").reader().use {

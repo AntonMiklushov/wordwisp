@@ -2,6 +2,7 @@ package com.miklushov.wordwisp.engine
 
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class F24Test {
     private val engine by lazy {
@@ -25,7 +26,7 @@ class F24Test {
         assertTrue("Obscure, proper-name, or slang readings are required: $rareRequired", rareRequired.isEmpty())
     }
 
-    @Test fun dailyProfanityIsListedAsBonus() {
+    @Category(Slow::class) @Test fun dailyProfanityIsListedAsBonus() {
         val dailies = Tier.entries.asSequence().flatMap { dailySurvey("ru", it).asSequence() }
         val wrong = listOf("сраный", "срань").mapNotNull { word ->
             val matching = dailies.firstOrNull { level ->

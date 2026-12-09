@@ -2,9 +2,10 @@ package com.miklushov.wordwisp.engine
 
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class DailyGateTest {
-    @Test fun dailyGridsExcludeInsultsNeverAndCrudeWordsAndEnglishForms() {
+    @Category(Slow::class) @Test fun dailyGridsExcludeInsultsNeverAndCrudeWordsAndEnglishForms() {
         val failures = mutableListOf<String>()
         for (language in dailyLanguages) {
             val forbidden = never(language) + insults(language) + crude(language) +
