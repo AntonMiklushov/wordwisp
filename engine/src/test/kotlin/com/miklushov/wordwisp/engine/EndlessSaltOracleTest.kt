@@ -3,6 +3,7 @@ package com.miklushov.wordwisp.engine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class EndlessSaltOracleTest {
     @Test fun o1DefaultAndExplicitZeroMatch() = forEachTier { ladder, tier, roots ->
@@ -13,7 +14,7 @@ class EndlessSaltOracleTest {
         }
     }
 
-    @Test fun twoHundredInstallsDrawFromTheWiderOpeningPool() = forEachTier { ladder, tier, roots ->
+    @Category(Slow::class) @Test fun twoHundredInstallsDrawFromTheWiderOpeningPool() = forEachTier { ladder, tier, roots ->
         val pool = ladder.pools[tier.ordinal]
         val opening = roots.take(pool.openingCount).toSet()
         assertEquals("Duplicate opening roots", pool.openingCount, opening.size)
@@ -46,7 +47,7 @@ class EndlessSaltOracleTest {
         assertTrue("$where level 1: most common root appeared $common/200 times, limit 12", common <= 12)
     }
 
-    @Test fun o2InstallLaddersVary() = forEachTier { ladder, tier, roots ->
+    @Category(Slow::class) @Test fun o2InstallLaddersVary() = forEachTier { ladder, tier, roots ->
         // 1 and Long.MIN_VALUE + 1 differ only in the high bit.
         val salts = (1L..18L).toList() + listOf(Long.MIN_VALUE + 1, Long.MAX_VALUE)
         val sequences = salts.associateWith { salt ->
@@ -65,7 +66,7 @@ class EndlessSaltOracleTest {
         }
     }
 
-    @Test fun o3SaltedLaddersKeepTheCycleOnboardingAndRamp() = forEachTier { ladder, tier, roots ->
+    @Category(Slow::class) @Test fun o3SaltedLaddersKeepTheCycleOnboardingAndRamp() = forEachTier { ladder, tier, roots ->
         val lowerPhases = roots.take(roots.size / 5 * 3).toSet()
         val obvious = ladder.obviousAnswers(tier)
         val range = when (tier) {

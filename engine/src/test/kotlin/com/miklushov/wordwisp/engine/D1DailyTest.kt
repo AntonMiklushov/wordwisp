@@ -4,9 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class D1DailyTest {
-    @Test fun selectedTierAndNoOpenLetters() {
+    @Category(Slow::class) @Test fun selectedTierAndNoOpenLetters() {
         val failures = mutableListOf<String>()
         for (language in dailyLanguages) for (tier in Tier.entries) {
             val levels = dailySurvey(language, tier)
@@ -42,7 +43,7 @@ class D1DailyTest {
         assertEquals(Tier.MEDIUM, dailyAt(engine, Tier.MEDIUM, 3650).tier)
     }
 
-    @Test fun wheelsWaitSixtyDaysPerTierAndLanguageWithinOneGeneratorVersion() {
+    @Category(Slow::class) @Test fun wheelsWaitSixtyDaysPerTierAndLanguageWithinOneGeneratorVersion() {
         for (language in dailyLanguages) for (tier in Tier.entries) {
             val levels = dailySurvey(language, tier)
             val lexicon = Lexicon(d1Asset(language, "lexicon.bin"))
@@ -59,26 +60,7 @@ class D1DailyTest {
         }
     }
 
-    @Test fun reportCrossTierWheelRepeats() {
-        for (language in dailyLanguages) {
-            var sameDay = 0
-            var nearby = 0
-            val prior = mutableMapOf<Pair<Tier, String>, ArrayDeque<Int>>()
-            for (day in 0 until DAILY_SAMPLE) for (tier in Tier.entries) {
-                val wheel = letterKey(dailySurvey(language, tier)[day].wheel)
-                for (other in Tier.entries - tier) {
-                    val matches = prior[other to wheel] ?: continue
-                    while (matches.firstOrNull()?.let { day - it >= 60 } == true) matches.removeFirst()
-                    sameDay += matches.count { day < 365 && it == day }
-                    nearby += matches.size
-                }
-                prior.getOrPut(tier to wheel) { ArrayDeque() }.addLast(day)
-            }
-            println("$language cross-tier wheel pairs: same day (first 365)=$sameDay, gap 0–59 (first $DAILY_SAMPLE)=$nearby")
-        }
-    }
-
-    @Test fun rareWordsFollowTheTier() {
+    @Category(Slow::class) @Test fun rareWordsFollowTheTier() {
         val failures = mutableListOf<String>()
         for (language in dailyLanguages) for (tier in Tier.entries) {
             val rare = gems(language)
@@ -98,7 +80,7 @@ class D1DailyTest {
 
     @Test fun everyFifthDayPeaksWithinEachTier() {
         for (language in dailyLanguages) for (tier in Tier.entries) {
-            val means = dailySurvey(language, tier).take(250).withIndex().groupBy { it.index % 5 }
+            val means = dailyPrefix(language, tier, 250).withIndex().groupBy { it.index % 5 }
                 .toSortedMap().values.map { phase -> phase.map { it.value.words.size - it.value.autoFound.size }.average() }
             assertTrue("$language $tier effective-word means by phase $means", means.last() > means.dropLast(1).average())
         }
@@ -107,9 +89,11 @@ class D1DailyTest {
 
 internal const val DAILY_SAMPLE = 3650
 internal val dailyLanguages = listOf("en", "ru")
+private val dailyEngines = dailyLanguages.associateWith { lazy { dailyEngine(it) } }
 private val surveys = dailyLanguages.associateWith { language ->
-    val engine by lazy { dailyEngine(language) }
-    Tier.entries.associateWith { tier -> lazy { List(DAILY_SAMPLE) { dailyAt(engine, tier, it) } } }
+    Tier.entries.associateWith { tier -> lazy { dailyPrefix(language, tier, DAILY_SAMPLE) } }
 }
 
 internal fun dailySurvey(language: String, tier: Tier) = surveys.getValue(language).getValue(tier).value
+
+internal fun dailyPrefix(language: String, tier: Tier, days: Int) = List(days) { dailyAt(dailyEngines.getValue(language).value, tier, it) }

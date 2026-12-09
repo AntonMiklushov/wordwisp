@@ -194,7 +194,7 @@ class RussianTest {
     @Test fun r4DailyDeliversDays0Through59WithDifferentWheels() {
         for (tier in Tier.entries) {
             val seen = mutableMapOf<String, Int>()
-            for ((day, level) in dailySurvey("ru", tier).take(60).withIndex()) {
+            for ((day, level) in dailyPrefix("ru", tier, 60).withIndex()) {
                 val where = "Russian Daily $tier[$day]"
                 assertEquals("$where tier", tier, level.tier)
                 checkTierRanges(where, level)

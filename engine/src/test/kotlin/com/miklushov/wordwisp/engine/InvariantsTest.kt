@@ -26,7 +26,7 @@ class InvariantsTest {
     @Test
     fun dailyLevelsMeetTheTierInvariants() {
         val engine = dailyEngine("en")
-        for (tier in Tier.entries) for ((day, level) in dailySurvey("en", tier).take(60).withIndex()) {
+        for (tier in Tier.entries) for ((day, level) in dailyPrefix("en", tier, 60).withIndex()) {
             val context = "Daily $tier[$day]"
             assertEquals("$context tier", tier, level.tier)
             checkLevel(engine, level, context)
