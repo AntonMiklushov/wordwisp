@@ -11,6 +11,9 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,7 +23,9 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
+import com.miklushov.wordwisp.GameProgress
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
@@ -28,7 +33,9 @@ import com.miklushov.wordwisp.engine.Trace
 import java.lang.management.ManagementFactory
 import java.security.MessageDigest
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -226,6 +233,79 @@ class F73GooOracleTest {
         assertEquals("Uninjected unselected letter", 0, before)
         assertEquals("One injected pixel", 1, one)
         assertTrue("Whole injected glyph counted $all of ${ink.size} ink pixels", all == ink.size && all >= 30)
+    }
+
+    // Prevents: a wheel letter going light on its own still-parked bonus disc when that frame is redrawn, in the dark
+    // theme. Each frame is drawn through a software canvas, which holds no display lists, so every draw block runs
+    // again against the current tube, as after any invalidation on a device. The verdict arrives 0 to 3 frames after
+    // the release, as in Bloom. Only parked frames count: the disc of letter i waits 24 ms * i, which at 16 ms a frame
+    // is frames 1 to 2 + 24 * i / 16 after the verdict. The light letter after its disc unparks is older, not checked.
+    @Test fun darkThemeParkedBonusDiscKeepsDarkGlyph() {
+        val failures = mutableListOf<String>()
+        for (late in 0..3) runAndroidComposeUiTest<ComponentActivity> {
+            val host = requireNotNull(activity)
+            runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
+            val letters = "дружба"
+            val level = Level(Tier.HARD, letters, letters, listOf(Placed(letters, 0, 0, 0)), emptyList(), emptyList(), 0.0, 0, 0)
+            val replies = mutableListOf<(Trace) -> Unit>()
+            setContent {
+                CompositionLocalProvider(LocalGameSettings provides GameSettings(theme = "dark", sound = false, haptics = false)) {
+                    PlayGame(level, Modifier, remember { mutableStateOf(GameProgress(emptySet())) }) { _, _, respond ->
+                        replies += respond
+                    }
+                }
+            }
+            val wheel = motionTag("wheel")
+            val bounds = wheel.fetchSemanticsNode().boundsInRoot
+            val centers = letters.indices.map { motionTag("letter:$it").fetchSemanticsNode().boundsInRoot.center }
+            val unit = bounds.width / 300f
+            val root = host.window.decorView
+            mainClock.autoAdvance = false
+            fun frame(): Bitmap {
+                mainClock.advanceTimeByFrame()
+                return runOnUiThread {
+                    Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
+                }
+            }
+            fun Bitmap.near(slot: Int, dx: Float, dy: Float) =
+                getPixel((centers[slot].x + dx).toInt(), (centers[slot].y + dy).toInt())
+            val idle = frame()
+            val ink = letters.indices.map { slot ->
+                (-16..16).flatMap { dy -> (-16..16).map { dx -> dx.toFloat() to dy.toFloat() } }
+                    .filter { Color.red(idle.near(slot, it.first, it.second)) > 215 }
+            }
+            wheel.performTouchInput { down(centers[0] - bounds.topLeft) }
+            repeat(12) { frame() }
+            for (slot in 1..4) {
+                wheel.performTouchInput { moveTo(centers[slot] - bounds.topLeft, delayMillis = 0L) }
+                repeat(8) { frame() }
+            }
+            val accent = frame().near(0, 0f, -22 * unit)
+            wheel.performTouchInput { up() }
+            repeat(late) { frame() }
+            runOnUiThread { replies.single()(Trace.Bonus) }
+            val frames = List(8) { frame() }
+            for (slot in 0..4) for (n in 1..2 + 24 * slot / 16) {
+                val image = frames[n - 1]
+                val rim = .88f * wheelDiscRadius(start = slot == 0) * unit
+                assertTrue("Fixture: no disc behind slot $slot at frame $n, verdict $late late", (0 until 32).all {
+                    val angle = it * Math.PI / 16
+                    image.near(slot, rim * cos(angle).toFloat(), rim * sin(angle).toFloat()) == accent
+                })
+                val ratios = ink[slot].map { contrast(image.near(slot, it.first, it.second), accent) }.sorted()
+                assertTrue("Fixture: no ink at slot $slot", ratios.size >= 30)
+                // All but the lightest-contrast tenth of the glyph's solid pixels.
+                val ratio = ratios[ratios.size / 10]
+                if (ratio < 4.5) failures += "verdict $late late, ${letters[slot]} slot $slot frame $n: ${"%.2f".format(ratio)}:1"
+            }
+        }
+        assertTrue("Glyph unreadable on its parked bonus disc:\n${failures.joinToString("\n")}", failures.isEmpty())
+    }
+
+    private fun contrast(a: Int, b: Int): Double {
+        val x = ColorUtils.calculateLuminance(a)
+        val y = ColorUtils.calculateLuminance(b)
+        return (maxOf(x, y) + .05) / (minOf(x, y) + .05)
     }
 
     @Test fun reusedFillPathOverwritesAndAnEmptyUnionNormalizesContours() {
@@ -487,13 +567,18 @@ private val F56WheelPath.Circle.center get() = Offset(x, y)
 @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class F73GooPerfProbe {
-    @Test fun fiveLetterDrawAndPostReleaseIdle() = runAndroidComposeUiTest<ComponentActivity> {
+    @Test fun fiveLetterDrawAndPostReleaseIdle() = probe("system")
+
+    // Prevents: the dark theme's second, clipped letter layer (never composed in light) breaking the draw budget.
+    @Test fun darkFiveLetterDrawAndPostReleaseIdle() = probe("dark")
+
+    private fun probe(theme: String) = runAndroidComposeUiTest<ComponentActivity> {
         val host = requireNotNull(activity)
         runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
         val level = Level(Tier.MEDIUM, "stone", "stone", listOf(Placed("stone", 0, 0, 0)),
             emptyList(), emptyList(), 0.0, 0, 0)
         setContent {
-            CompositionLocalProvider(LocalGameSettings provides GameSettings(sound = false, haptics = false)) {
+            CompositionLocalProvider(LocalGameSettings provides GameSettings(theme = theme, sound = false, haptics = false)) {
                 GameScreen(level, { _, _ -> Trace.None }, {})
             }
         }
@@ -522,7 +607,7 @@ class F73GooPerfProbe {
             }
             val medianMillis = runs.map { it.first }.sorted()[3]
             val medianBytes = runs.map { it.second }.sorted()[3]
-            println("F73 $label median ms/draw=$medianMillis, bytes/draw=$medianBytes")
+            println("F73 $theme $label median ms/draw=$medianMillis, bytes/draw=$medianBytes")
             Triple(pixel, medianMillis, medianBytes)
         }
         val idle = measure("idle")
