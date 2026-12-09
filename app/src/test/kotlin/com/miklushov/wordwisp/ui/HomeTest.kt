@@ -312,7 +312,6 @@ class HomeTest {
         }
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.find(name: String) = onAllNodes(hasTestTag(name), useUnmergedTree = true)
         .fetchSemanticsNodes().singleOrNull()
     private fun ComposeUiTest.await(name: String) =

@@ -450,7 +450,6 @@ class F64SessionCloseTest {
         check(edit.commit())
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.await(name: String) {
         try {
             waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 5000, useUnmergedTree = true)

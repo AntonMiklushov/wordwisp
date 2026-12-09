@@ -336,7 +336,6 @@ class LanguageTest {
         test(session)
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.exists(name: String) =
         onAllNodes(hasTestTag(name), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeUiTest.await(name: String) =

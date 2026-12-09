@@ -427,9 +427,6 @@ class F42UiOracleTest {
         config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + children.flatMap { it.texts() }
 
     private fun ComposeUiTest.texts() = onRoot(useUnmergedTree = true).fetchSemanticsNode().texts()
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
-    private fun ComposeUiTest.await(name: String) =
-        waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 10_000, useUnmergedTree = true)
 
     private fun ComposeUiTest.taggedStats() = onAllNodes(SemanticsMatcher("Stats element tag") {
         it.tag?.startsWith("stats-") == true

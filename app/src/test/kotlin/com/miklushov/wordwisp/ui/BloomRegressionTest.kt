@@ -216,7 +216,6 @@ class BloomRegressionTest {
         }
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.await(name: String) =
         waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 5_000, useUnmergedTree = true)
     private fun ComposeUiTest.exists(name: String) =

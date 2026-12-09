@@ -194,7 +194,6 @@ class CustomScreenTest {
         setContent { CustomScreen(engine = engine, onPlay = onPlay) }
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.tap(cell: Cell) = tag(cell.tagName()).performTouchInput { click() }
 
     private fun ComposeUiTest.drag(first: Cell, last: Cell) {

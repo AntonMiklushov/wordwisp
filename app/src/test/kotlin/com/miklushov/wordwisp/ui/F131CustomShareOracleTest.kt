@@ -262,12 +262,9 @@ class F131CustomShareOracleTest {
                 .putBoolean("sound", false).putBoolean("haptics", true).commit())
         }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.exists(name: String) =
         onAllNodesWithTag(name, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
-    private fun ComposeUiTest.await(name: String) =
-        waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 10_000, useUnmergedTree = true)
 
     private fun share(action: SemanticsNodeInteraction): String {
         action.assertIsDisplayed().assertHasClickAction().performClick()

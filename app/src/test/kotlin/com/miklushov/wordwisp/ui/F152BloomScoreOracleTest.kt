@@ -237,8 +237,6 @@ class F152BloomScoreOracleTest {
         waitUntilAtLeastOneExists(hasTestTag("score") and hasText("0"), 10_000, useUnmergedTree = true)
     }
 
-    private fun ComposeUiTest.await(tag: String) =
-        waitUntilAtLeastOneExists(hasTestTag(tag), 10_000, useUnmergedTree = true)
 
     private fun assertScores(store: ProgressStore, expected: List<Int>) {
         val rows = store.readBloomScores().map { it.score }
