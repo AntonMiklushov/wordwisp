@@ -7,6 +7,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** The one pinned upstream (github.com/google/fonts, ofl/golostext/, Golos Text 2.005). See .omnigent/audit/font/PIN.md. */
+internal object GolosPin {
+    const val TITLE = "Golos Text variable font"
+    const val COMMIT = "2441095a0a400b0e55902565efb75344ffe8cfca"
+    const val URL = "https://github.com/google/fonts/tree/$COMMIT/ofl/golostext"
+    const val SHA256 = "7beaf350d662e9304e61f0781d90ff340ed013c04b2e56607a160db444be2a4c" // GolosText[wght].ttf
+    val ofl = checkNotNull(GolosPin::class.java.getResource("/GolosText-OFL-2441095.txt")).readText() // upstream OFL.txt at COMMIT
+    val copyright = ofl.lines().first()
+    /** Title, URL, then the upstream OFL.txt head (copyright and the three licence lines) up to its first rule. */
+    val noticeEntry = listOf("# $TITLE", URL) + ofl.lines().takeWhile { !it.startsWith("---") }.map(String::trim).filter(String::isNotEmpty)
+}
+
 /** Golos Text replaces Lexend for every language (owner decision 2026-12-09). Run: sh ./gradlew :app:testFdroidDebugUnitTest --tests '*FontOracleTest*' */
 class FontOracleTest {
     private val res = File("src/main/res")
@@ -103,18 +115,17 @@ class FontOracleTest {
     }
 
     @Test fun licenceAndNoticeNameGolosText() {
-        val licences = File("../LICENSES").listFiles()!!.filter { it.name.startsWith("OFL-1.1") }
-        assertTrue("an OFL-1.1 text with a Copyright line naming Golos: ${licences.map { it.name }}", licences.any { f ->
-            val t = f.readText()
-            "SIL OPEN FONT LICENSE Version 1.1" in t && t.lines().any { it.trimStart().startsWith("Copyright") && "Golos" in it }
-        })
+        assertEquals("Golos Text Project Authors copyright, verbatim from upstream OFL.txt", "Copyright 2019 The Golos Text Project Authors (https://github.com/googlefonts/golos-text)", GolosPin.copyright)
+        val texts = File("../LICENSES").listFiles()!!.filter { it.name.startsWith("OFL-1.1") }.associate { it.name to it.readText() }
+        assertTrue("a LICENSES/OFL-1.1* file equal to upstream OFL.txt at ${GolosPin.COMMIT}; found ${texts.keys}", GolosPin.ofl in texts.values)
         val lines = File("src/main/assets/NOTICES.txt").readLines()
-        val at = lines.indexOf("# Golos Text variable font")
-        assertTrue("NOTICES.txt lacks the '# Golos Text variable font' heading", at >= 0)
-        val body = lines.drop(at + 1).takeWhile { !it.startsWith("# ") }
-        assertTrue("entry needs a source URL", body.any { it.trim().startsWith("https://") })
-        assertTrue("entry needs a Copyright line", body.any { it.startsWith("Copyright") })
+        assertEquals("NOTICES.txt font entry", GolosPin.noticeEntry, fontEntry(lines))
         assertTrue("NOTICES.txt must not mention Lexend", lines.none { "lexend" in it.lowercase() })
+    }
+
+    @Test fun bundledFontIsThePinnedUpstreamFile() {
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(fontFile.readBytes()).joinToString("") { "%02x".format(it) }
+        assertEquals("sha256 of ${fontFile.name}", GolosPin.SHA256, sha)
     }
 
     @Test fun noLexendLeftInAppSources() {

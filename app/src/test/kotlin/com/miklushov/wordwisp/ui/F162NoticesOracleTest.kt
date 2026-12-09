@@ -32,7 +32,15 @@ private val sectionTitles = listOf(
     "Word definitions (design/definitions)",
     "Princeton WordNet licence"
 )
-private const val fontTitle = "Golos Text variable font"
+private val fontTitles = setOf("Lexend variable font", GolosPin.TITLE)
+/** The font entry: its title through the line before the dash rule that opens the OFL section. */
+private fun fontEntryRange(lines: List<String>): IntRange {
+    val start = lines.indexOfFirst { it.removePrefix("# ").trim() in fontTitles }
+    check(start >= 0) { "no font entry" }
+    val end = (start + 1 until lines.size).first { dashRule.matches(lines[it].trim()) }
+    return start until end
+}
+internal fun fontEntry(lines: List<String>) = lines.slice(fontEntryRange(lines)).map(String::trim).filter(String::isNotEmpty)
 private const val gplTitle = "GNU GENERAL PUBLIC LICENSE"
 private val dashRule = Regex("-+")
 private val whitespace = Regex("[\\s\\p{Z}]+")
@@ -61,6 +69,12 @@ class F162NoticesFileOracleTest {
 
     @Test fun licenceTokensMatchBase() {
         val base = checkNotNull(javaClass.getResource("/F162-NOTICES-0904164.txt")).readText()
+        // Only the font entry (title through its end) may be excluded from the comparison.
+        val baseEntry = fontEntry(base.lines())
+        assertEquals("Base font entry", listOf("Lexend variable font", "https://github.com/google/fonts/tree/beda156f5a2abc96ec52442f60bb1ab4d122e38d/ofl/lexend"),
+            baseEntry.take(2))
+        assertEquals("Excluded span holds only the entry: title, URL, copyright, 3 licence lines", 6, baseEntry.size)
+        assertEquals("Excluded span in NOTICES.txt must be the same size", 6, fontEntry(asset.readLines()).size)
         val expected = tokens(base)
         val actual = tokens(asset.readText())
         val firstDifference = expected.zip(actual).indexOfFirst { (before, after) -> before != after }
@@ -68,6 +82,8 @@ class F162NoticesFileOracleTest {
         assertEquals("Token count", expected.size, actual.size)
         println("${actual.size} licence tokens match 0904164 in order")
     }
+
+    @Test fun fontEntryIsExactlyPinnedGolosText() = assertEquals(GolosPin.noticeEntry, fontEntry(asset.readLines()))
 
     @Test fun proseHasNoHardWraps() = assertNoProseHardWraps(asset.readLines())
 
@@ -90,12 +106,8 @@ class F162NoticesFileOracleTest {
     }
 
     // The font entry is replaced by design (the base fixture still says Lexend); its body is checked in FontOracleTest.
-    private fun tokens(text: String) = text.lineSequence()
+    private fun tokens(text: String) = text.lines().let { it.filterIndexed { i, _ -> i !in fontEntryRange(it) } }.asSequence()
         .map(String::trim)
-        .runningFold(false to "") { (skip, _), line ->
-            val title = line.removePrefix("# ")
-            (if (title == fontTitle || title == "Lexend variable font") true else if (title in sectionTitles) false else skip) to line
-        }.drop(1).filterNot { it.first }.map { it.second }
         .filterNot { it.isEmpty() || dashRule.matches(it) }
         .map { line ->
             val title = line.drop(1).trimStart()
