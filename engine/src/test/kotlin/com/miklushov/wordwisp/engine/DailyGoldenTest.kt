@@ -6,9 +6,14 @@ import org.junit.Test
 
 /**
  * CONCEPT, Stability contract: a Daily opened for the first time is the same wherever the generator and
- * dictionary versions are the same. Pins the first 30 Dailies per tier and language to bytes, so a changed
- * salt, ranking or layout rule fails here instead of silently changing every phone's Daily.
- * A deliberate change must bump GEN_VERSION or DICT_VERSION and regenerate these digests.
+ * dictionary versions are the same. This pins the first 30 Dailies per tier and language to a SHA-256 of
+ * `"$day ${engine.daily(tier, day)}"`, i.e. of `Level.toString()`.
+ *
+ * What the pin is not: it is not the persisted board bytes (the saved JSON, `Level.encode()`). `toString()` also
+ * prints `difficulty`, `step` and `ops`, which are generator diagnostics. The digests therefore change when
+ * diagnostics change, even if no player-visible board does; regenerate them in that case too. A deliberate change
+ * of the player-visible Daily must bump GEN_VERSION or DICT_VERSION. It covers `Engine.daily` only, not the app's
+ * route/storage keys; F143PageHandoffOracleTest.beforeLaunchOpensTheWeekdayTierPreviewOfDayZero guards the weekday-tier key mapping.
  */
 class DailyGoldenTest {
     private val expected = mapOf(
@@ -41,6 +46,6 @@ class DailyGoldenTest {
             }
         }
         println("DAILY-GOLDEN " + actual.entries.joinToString(" ") { "${it.key}=${it.value}" })
-        assertEquals("Daily bytes changed (generator ${GEN_VERSION}, dictionary ${DICT_VERSION})", expected, actual)
+        assertEquals("Daily level output changed (Level.toString digest, includes ops and diagnostics; generator ${GEN_VERSION}, dictionary ${DICT_VERSION})", expected, actual)
     }
 }
