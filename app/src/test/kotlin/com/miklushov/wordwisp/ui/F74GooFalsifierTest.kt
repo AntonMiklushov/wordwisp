@@ -21,7 +21,6 @@ import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
-import java.io.File
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -137,7 +136,7 @@ class F74GooFalsifierTest {
     fun scriptedSlitsWithOnlyAnAdjacentLinkAreNotSelfContact() {
         val oracle = F72GooOracleTest()
         val capture = oracle.javaClass.getDeclaredMethod("captureTraces", String::class.java,
-            File::class.java, Boolean::class.javaPrimitiveType, Function1::class.java)
+            Boolean::class.javaPrimitiveType, Function1::class.java)
         capture.isAccessible = true
         val checked = mutableListOf<String>()
         val slits = mutableListOf<String>()
@@ -161,7 +160,7 @@ class F74GooFalsifierTest {
             val slit = firstSlit(width, height, pixels) { _, _ -> false } ?: return@verify
             slits += "$label: slit at (${x0 + slit.first},${y0 + slit.second}), only adjacent link and finger strand"
         }
-        capture.invoke(oracle, "light", null, false, verify)
+        capture.invoke(oracle, "light", false, verify)
         assertTrue("No sampled frames with only the incoming link and cap strand", checked.isNotEmpty())
         println("Checked ${checked.size} of the four reference frames with only the incoming link and cap strand")
         assertTrue(slits.joinToString("\n"), slits.isEmpty())
