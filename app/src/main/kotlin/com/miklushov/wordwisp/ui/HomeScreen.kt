@@ -204,7 +204,7 @@ private fun DailyCard(day: Int, key: String, data: DailyPreview?, status: String
         }
         // The row wraps for the widest status or not at all, so a tier change never moves the card.
         val measurer = rememberTextMeasurer()
-        val pillStyle = TextStyle(fontFamily = lexend, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        val pillStyle = TextStyle(fontFamily = appFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         val widest = ((times + "59:59").map { stringResource(R.string.solved_time, it) } +
             stringResource(R.string.continue_game) + stringResource(R.string.play))
             .maxOf { measurer.measure(it, pillStyle).size.width } +

@@ -11,6 +11,9 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,14 +23,19 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
+import com.miklushov.wordwisp.GameProgress
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
 import java.lang.management.ManagementFactory
+import java.security.MessageDigest
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -124,16 +132,180 @@ class F73GooOracleTest {
 
     @Test fun darkGlyphKeepsItsInkWhereTheTubeDoesNotCoverIt() = play("дружба") {
         val idle = tick(keepImage = true)
-        down(points[0])
-        repeat(12) { tick() }
-        val chord = points[3] - points[0]
-        move(points[3] + chord / chord.getDistance() * 24f)
-        val changed = List(7) {
-            tick(keepImage = true).darkenedGlyphPixelsOutsideGoo(idle, points[3])
-        }
-        up()
+        val changed = take(3).map { it.offTubeDark(idle, points[3]).size }
         assertTrue("Dark glyph changed light-to-dark outside accent (pixel counts by frame): $changed",
             changed.all { it == 0 })
+    }
+
+    // Prevents: any wheel letter of either alphabet, at the start slot or a taken slot, going dark off the tube.
+    // About 2.5 minutes: 118 takes of 7 captured frames each; the app has no slow-test task, so it stays here.
+    @Test fun noWheelLetterTurnsDarkOutsideTheTube() {
+        val failures = mutableListOf<String>()
+        var takes = 0
+        for (alphabet in listOf("абвгдеёжзийклмнопрстуфхцчшщъыьэюя", "abcdefghijklmnopqrstuvwxyz"))
+            for (target in listOf(3, 4)) for ((i, first) in alphabet.withIndex()) {
+                // Letters at slots 0 and target differ, so each letter meets both slots over the sweep.
+                val other = alphabet[(i + target - 1) % alphabet.length]
+                val fillers = alphabet.filter { it != first && it != other }.iterator()
+                val word = String(CharArray(6) { if (it == 0) first else if (it == target) other else fillers.next() })
+                play(word) {
+                    val idle = tick(keepImage = true)
+                    val frames = take(target)
+                    takes++
+                    if (!frames.all { it.selected == listOf(0, target) }) failures += "$word: take did not select [0, $target]"
+                    for (frame in frames) for ((slot, letter) in listOf(0 to first, target to other)) {
+                        val off = frame.offTubeDark(idle, points[slot])
+                        if (off.isNotEmpty()) failures += "$word '$letter' slot $slot f${frame.number}: ${off.size} px, " +
+                            off.take(3).joinToString { "(${it.x},${it.y} cover ${"%.2f".format(it.cover)})" }
+                    }
+                    frames.forEach { it.image?.recycle() }
+                    idle.image?.recycle()
+                }
+            }
+        println("Swept $takes takes, ${failures.size} off-tube findings")
+        assertTrue("Dark glyph pixels off the tube:\n${failures.joinToString("\n")}", failures.isEmpty())
+    }
+
+    // Prevents: a fix that drops the dark ink where the tube does cover a letter, the start letter included.
+    // Regression guard: green at 1b61a1f. Settled frames only; the tube covers both letters by f5.
+    @Test fun lettersCoveredByTheTubeKeepDarkInk() = play("дружба") {
+        val idle = tick(keepImage = true)
+        val frames = take(3)
+        val light = mutableListOf<String>()
+        for (frame in frames.drop(4)) for ((slot, letter) in listOf(0 to 'Д', 3 to 'Ж')) {
+            val covered = frame.inkPixels(idle, points[slot]).map { it to frame.coverage(it.first, it.second) }
+                .filter { it.second >= .5f && Color.red(frame.image!!.getPixel(it.first.first, it.first.second)) >= 160 }
+            if (covered.isNotEmpty()) light += "f${frame.number} $letter slot $slot: ${covered.size} covered ink px still light"
+        }
+        frames.forEach { it.image?.recycle() }
+        idle.image?.recycle()
+        assertTrue("Tube-covered ink stayed light:\n${light.joinToString("\n")}", light.isEmpty())
+    }
+
+    // Prevents: a fix that moves the frame at which a letter turns dark. A frame counts as flipped once at least
+    // half of the letter's idle ink pixels are dark. Regression guard: green at 1b61a1f.
+    @Test fun lettersTurnDarkAtTheSameFrameAsBefore() = play("дружба") {
+        val idle = tick(keepImage = true)
+        val frames = take(3)
+        val flipped = listOf(0, 3).associateWith { slot ->
+            frames.indexOfFirst { frame ->
+                val ink = frame.inkPixels(idle, points[slot])
+                ink.count { Color.red(frame.image!!.getPixel(it.first, it.second)) < 90 } * 2 >= ink.size
+            }.let { if (it < 0) -1 else it + 1 }
+        }
+        frames.forEach { it.image?.recycle() }
+        idle.image?.recycle()
+        println("Flip frames by slot: $flipped")
+        assertEquals("Flip frame by slot", FLIP_FRAMES, flipped)
+    }
+
+    // Prevents: a fix that changes the light theme, where the ink blends instead of flipping. Regression guard:
+    // the wheel pixels of the idle frame and of the seven take frames hash to the value taken at 1b61a1f.
+    @Test fun lightThemeWheelFramesAreUnchanged() = play("дружба", theme = "light") {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val idle = tick(keepImage = true)
+        for (frame in listOf(idle) + take(3)) {
+            val image = checkNotNull(frame.image)
+            val pixels = IntArray(box.width.toInt() * box.height.toInt())
+            image.getPixels(pixels, 0, box.width.toInt(), box.left.toInt(), box.top.toInt(), box.width.toInt(), box.height.toInt())
+            pixels.forEach { digest.update(byteArrayOf((it ushr 24).toByte(), (it shr 16).toByte(), (it shr 8).toByte(), it.toByte())) }
+            image.recycle()
+        }
+        val hex = digest.digest().joinToString("") { "%02x".format(it) }
+        println("Light wheel digest $hex")
+        assertEquals("Light-theme wheel digest", LIGHT_WHEEL_DIGEST, hex)
+    }
+
+    // Prevents: the off-tube predicate going blind. A dark pixel (then a whole dark glyph) injected into a
+    // letter far from the tube must be counted; the same frame uninjected counts zero.
+    @Test fun offTubePredicateCountsInjectedDarkInkFarFromTheTube() = play("дружба") {
+        val idle = tick(keepImage = true)
+        val frame = take(3).first()
+        val image = checkNotNull(frame.image).copy(Bitmap.Config.ARGB_8888, true)
+        val far = frame.copy(image = image)
+        val ink = far.inkPixels(idle, points[1])
+        val before = far.offTubeDark(idle, points[1]).size
+        image.setPixel(ink.first().first, ink.first().second, Color.rgb(25, 25, 25))
+        val one = far.offTubeDark(idle, points[1]).size
+        ink.forEach { image.setPixel(it.first, it.second, Color.rgb(25, 25, 25)) }
+        val all = far.offTubeDark(idle, points[1]).size
+        println("Injected: before $before, one pixel $one, whole glyph $all of ${ink.size}")
+        assertEquals("Uninjected unselected letter", 0, before)
+        assertEquals("One injected pixel", 1, one)
+        assertTrue("Whole injected glyph counted $all of ${ink.size} ink pixels", all == ink.size && all >= 30)
+    }
+
+    // Prevents: a wheel letter going light on its own still-parked bonus disc when that frame is redrawn, in the dark
+    // theme. Each frame is drawn through a software canvas, which holds no display lists, so every draw block runs
+    // again against the current tube, as after any invalidation on a device. The verdict arrives 0 to 3 frames after
+    // the release, as in Bloom. Only parked frames count: the disc of letter i waits 24 ms * i, which at 16 ms a frame
+    // is frames 1 to 2 + 24 * i / 16 after the verdict. The light letter after its disc unparks is older, not checked.
+    @Test fun darkThemeParkedBonusDiscKeepsDarkGlyph() {
+        val failures = mutableListOf<String>()
+        for (late in 0..3) runAndroidComposeUiTest<ComponentActivity> {
+            val host = requireNotNull(activity)
+            runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
+            val letters = "дружба"
+            val level = Level(Tier.HARD, letters, letters, listOf(Placed(letters, 0, 0, 0)), emptyList(), emptyList(), 0.0, 0, 0)
+            val replies = mutableListOf<(Trace) -> Unit>()
+            setContent {
+                CompositionLocalProvider(LocalGameSettings provides GameSettings(theme = "dark", sound = false, haptics = false)) {
+                    PlayGame(level, Modifier, remember { mutableStateOf(GameProgress(emptySet())) }) { _, _, respond ->
+                        replies += respond
+                    }
+                }
+            }
+            val wheel = motionTag("wheel")
+            val bounds = wheel.fetchSemanticsNode().boundsInRoot
+            val centers = letters.indices.map { motionTag("letter:$it").fetchSemanticsNode().boundsInRoot.center }
+            val unit = bounds.width / 300f
+            val root = host.window.decorView
+            mainClock.autoAdvance = false
+            fun frame(): Bitmap {
+                mainClock.advanceTimeByFrame()
+                return runOnUiThread {
+                    Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
+                }
+            }
+            fun Bitmap.near(slot: Int, dx: Float, dy: Float) =
+                getPixel((centers[slot].x + dx).toInt(), (centers[slot].y + dy).toInt())
+            val idle = frame()
+            val ink = letters.indices.map { slot ->
+                (-16..16).flatMap { dy -> (-16..16).map { dx -> dx.toFloat() to dy.toFloat() } }
+                    .filter { Color.red(idle.near(slot, it.first, it.second)) > 215 }
+            }
+            wheel.performTouchInput { down(centers[0] - bounds.topLeft) }
+            repeat(12) { frame() }
+            for (slot in 1..4) {
+                wheel.performTouchInput { moveTo(centers[slot] - bounds.topLeft, delayMillis = 0L) }
+                repeat(8) { frame() }
+            }
+            val accent = frame().near(0, 0f, -22 * unit)
+            wheel.performTouchInput { up() }
+            repeat(late) { frame() }
+            runOnUiThread { replies.single()(Trace.Bonus) }
+            val frames = List(8) { frame() }
+            for (slot in 0..4) for (n in 1..2 + 24 * slot / 16) {
+                val image = frames[n - 1]
+                val rim = .88f * wheelDiscRadius(start = slot == 0) * unit
+                assertTrue("Fixture: no disc behind slot $slot at frame $n, verdict $late late", (0 until 32).all {
+                    val angle = it * Math.PI / 16
+                    image.near(slot, rim * cos(angle).toFloat(), rim * sin(angle).toFloat()) == accent
+                })
+                val ratios = ink[slot].map { contrast(image.near(slot, it.first, it.second), accent) }.sorted()
+                assertTrue("Fixture: no ink at slot $slot", ratios.size >= 30)
+                // All but the lightest-contrast tenth of the glyph's solid pixels.
+                val ratio = ratios[ratios.size / 10]
+                if (ratio < 4.5) failures += "verdict $late late, ${letters[slot]} slot $slot frame $n: ${"%.2f".format(ratio)}:1"
+            }
+        }
+        assertTrue("Glyph unreadable on its parked bonus disc:\n${failures.joinToString("\n")}", failures.isEmpty())
+    }
+
+    private fun contrast(a: Int, b: Int): Double {
+        val x = ColorUtils.calculateLuminance(a)
+        val y = ColorUtils.calculateLuminance(b)
+        return (maxOf(x, y) + .05) / (minOf(x, y) + .05)
     }
 
     @Test fun reusedFillPathOverwritesAndAnEmptyUnionNormalizesContours() {
@@ -176,7 +348,7 @@ class F73GooOracleTest {
         assertEquals(494.0, area, .001)
     }
 
-    private fun play(letters: String, tapMode: Boolean = false, action: Probe.() -> Unit) {
+    private fun play(letters: String, tapMode: Boolean = false, theme: String = "dark", action: Probe.() -> Unit) {
         val before = RuntimeEnvironment.getFontScale()
         RuntimeEnvironment.setFontScale(2f)
         try {
@@ -192,7 +364,7 @@ class F73GooOracleTest {
                     emptyList(), emptyList(), 0.0, 0, 0)
                 setContent {
                     CompositionLocalProvider(LocalGameSettings provides GameSettings(
-                        theme = "dark", sound = false, haptics = false, tapMode = tapMode,
+                        theme = theme, sound = false, haptics = false, tapMode = tapMode,
                     )) {
                         GameScreen(level, { word, _ -> submitted.add(word).let { Trace.None } }, {})
                     }
@@ -216,6 +388,15 @@ class F73GooOracleTest {
         fun down(at: Offset) = wheel.performTouchInput { down(at) }
         fun move(at: Offset) = wheel.performTouchInput { moveTo(at, delayMillis = 0L) }
         fun up() = wheel.performTouchInput { up() }
+        val box get() = bounds
+        /** The F73 gesture: press slot 0, settle, jump just past [slot]; returns seven captured frames, then lifts. */
+        fun take(slot: Int): List<Frame> {
+            down(points[0])
+            repeat(12) { tick() }
+            val chord = points[slot] - points[0]
+            move(points[slot] + chord / chord.getDistance() * 24f)
+            return List(7) { tick(keepImage = true) }.also { up() }
+        }
         fun tick(keepImage: Boolean = false): Frame {
             ui.mainClock.advanceTimeByFrame()
             val shot = ui.onRoot().captureToImage().asAndroidBitmap()
@@ -270,23 +451,34 @@ class F73GooOracleTest {
             return longest
         }
 
-        fun darkenedGlyphPixelsOutsideGoo(idle: Frame, glyph: Offset): Int {
-            val mask = raster(1f) ?: return 0
-            val image = checkNotNull(image)
+        /** Pixels near [glyph] that are ink (light) in [idle]. */
+        fun inkPixels(idle: Frame, glyph: Offset): List<Pair<Int, Int>> {
             val idleImage = checkNotNull(idle.image)
             val point = glyph + origin
-            var changed = 0
-            for (y in (point.y.toInt() - 12)..(point.y.toInt() + 12)) {
-                for (x in (point.x.toInt() - 12)..(point.x.toInt() + 12)) {
-                    val local = Offset(x + .5f, y + .5f) - origin
-                    if (!mask.at(local) && Color.red(idleImage.getPixel(x, y)) > 160 &&
-                        Color.red(image.getPixel(x, y)) < 90
-                    ) changed++
-                }
-            }
-            image.recycle()
-            return changed
+            return (point.y.toInt() - 20..point.y.toInt() + 20).flatMap { y ->
+                (point.x.toInt() - 20..point.x.toInt() + 20).map { x -> x to y }
+            }.filter { Color.red(idleImage.getPixel(it.first, it.second)) > 160 }
         }
+
+        /** Share of root pixel (x, y) the tube covers, from a 16x16 supersample; 0 when no tube is drawn. */
+        fun coverage(x: Int, y: Int): Float {
+            val mask = raster16 ?: return 0f
+            var hits = 0
+            for (j in 0 until 16) for (i in 0 until 16) {
+                if (mask.at(Offset(x - origin.x + (i + .5f) / 16, y - origin.y + (j + .5f) / 16))) hits++
+            }
+            return hits / 256f
+        }
+
+        // Dark now, light when idle, and the tube covers under half of the pixel. Half coverage, measured by
+        // supersampling, is the line: the 1x antialiased mask disagrees with it around 0.5 (alpha 117 at 0.54).
+        fun offTubeDark(idle: Frame, glyph: Offset): List<Hit> {
+            val image = checkNotNull(image)
+            return inkPixels(idle, glyph).filter { Color.red(image.getPixel(it.first, it.second)) < 90 }
+                .map { Hit(it.first, it.second, coverage(it.first, it.second)) }.filter { it.cover < .5f }
+        }
+
+        private val raster16 by lazy { raster(16f) }
 
         fun firstSlit(): Offset? {
             val mask = raster(1f) ?: return null
@@ -351,6 +543,8 @@ class F73GooOracleTest {
         }
     }
 
+    private class Hit(val x: Int, val y: Int, val cover: Float)
+
     private data class Mask(val pixels: IntArray, val width: Int, val height: Int,
                             val left: Int, val top: Int, val scale: Float) {
         fun at(point: Offset): Boolean {
@@ -361,6 +555,10 @@ class F73GooOracleTest {
     }
 }
 
+// Taken at 1b61a1f; see lettersTurnDarkAtTheSameFrameAsBefore and lightThemeWheelFramesAreUnchanged.
+private val FLIP_FRAMES = mapOf(0 to 1, 3 to 1)
+private const val LIGHT_WHEEL_DIGEST = "77f539aa5a4e27eca3acdc9da5b80f227988d097a7d3a5f4d8e8c144953cae03"
+
 private val F56WheelPath.Circle.center get() = Offset(x, y)
 
 
@@ -369,13 +567,18 @@ private val F56WheelPath.Circle.center get() = Offset(x, y)
 @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class F73GooPerfProbe {
-    @Test fun fiveLetterDrawAndPostReleaseIdle() = runAndroidComposeUiTest<ComponentActivity> {
+    @Test fun fiveLetterDrawAndPostReleaseIdle() = probe("system")
+
+    // Prevents: the dark theme's second, clipped letter layer (never composed in light) breaking the draw budget.
+    @Test fun darkFiveLetterDrawAndPostReleaseIdle() = probe("dark")
+
+    private fun probe(theme: String) = runAndroidComposeUiTest<ComponentActivity> {
         val host = requireNotNull(activity)
         runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
         val level = Level(Tier.MEDIUM, "stone", "stone", listOf(Placed("stone", 0, 0, 0)),
             emptyList(), emptyList(), 0.0, 0, 0)
         setContent {
-            CompositionLocalProvider(LocalGameSettings provides GameSettings(sound = false, haptics = false)) {
+            CompositionLocalProvider(LocalGameSettings provides GameSettings(theme = theme, sound = false, haptics = false)) {
                 GameScreen(level, { _, _ -> Trace.None }, {})
             }
         }
@@ -404,7 +607,7 @@ class F73GooPerfProbe {
             }
             val medianMillis = runs.map { it.first }.sorted()[3]
             val medianBytes = runs.map { it.second }.sorted()[3]
-            println("F73 $label median ms/draw=$medianMillis, bytes/draw=$medianBytes")
+            println("F73 $theme $label median ms/draw=$medianMillis, bytes/draw=$medianBytes")
             Triple(pixel, medianMillis, medianBytes)
         }
         val idle = measure("idle")

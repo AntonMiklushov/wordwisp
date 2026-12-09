@@ -30,7 +30,7 @@ Read `docs/CONCEPT.md` before changing behavior.
   size with code-drawn icons, not plain lists or uneven chips. Labels never
   break inside a word.
 - All visual and audio assets are generated in code. No bitmaps, no audio
-  files. The only bundled asset besides data is the Lexend font.
+  files. The only bundled asset besides data is the Golos Text font.
 
 ## Build
 

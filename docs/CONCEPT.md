@@ -395,7 +395,7 @@ asset.
   slightly deeper tone of the same hue is used for strokes and small
   marks. Contrast stays AA in both themes. Light and dark themes are both
   supported.
-- **Typography.** Lexend, bundled (SIL Open Font License), for letters
+- **Typography.** Golos Text, bundled (SIL Open Font License), for letters
   and UI, so the game looks the same on every device.
 - **Wheel.** A soft disc with letters on it. Selected letters get a
   pastel disc. The trace is not a straight line: selected discs merge
