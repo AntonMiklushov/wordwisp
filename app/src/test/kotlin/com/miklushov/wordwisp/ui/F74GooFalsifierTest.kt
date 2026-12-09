@@ -132,12 +132,6 @@ class F74GooFalsifierTest {
         assertEquals(listOf("ст"), submitted.map(String::lowercase))
     }
 
-    @Test fun settledCapWhenFingerLeavesWheel() =
-        F73GooOracleTest().aSettledCapFollowsTheFingerWithinTheMovementLimit()
-
-    @Test fun darkGlyphOnNewTake() =
-        F73GooOracleTest().darkGlyphKeepsItsInkWhereTheTubeDoesNotCoverIt()
-
     @Test
     @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
     fun scriptedSlitsWithOnlyAnAdjacentLinkAreNotSelfContact() {
