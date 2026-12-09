@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -266,6 +267,7 @@ internal fun PlayArea(
             val demo = if (demoWord != null) eventMotion(demoWord, 0f, 2f,
                 tween(2800, delayMillis = 360, easing = LinearEasing), initial = 0f) else null
             val path = remember { Path() }
+            val parkedDisc = remember { Path() }
             val discs = remember { mutableMapOf<Trail, Pair<Offset, Float>>() }
             val goo = remember { Goo() }
             Canvas(Modifier.matchParentSize()) {
@@ -558,10 +560,11 @@ internal fun PlayArea(
                         val on = selectedIndex >= 0
                         val final = centers[slot]
                         val link = if (on) trails[Trail(letters, selection.take(selectedIndex + 1))] else null
-                        val parkedRadius = bonusFlights.firstNotNullOfOrNull { flight ->
+                        val parked = bonusFlights.firstNotNullOfOrNull { flight ->
                             val i = flight.starts.indexOfFirst { it.slot == slot }
-                            flight.diameters.getOrNull(i)?.takeIf { flight.parked[i].value }?.div(2f)
-                        } ?: 0f
+                            if (i >= 0 && flight.parked[i].value) flight.starts[i].center to flight.diameters[i] / 2 else null
+                        }
+                        val parkedRadius = parked?.second ?: 0f
                         val fullRadius = wheelDiscRadius(start = selectedIndex == 0) * unit
                         val glyphSize = wheelGlyphSize(side)
                         val glyphPx = glyphSize.dp.px()
@@ -592,14 +595,25 @@ internal fun PlayArea(
                                 if (p.lightInk) p.ink else p.inkAt(fill())
                             })
                         // Dark ink on a light-ink palette shows only inside the tube.
+                        // Placed without a layer, so the clip is recorded again whenever the tube's canvas is.
                         if (p.lightInk) Label(glyph.letter.toString(), glyphSize, p.onAccent,
-                            Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset {
-                                IntOffset((final.x - target / 2).roundToInt(), (final.y - target / 2).roundToInt())
+                            Modifier.align(AbsoluteAlignment.TopLeft).layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                layout(placeable.width, placeable.height) {
+                                    placeable.place((final.x - target / 2).roundToInt(), (final.y - target / 2).roundToInt())
+                                }
                             }.size(48.dp).drawWithContent {
                                 if (fill() >= .5f) {
                                     val x = (final.x - target / 2).roundToInt().toFloat()
                                     val y = (final.y - target / 2).roundToInt().toFloat()
-                                    translate(-x, -y) { clipPath(path) { translate(x, y) { this@drawWithContent.drawContent() } } }
+                                    fun inside(shape: Path) =
+                                        translate(-x, -y) { clipPath(shape) { translate(x, y) { this@drawWithContent.drawContent() } } }
+                                    inside(path)
+                                    if (parked != null) {
+                                        parkedDisc.rewind()
+                                        parkedDisc.circlePath(parked.first - wheelOrigin, parked.second)
+                                        inside(parkedDisc)
+                                    }
                                 }
                             }.graphicsLayer {
                                 val shift = drawnCenters.getOrElse(slot) { final } - final
