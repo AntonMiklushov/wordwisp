@@ -200,10 +200,10 @@ Guava ListenableFuture: Copyright The Guava Authors.
 JSpecify annotations: Copyright The JSpecify Authors.
 Licensed under the Apache License, Version 2.0 (full text below).
 
-# Lexend variable font
-https://github.com/google/fonts/tree/beda156f5a2abc96ec52442f60bb1ab4d122e38d/ofl/lexend
+# Golos Text variable font
+https://github.com/google/fonts/tree/2441095a0a400b0e55902565efb75344ffe8cfca/ofl/golostext
 
-Copyright 2018 The Lexend Project Authors (https://github.com/googlefonts/lexend), with Reserved Font Name “RevReading Lexend”.
+Copyright 2019 The Golos Text Project Authors (https://github.com/googlefonts/golos-text)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

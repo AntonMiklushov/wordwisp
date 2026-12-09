@@ -49,6 +49,7 @@ import java.time.LocalDate
 import kotlin.math.roundToInt
 
 private val tileGap = 12.dp
+private const val settingsTilePadding = 10
 private val tileTopPadding = 10.dp
 internal val Palette.tileDetail get() = lerp(muted, ink, .25f)
 
@@ -76,7 +77,7 @@ internal fun SettingsScreen(
             R.string.chaos_mode).map { stringResource(it) to titleSize } +
             listOf(R.string.on, R.string.off, R.string.theme_light, R.string.theme_dark, R.string.theme_system,
                 R.string.russian, R.string.english).map { stringResource(it) to 13 }
-        val columns = fitColumns(width, words, 12, 2)
+        val columns = fitColumns(width, words, settingsTilePadding, 2)
         val tileHeight = if (columns == 1) Modifier.heightIn(min = 114.dp + 16.dp * (scale - 1f))
             else Modifier.height(114.dp + 76.dp * (scale - 1f))
         val theme = when (settings.theme) {
@@ -126,7 +127,7 @@ internal fun SettingsScreen(
                 }
                 CompositionLocalProvider(LocalFeedback provides if (on == false && control.tag != "chaos") turnOnFeedback else feedback) {
                     PageTile(modifier.then(tileHeight).then(semantics).alpha(if (control.enabled) 1f else .6f),
-                        "setting:${control.tag}", control.tag, background, glyph, padding = 12, iconSize = 28,
+                        "setting:${control.tag}", control.tag, background, glyph, padding = settingsTilePadding, iconSize = 28,
                         enabled = control.enabled, onClick = control.onClick) {
                         Label(stringResource(control.label), titleSize, p.ink, bold = true, multiline = true)
                         if (value != null) Box(Modifier.clearAndSetSemantics {}) {
@@ -180,7 +181,7 @@ internal fun ArchiveScreen(
             maxWidth >= 144.dp * scale -> 2
             else -> 1
         }
-        val tilePadding = if (columns == 3 && maxWidth < 300.dp) 6 else 10
+        val tilePadding = if (columns == 3 && maxWidth < 300.dp) 5 else 10
         val tileHeight = if (scale > 1.3f) Modifier.heightIn(min = 136.dp + 40.dp * (scale - 1.3f))
             else Modifier.height(112.dp + 80.dp * (scale - 1f))
         val otherLabel = stringResource(R.string.archive_other_solved)
@@ -250,7 +251,7 @@ private fun fitColumns(width: Dp, labels: List<Pair<String, Int>>, padding: Int,
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val widest = labels.maxOf { (text, size) ->
-        val style = TextStyle(fontFamily = lexend, fontWeight = FontWeight.SemiBold, fontSize = size.sp)
+        val style = TextStyle(fontFamily = appFont, fontWeight = FontWeight.SemiBold, fontSize = size.sp)
         text.split(' ').maxOf { with(density) { measurer.measure(it, style, softWrap = false).size.width.toDp() } }
     }
     return (most downTo 2).firstOrNull { (width - tileGap * (it - 1)) / it - (2 * padding).dp >= widest } ?: 1

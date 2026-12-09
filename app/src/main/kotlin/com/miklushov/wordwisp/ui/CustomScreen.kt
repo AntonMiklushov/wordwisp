@@ -183,7 +183,7 @@ internal fun CustomScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(code, Modifier.weight(1f).testTag("code-input")
                     .semantics { contentDescription = shareCode }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = TextStyle(color = palette.ink, fontSize = 16.sp, fontFamily = lexend), cursorBrush = SolidColor(palette.ink),
+                    textStyle = TextStyle(color = palette.ink, fontSize = 16.sp, fontFamily = appFont), cursorBrush = SolidColor(palette.ink),
                     decorator = { field ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.surface, RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {

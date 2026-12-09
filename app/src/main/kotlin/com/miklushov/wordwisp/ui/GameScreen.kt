@@ -1469,8 +1469,8 @@ internal fun rememberPalette(tier: Int = Tier.MEDIUM.ordinal): Palette {
     }
 }
 
-internal val lexend = FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold).map {
-    Font(R.font.lexend, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
+internal val appFont = FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold).map {
+    Font(R.font.golos_text, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
 })
 
 @Composable
@@ -1478,7 +1478,7 @@ internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = M
                    bold: Boolean = false, spaced: Boolean = false, fixed: Boolean = false,
                    multiline: Boolean = false, autoSize: TextAutoSize? = null, textAlign: TextAlign = TextAlign.Unspecified,
                    ink: ColorProducer? = null) {
-    val style = TextStyle(color = color, fontFamily = lexend, textAlign = textAlign,
+    val style = TextStyle(color = color, fontFamily = appFont, textAlign = textAlign,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
         fontSize = if (fixed) with(LocalDensity.current) { size.dp.toSp() } else size.sp,
         letterSpacing = if (spaced) (size * .1f).sp else 0.sp)
