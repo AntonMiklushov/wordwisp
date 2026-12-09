@@ -297,9 +297,8 @@ class F205PaletteOracleTest {
                 if (a == null) continue
                 for (j in i + 1 until features.size) {
                     val b = features[j] ?: continue
-                    // Centroids must differ by at least 1 Hz, or audible lengths by at least one sample.
-                    if (abs(a.first - b.first) < 1.0 && a.second == b.second) {
-                        failures += "${sound.name}[$i] / [$j] have matching centroid and length: $a / $b"
+                    if (!separated(a.first, b.first, 1.02) && !separated(a.second, b.second, 1.20)) {
+                        failures += "${sound.name}[$i] / [$j] need a 2% centroid or 20% length gap: $a / $b"
                     }
                 }
             }
