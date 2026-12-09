@@ -1,7 +1,7 @@
 # Performance: what the player waits on, and what to do (S5)
 
 Base: §1–2 use HEAD `3030d9c` plus the working tree of 2026-11-30, except the v2 row, which uses `a178b42`. §3 uses `a178b42`. Raw data, harnesses
-and profiles were removed from the tree; they are in git history. **M** = measured here. **U** =
+and profiles were removed in 8e69d3e (`git show 8e69d3e^:design/perf/scratch/`). **M** = measured here. **U** =
 unmeasured: arithmetic, a model, or a phone figure.
 
 **Machine.** JDK 17 HotSpot on a Ryzen 7 7800X3D. No device or emulator was
@@ -12,7 +12,7 @@ plausible range is 3–8× for a 2022–23 Cortex-A78-class phone running ART.
 Budget phones with only A55 cores can be about 15×.
 
 **Cold base.** Players generate one level every few minutes. The base is
-therefore the first call in a fresh JVM (default JIT, 5 fresh
+therefore the first call in a fresh JVM (`S5Cold2`, default JIT, 5 fresh
 JVMs, min–max), not warm loops. `-Xint` is only an upper bound, because ART's
 interpreter and JIT differ from HotSpot `-Xint`.
 
@@ -124,7 +124,7 @@ stage 5. Those numbers replace every U phone figure above.
 
 ## 3. Heat and battery (follow-up, base `a178b42`)
 
-**Method.** Robolectric with the real `App` (a frame-stepping test). The Compose
+**Method.** Robolectric with the real `App` (`S5FramesTest`). The Compose
 test clock was stepped in 16 ms frames, sampling at each step:
 - **busy frames/s**: steps where a `Recomposer` had pending work, meaning
   an animation awaited a frame or a state changed. This counts frame
