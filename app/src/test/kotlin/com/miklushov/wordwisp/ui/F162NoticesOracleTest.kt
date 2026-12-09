@@ -25,13 +25,14 @@ private val sectionTitles = listOf(
     "LDNOOBW English list",
     "dsojevic profanity-list (English)",
     "Libraries (Apache License 2.0)",
-    "Lexend variable font",
+    "Golos Text variable font",
     "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007",
     "GNU GENERAL PUBLIC LICENSE",
     "Apache License",
     "Word definitions (design/definitions)",
     "Princeton WordNet licence"
 )
+private const val fontTitle = "Golos Text variable font"
 private const val gplTitle = "GNU GENERAL PUBLIC LICENSE"
 private val dashRule = Regex("-+")
 private val whitespace = Regex("[\\s\\p{Z}]+")
@@ -88,8 +89,13 @@ class F162NoticesFileOracleTest {
         }
     }
 
+    // The font entry is replaced by design (the base fixture still says Lexend); its body is checked in FontOracleTest.
     private fun tokens(text: String) = text.lineSequence()
         .map(String::trim)
+        .runningFold(false to "") { (skip, _), line ->
+            val title = line.removePrefix("# ")
+            (if (title == fontTitle || title == "Lexend variable font") true else if (title in sectionTitles) false else skip) to line
+        }.drop(1).filterNot { it.first }.map { it.second }
         .filterNot { it.isEmpty() || dashRule.matches(it) }
         .map { line ->
             val title = line.drop(1).trimStart()
