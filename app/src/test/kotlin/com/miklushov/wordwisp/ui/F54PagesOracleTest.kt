@@ -159,23 +159,6 @@ class F54PagesOracleTest {
             }
         }
 
-    @Test fun pagesShots() {
-        val path = System.getProperty("wordwisp.pagesShotsDir")
-        assumeTrue("Set -Dwordwisp.pagesShotsDir to record PNGs", path != null)
-        val directory = File(requireNotNull(path))
-        check(directory.isDirectory || directory.mkdirs()) { "Cannot create $directory" }
-        for (theme in themes) for (page in listOf("settings", "archive")) {
-            withPage(Window(411, 1f, theme, height = 844), page, 6) { language, _ ->
-                val image = onRoot().captureToImage().asAndroidBitmap()
-                assertEquals("Screenshot width", 411, image.width)
-                assertEquals("Screenshot height", 844, image.height)
-                val shot = File(directory, "$page-$language-$theme-411dp.png")
-                shot.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                println("PNG ${shot.absolutePath}")
-            }
-        }
-    }
-
     private fun ComposeUiTest.startsBelow(title: Int, words: Resources, tile: String) {
         val heading = onNodeWithText(words.getString(title), useUnmergedTree = true)
             .assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -243,7 +226,6 @@ class F54PagesOracleTest {
         return channels.max() - channels.min()
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun inTile(name: String) = hasTestTag(name) or hasAnyAncestor(hasTestTag(name))
 
     private data class Window(val width: Int, val scale: Float, val theme: String, val height: Int = 720)

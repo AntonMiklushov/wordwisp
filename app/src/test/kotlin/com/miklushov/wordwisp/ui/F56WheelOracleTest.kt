@@ -51,20 +51,6 @@ import org.robolectric.shadows.ShadowNativePath
 @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi", shadows = [F56WheelPath::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class F56WheelOracleTest {
-    @Test fun studyDrag() = study("A")
-    @Test fun studyGrid() = study("B")
-    @Test fun studyBonus() = study("C")
-
-    private fun study(sequence: String) {
-        assumeTrue("Set F56_RECORD_FRAMES=1 to export PNGs and CSV", System.getenv("F56_RECORD_FRAMES") == "1")
-        val dir = File("/srv/ai-kit/word tracer/.omnigent/frames", sequence)
-        check(dir.mkdirs() || dir.isDirectory)
-        File(dir, "frames.csv").bufferedWriter().use { csv ->
-            csv.appendLine("frame,ms,event,item,id,x_px,y_px,width_px,height_px,scale_x,scale_y,alpha,radius_px,detail")
-            capture(sequence, dir, { csv.appendLine(it) })
-        }
-    }
-
     @Test fun stationaryPressGrowsWithoutShrinking() = capture("A") { frames ->
         val radii = frames.takeWhile { it.event in listOf("idle", "down", "hold") }
             .map { it.discs.maxOfOrNull { disk -> disk.r } ?: 0f }

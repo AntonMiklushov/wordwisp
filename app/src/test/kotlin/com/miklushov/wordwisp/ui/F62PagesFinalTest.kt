@@ -287,37 +287,6 @@ class F62PagesFinalTest {
         }
     }
 
-    @Test fun render320dpPages() {
-        val path = System.getenv("WORDWISP_F62_SHOTS")
-        assumeNotNull(path)
-        val destination = File(requireNotNull(path))
-        check(destination.isDirectory || destination.mkdirs())
-        try {
-            for (scale in listOf(1f, 1.3f)) {
-                RuntimeEnvironment.setFontScale(scale)
-                for (language in listOf("en", "ru")) for (theme in listOf("light", "dark")) {
-                    app(language, theme, mixArchive = true) { _, _ ->
-                        val host = requireNotNull(activity)
-                        runOnIdle { assertEquals(scale, host.resources.configuration.fontScale, .001f) }
-                        for (page in listOf("settings", "archive")) {
-                            click(page)
-                            await("$page-screen")
-                            val image = onRoot().captureToImage().asAndroidBitmap()
-                            assertEquals(320, image.width)
-                            assertEquals(720, image.height)
-                            val target = destination.resolve("$page-$language-$theme-320dp-${scale}x.png")
-                            target.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                            println("PNG ${target.absolutePath}")
-                            click("home")
-                        }
-                    }
-                }
-            }
-        } finally {
-            RuntimeEnvironment.setFontScale(1f)
-        }
-    }
-
     private fun app(
         language: String, theme: String, today: () -> LocalDate = { launchDate.plusDays(6) },
         mixArchive: Boolean = false, feedbackEnabled: Boolean = false,

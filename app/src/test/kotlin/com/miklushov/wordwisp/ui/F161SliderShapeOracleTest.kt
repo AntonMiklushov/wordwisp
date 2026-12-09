@@ -9,7 +9,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.miklushov.wordwisp.engine.Tier
-import java.io.File
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -75,13 +74,6 @@ class F161SliderShapeOracleTest {
                 val thumb = frame.thumbCentre()
                 val label = "${windowWidth}dp window, ${distance}dp from Easy"
                 assertEquals("$label: thumb follows held pointer", target, thumb, 1f)
-                if (windowWidth == 411 && distance in listOf(0, 5, 10, 15, 20, 30, 44)) {
-                    System.getenv("F161_EVIDENCE_DIR")?.let { path ->
-                        File(path, "base-411dp-${distance}dp.png").outputStream().use {
-                            check(frame.compress(Bitmap.CompressFormat.PNG, 100, it))
-                        }
-                    }
-                }
                 frame.firstOutlineFailure(thumb, stops)?.let { failures += "$label: $it" }
             }
         }

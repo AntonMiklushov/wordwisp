@@ -400,17 +400,6 @@ class F72GooOracleTest {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
-    @Test fun exportLightAndDarkFrames() {
-        assumeTrue("Set F72_RECORD_FRAMES=1 to export PNGs", System.getenv("F72_RECORD_FRAMES") == "1")
-        val base = File("/srv/ai-kit/word tracer/.omnigent/shots/goo-base")
-        for (theme in listOf("light", "dark")) {
-            val dir = File(base, theme)
-            check(dir.mkdirs() || dir.isDirectory)
-            captureTraces(theme, dir) {}
-            println("Exported $theme traces to $dir")
-        }
-    }
-
     private fun captureTraces(theme: String = "light", dir: File? = null, isolateSegments: Boolean = false,
                               verify: (Frame) -> Unit) = captureTraces(false, theme, dir, isolateSegments, verify)
 
