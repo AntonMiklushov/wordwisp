@@ -238,15 +238,16 @@ class F59WheelVerifyTest {
 
     private fun LayoutInfo.center() = coordinates.localToRoot(Offset(width / 2f, height / 2f))
 
+    // A row is ink when its best pixel is within half of the window's median (background) colour distance from
+    // the ink, so a thin antialiased bar (the top of Golos Text's E) counts as it does for a thick one.
     private fun PixelMap.inkHeight(center: Offset, ink: Color): Int {
         val x = center.x.roundToInt()
         val y = center.y.roundToInt()
-        val rows = (y - 15..y + 15).filter { row ->
-            (x - 15..x + 15).any { col ->
-                val c = this[col, row]
-                abs(c.red - ink.red) < .09f && abs(c.green - ink.green) < .09f && abs(c.blue - ink.blue) < .09f
-            }
+        fun distance(col: Int, row: Int) = this[col, row].let {
+            maxOf(abs(it.red - ink.red), abs(it.green - ink.green), abs(it.blue - ink.blue))
         }
+        val back = (y - 15..y + 15).flatMap { row -> (x - 15..x + 15).map { col -> distance(col, row) } }.sorted()[31 * 31 / 2]
+        val rows = (y - 15..y + 15).filter { row -> (x - 15..x + 15).any { col -> distance(col, row) <= back / 2 } }
         return if (rows.isEmpty()) 0 else rows.last() - rows.first() + 1
     }
 
