@@ -170,7 +170,7 @@ class F152BloomScoreOracleTest {
                 await("wheel")
                 f101Tap("game-menu")
                 f101Tap("menu-restart")
-                assertTrue("The queued Start over must commit the first score", committed.await(5, TimeUnit.SECONDS))
+                waitUntil("The queued Start over must commit the first score", 5_000) { committed.count == 0L }
                 assertTrue("Score must already be committed before Back", scores.contains("bloom-top"))
                 activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                 await("returned-home")
