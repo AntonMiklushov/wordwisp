@@ -92,6 +92,37 @@ class F54PagesOracleTest {
         }
     }
 
+    // Failure prevented: the Golos Text swap (wider Cyrillic than the 6f2f204 fallback font) drops Russian tile columns,
+    // so tiles slide under Home or leave an orphan row, or keeps the columns by breaking or cutting a word.
+    @Test fun russianPinnedCellsKeepColumns() {
+        val errors = mutableListOf<String>()
+        val top = settings to 2
+        val bottom = listOf("setting:howto", "about", "licences") to 3
+        for ((window, group) in listOf(
+            Window(384, 1.3f, "light", 800, 420) to bottom, // Licences was cut under Home
+            Window(384, 1.5f, "light", 800, 420) to top,
+            Window(384, 1.5f, "light", 800, 560) to top,
+            Window(393, 1.5f, "light", 800, 420) to top,
+            Window(360, 1.3f, "light", 800, 420) to top,
+            Window(320, 1f, "light", 800, 560) to bottom, // orphan row at the default font size
+        )) withPage(window, "settings", 6) { language, _ ->
+            if (language != "ru") return@withPage
+            val (tiles, columns) = group
+            val cell = "ru ${window.width}dp @${window.scale} ${window.dpi}dpi"
+            val rows = tiles.groupBy { tag(it).getUnclippedBoundsInRoot().top }.values.map { it.size }
+            if (rows != tiles.chunked(columns).map { it.size }) errors += "$cell ${tiles.first()}: rows $rows, want $columns columns"
+            val checks = Checks(cell, errors)
+            tiles.forEach { checks.verify("$it words") { assertWordBoundaries(it) } }
+        }
+        // "Не сыграно" and the rest of an unplayed day stay whole in the narrowest Archive.
+        withPage(Window(320, 1.3f, "light", 800, 420), "archive", 6) { language, _ ->
+            if (language == "ru") Checks("ru archive 320dp @1.3", errors).verify("archive:6 words") {
+                assertWordBoundaries("archive:6")
+            }
+        }
+        assertTrue(errors.joinToString("\n"), errors.isEmpty())
+    }
+
     @Test fun toggleValuesAndTints() = checkMatrix("settings", windows = themes.map { Window(411, 1f, it) }) {
         checks, words, _, _ ->
         val off = words.getString(R.string.off)
@@ -238,7 +269,7 @@ class F54PagesOracleTest {
 
     private fun inTile(name: String) = hasTestTag(name) or hasAnyAncestor(hasTestTag(name))
 
-    private data class Window(val width: Int, val scale: Float, val theme: String, val height: Int = 720)
+    private data class Window(val width: Int, val scale: Float, val theme: String, val height: Int = 720, val dpi: Int = 160)
 
     private val matrix = listOf(320, 360, 368, 411).flatMap { width ->
         listOf(1f, 1.3f).flatMap { scale -> themes.map { Window(width, scale, it) } }
@@ -271,7 +302,7 @@ class F54PagesOracleTest {
         val qualifiers = RuntimeEnvironment.getQualifiers()
         val scale = RuntimeEnvironment.getFontScale()
         val night = if (window.theme == "dark") "night" else "notnight"
-        RuntimeEnvironment.setQualifiers("en-rUS-w${window.width}dp-h${window.height}dp-port-$night-mdpi")
+        RuntimeEnvironment.setQualifiers("en-rUS-w${window.width}dp-h${window.height}dp-port-$night-${window.dpi}dpi")
         RuntimeEnvironment.setFontScale(window.scale)
         try {
             runAndroidComposeUiTest<ComponentActivity> {
@@ -294,8 +325,8 @@ class F54PagesOracleTest {
                     }
                 }
                 runOnIdle {
-                    assertEquals(window.width, host.window.decorView.width)
-                    assertEquals(window.height, host.window.decorView.height)
+                    assertEquals(window.width * window.dpi / 160f, host.window.decorView.width.toFloat(), 1f)
+                    assertEquals(window.height * window.dpi / 160f, host.window.decorView.height.toFloat(), 1f)
                     assertEquals(window.scale, host.resources.configuration.fontScale, .001f)
                 }
                 for (language in languages) {
