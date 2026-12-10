@@ -48,8 +48,8 @@ import com.miklushov.wordwisp.dailyDate
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
-private val tileGap = 12.dp
-private const val settingsTilePadding = 10
+private val tileGap = 8.dp
+private const val settingsTilePadding = 8
 private val tileTopPadding = 10.dp
 internal val Palette.tileDetail get() = lerp(muted, ink, .25f)
 
@@ -252,9 +252,15 @@ private fun fitColumns(width: Dp, labels: List<Pair<String, Int>>, padding: Int,
     val density = LocalDensity.current
     val widest = labels.maxOf { (text, size) ->
         val style = TextStyle(fontFamily = appFont, fontWeight = FontWeight.SemiBold, fontSize = size.sp)
-        text.split(' ').maxOf { with(density) { measurer.measure(it, style, softWrap = false).size.width.toDp() } }
+        text.split(' ').maxOf { measurer.measure(it, style, softWrap = false).size.width }
     }
-    return (most downTo 2).firstOrNull { (width - tileGap * (it - 1)) / it - (2 * padding).dp >= widest } ?: 1
+    // Whole pixels, as layout does it: the gap and each padding side round on their own, and the Row's weights
+    // share what is left, so the narrowest tile is the integer quotient. Measured text widths are already rounded up.
+    return with(density) {
+        (most downTo 2).firstOrNull {
+            (width.roundToPx() - tileGap.roundToPx() * (it - 1)) / it - 2 * padding.dp.roundToPx() >= widest
+        } ?: 1
+    }
 }
 
 @Composable
