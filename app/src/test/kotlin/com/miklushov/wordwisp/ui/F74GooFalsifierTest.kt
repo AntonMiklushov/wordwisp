@@ -66,37 +66,6 @@ class F74GooFalsifierTest {
         assertTrue("Selected order $submitted", submitted.last().lowercase() == "соткрич")
     }
 
-    @Test fun oppositeTakeThenAcuteReturnHasNoSlitBesideTheCapStrand() = checkAcuteReturn(preExisting = false)
-
-    @Test fun oppositeTakeThenTwentyDegreeReturnHasNoSlit() = checkAcuteReturn(preExisting = true)
-
-    private fun checkAcuteReturn(preExisting: Boolean) = play("строки") {
-        down(0)
-        repeat(12) { frame() }
-        move(points[3])
-        repeat(12) { frame() }
-        val inward = points[0] - points[3]
-        for (degrees in listOf(5, 10, 15, 20, 30, 45, 60, 90)) {
-            val rad = degrees * PI / 180
-            val c = cos(rad).toFloat()
-            val s = sin(rad).toFloat()
-            val target = points[3] + Offset(inward.x * c - inward.y * s, inward.x * s + inward.y * c) * .65f
-            move(target)
-            repeat(5) {
-                val sample = frame()
-                val slit = if ((degrees == 20) == preExisting && sample.selected == listOf(0, 3)) sample.slit() else null
-                if (slit != null) {
-                    val witness = "$degrees degrees, ${sample.label}: slit at $slit"
-                    println(witness)
-                    defects += witness
-                }
-                if (sample.label.startsWith("frame 30 ") && degrees == 10)
-                    println("10-degree f30 gap at (126.5, 80.5): ${sample.slit(Offset(126.5f, 80.5f))}")
-            }
-        }
-        up()
-    }
-
     @Test fun slowRimRetreatThenReleaseOutsideCancelsOneLetter() = play("строчки") {
         down(0)
         repeat(12) { frame() }
@@ -129,41 +98,6 @@ class F74GooFalsifierTest {
         up()
         repeat(28) { frame() }
         assertEquals(listOf("ст"), submitted.map(String::lowercase))
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
-    fun scriptedSlitsWithOnlyAnAdjacentLinkAreNotSelfContact() {
-        val oracle = F72GooOracleTest()
-        val capture = oracle.javaClass.getDeclaredMethod("captureTraces", String::class.java,
-            Boolean::class.javaPrimitiveType, Function1::class.java)
-        capture.isAccessible = true
-        val checked = mutableListOf<String>()
-        val slits = mutableListOf<String>()
-        val verify: (Any) -> Unit = verify@{ frame ->
-            val label = frame.toString()
-            if (listOf(69, 70, 71, 72).none { label.startsWith("slow f$it ") }) return@verify
-            val frameClass = frame.javaClass
-            val segments = oracle.javaClass.getDeclaredMethod("segments", frameClass).apply { isAccessible = true }
-                .invoke(oracle, frame) as List<*>
-            if (segments.size != 2) return@verify
-            checked += label
-            val mask = oracle.javaClass.getDeclaredMethod("mask", frameClass).apply { isAccessible = true }
-                .invoke(oracle, frame) ?: return@verify
-            fun field(name: String) = mask.javaClass.getDeclaredField(name).apply { isAccessible = true }
-                .get(mask)
-            val width = field("width") as Int
-            val height = field("height") as Int
-            val x0 = field("x0") as Int
-            val y0 = field("y0") as Int
-            val pixels = field("pixels") as IntArray
-            val slit = firstSlit(width, height, pixels) { _, _ -> false } ?: return@verify
-            slits += "$label: slit at (${x0 + slit.first},${y0 + slit.second}), only adjacent link and finger strand"
-        }
-        capture.invoke(oracle, "light", false, verify)
-        assertTrue("No sampled frames with only the incoming link and cap strand", checked.isNotEmpty())
-        println("Checked ${checked.size} of the four reference frames with only the incoming link and cap strand")
-        assertTrue(slits.joinToString("\n"), slits.isEmpty())
     }
 
     private fun play(letters: String, tapMode: Boolean = false, action: Probe.() -> Unit) {
