@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Region
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -312,14 +314,92 @@ class F73GooOracleTest {
         }
     }
 
-    private fun missReleaseFrames(tap: Boolean, measureWidth: Boolean = false): List<ReleaseFrame> {
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-port-night-mdpi")
+    fun rewindingTipRetainsItsRoundEndWithoutCorners() {
+        var heldCenter = Offset.Zero
+        var checked = 0
+        val failures = mutableListOf<String>()
+        missReleaseFrames(tap = false) { frame, discs, path ->
+            if (discs.size != 3) return@missReleaseFrames
+            val tip = discs.last()
+            val parent = discs[1]
+            if (frame == 0) heldCenter = tip.center
+            else if ((tip.center - heldCenter).getDistance() < 2f || tip.r < 10f ||
+                (tip.center - parent.center).getDistance() <= tip.r + parent.r) return@missReleaseFrames
+            val outline = checkNotNull(path)
+            val round = containsTipDisc(outline, tip, .95f)
+            var peakTurn = 0.0
+            var peakExcess = 0.0
+            var sharpest = Offset.Zero
+            var samples = 0
+            measureRenderedTrailTurns(outline, "F$frame", span = 2f) { turn, excess, point ->
+                if ((point - tip.center).getDistance() <= 3f * tip.r) {
+                    peakTurn = maxOf(peakTurn, abs(turn))
+                    // Adjacent chords distinguish a local corner from steady curvature on a shrinking cap.
+                    if (excess > peakExcess) {
+                        peakExcess = excess
+                        sharpest = point
+                    }
+                    samples++
+                }
+            }
+            assertTrue("F$frame must expose a measurable tip outline", samples > 0)
+            val label = "F$frame: 95% disc contained=$round, peak turn ${releasePx(peakTurn.toFloat())}° " +
+                "(limit 20°), excess turn ${releasePx(peakExcess.toFloat())}° (limit 4°) at $sharpest"
+            val rounded = round && peakTurn <= 20 && peakExcess <= 4
+            if (frame == 0) {
+                assertTrue("Held tip control $label", rounded)
+                println("Held tip control passed $label")
+            } else {
+                checked++
+                if (!rounded) failures += label
+            }
+        }
+        assertTrue("Must sample the moving tip before it merges into its parent", checked >= 2)
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-port-night-mdpi")
+    fun twoLetterReleaseWidensIntoTubeWithoutAWidthJump() {
+        val failures = mutableListOf<String>()
+        for (tap in listOf(false, true)) {
+            val widths = missReleaseFrames(tap, measureWidth = true, word = "ei").map { it.firstLinkWidth }
+            val label = releaseInput(tap)
+            val peak = widths.drop(1).max()
+            if (peak < 48f) failures += "$label reached only ${releasePx(peak)} px (released tube needs 48.00 px)"
+            val i = (1..widths.lastIndex).maxBy { abs(widths[it] - widths[it - 1]) }
+            if (abs(widths[i] - widths[i - 1]) > 8f) {
+                failures += "$label F${i - 1}→F$i: ${releasePx(widths[i - 1])} → ${releasePx(widths[i])} px " +
+                    "(limit 8.00 px per frame)"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    private fun containsTipDisc(outline: Path, tip: F56WheelPath.Circle, fraction: Float): Boolean {
+        val radius = 4 * tip.r * fraction
+        val x = 4 * tip.x
+        val y = 4 * tip.y
+        val clip = Region(floor(x - radius).toInt(), floor(y - radius).toInt(),
+            ceil(x + radius).toInt(), ceil(y + radius).toInt())
+        val scaled = Path(outline).apply { transform(Matrix().apply { setScale(4f, 4f) }) }
+        val ink = Region().apply { setPath(scaled, clip) }
+        val disc = Path().apply { addCircle(x, y, radius, Path.Direction.CCW) }
+        return !Region().apply { setPath(disc, clip) }.op(ink, Region.Op.DIFFERENCE)
+    }
+
+    private fun missReleaseFrames(
+        tap: Boolean, measureWidth: Boolean = false, word: String = "eip",
+        inspectOutline: ((Int, List<F56WheelPath.Circle>, Path?) -> Unit)? = null,
+    ): List<ReleaseFrame> {
         val frames = mutableListOf<ReleaseFrame>()
         runAndroidComposeUiTest<ComponentActivity> {
             val host = requireNotNull(activity)
             runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
             val engine = host.motionEngine()
             val run = BloomRun.start(engine, seed = 0, now = 0)
-            val word = "eip"
             assertEquals("Fixture must reject the word", Trace.None, run.submit(engine, word, 0).second.trace)
             val prefs = host.getSharedPreferences("goo-release", Context.MODE_PRIVATE)
             check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").putString("active-board", "bloom")
@@ -358,6 +438,7 @@ class F73GooOracleTest {
                     }
                     firstLinkWidth(bitmap, bounds.topLeft, checkNotNull(accent), discs[0], discs[1])
                 } else 0f
+                inspectOutline?.invoke(frames.size, discs, F56WheelPath.latestPath())
                 frames += ReleaseFrame(discs, circles.firstOrNull { it.kind == "tail" }, width)
             }
 
@@ -378,7 +459,8 @@ class F73GooOracleTest {
                     wheel.performTouchInput { moveTo(points.last() + inward / inward.getDistance() * 50f, delayMillis = 0) }
                     settleInput()
                 }
-                assertTrue("Bloom must display the EIP draft", onAllNodesWithText("EIP").fetchSemanticsNodes().isNotEmpty())
+                assertTrue("Bloom must display the $word draft",
+                    onAllNodesWithText(word.uppercase(Locale.ROOT)).fetchSemanticsNodes().isNotEmpty())
                 val feedbackBefore = runOnUiThread { feedbackRequests }
                 sample()
                 if (tap) motionTag("submit").performTouchInput { click() }
@@ -389,7 +471,7 @@ class F73GooOracleTest {
                 }
                 assertEquals("Bloom must receive the submission and its verdict", 2,
                     runOnUiThread { feedbackRequests } - feedbackBefore)
-                assertEquals("A bent trace must have three held discs", 3, frames.first().discs.size)
+                assertEquals("Held disc count must match the draft", word.length, frames.first().discs.size)
                 assertTrue("Released trail must finish retracting", frames.last().discs.isEmpty())
             } finally {
                 bitmap.recycle()
