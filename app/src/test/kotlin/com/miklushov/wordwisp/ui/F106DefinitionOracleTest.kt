@@ -32,6 +32,7 @@ import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -463,14 +464,11 @@ class F106DefinitionOracleTest {
                 .mapTo(mutableSetOf()) { it[0] }
             assertTrue("$path links point directly to text", rows.filter { it[1] == "=" }.all { it[2] in direct })
             if (russian) {
-                val baseRows = rows.filter { it[1] != "=" }
-                assertEquals("S3 retains the number of Russian text rows at b5854e3", 28_422, baseRows.size)
-                val bytes = baseRows.joinToString("", transform = { it.joinToString("\t") + "\n" }).toByteArray()
-                val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-                assertEquals("S3 retains every Russian text row at b5854e3",
-                    "c286ec7d4b76cc7dc2938495135bab202d1c7bae00a0fbfff4fe69a76e0dbd97", sha)
-                val expected = mapOf("пав" to "пава", "лаи" to "лай", "лап" to "лапа", "лав" to "лава")
+                assertEquals("S3 retains the number of Russian text rows at b5854e3", 28_422, rows.count { it[1] != "=" })
                 val byWord = rows.associateBy { it[0] }
+                assertRussianBaseDefinitions(byWord)
+                assertRussianLinkPolicy(rows)
+                val expected = mapOf("пав" to "пава", "лаи" to "лай", "лап" to "лапа", "лав" to "лава")
                 val engine = assets.readEngine("ru")
                 val daily = engine.daily(Tier.EXPERT, 55)
                 assertEquals("АНАЛЕ is a listed bonus on Russian Daily #56 Expert",
@@ -504,6 +502,54 @@ class F106DefinitionOracleTest {
         assertFalse("Russian definitions must have a single packaged name", assets.list("ru").orEmpty().any { it == "ru.tsv.gz" })
         val duplicates = listOf("en", "ru").filter { File(repository(), "design/definitions/$it.tsv.gz").isFile }
         assertTrue("The definition data has no second source copy: $duplicates", duplicates.isEmpty())
+    }
+
+    private fun assertRussianBaseDefinitions(byWord: Map<String, List<String>>) {
+        // Sorted b5854e3 key and first 128 bits of SHA-256 of its UTF-8 displayed text, in unpadded Base64.
+        val baseline = GZIPInputStream(requireNotNull(javaClass.getResourceAsStream("/f106-ru-base.tsv.gz")))
+            .bufferedReader().useLines { lines ->
+                lines.map { it.substringBefore('\t') to it.substringAfter('\t') }.toMap()
+            }
+        assertEquals("E7 baseline covers all b5854e3 Russian keys", 28_422, baseline.size)
+        val missing = baseline.keys - byWord.keys
+        assertTrue("E7 missing ${missing.size} b5854e3 Russian definition keys: ${missing.take(16)}", missing.isEmpty())
+
+        val allowlist = setOf("дрочить", "бага")
+        val sha = MessageDigest.getInstance("SHA-256")
+        val base64 = Base64.getEncoder().withoutPadding()
+        for ((word, expectedHash) in baseline) {
+            if (word in allowlist) continue
+            val (_, source, value) = byWord.getValue(word)
+            val displayed = if (source == "=") byWord.getValue(value)[2] else value
+            val actualHash = base64.encodeToString(sha.digest(displayed.toByteArray()).copyOf(16))
+            assertEquals("E7 changed b5854e3 displayed Russian definition for $word", expectedHash, actualHash)
+        }
+    }
+
+    private fun assertRussianLinkPolicy(rows: List<List<String>>) {
+        val root = repository()
+        fun dataLines(lines: List<String>) = lines.filter { it.isNotBlank() && !it.startsWith("#") }
+        fun terms(lines: List<String>) = dataLines(lines).map { it.substringBefore('\t').replace('ё', 'е') }
+        fun grid(kind: String) = terms(File(root, "tools/data/grid/$kind-ru.txt").readLines())
+
+        val crude = (grid("crude") + grid("chaos")).toSet()
+        val review = dataLines(File(root, "design/russian/reviewed.tsv").readLines())
+            .map { it.split('\t') }.groupBy({ it[0] }, { it[1].replace('ё', 'е') })
+        // A clean checkout may lack the downloaded source. The fallback is the same pinned upstream list.
+        val ldnoobw = File(root, "design/russian/data/ldnoobw-ru").takeIf { it.isFile }?.readLines()
+            ?: requireNotNull(javaClass.getResourceAsStream("/f106-ldnoobw-ru")).bufferedReader().readLines()
+        val slurs = grid("never") + review["slur"].orEmpty()
+        val blocked = (terms(ldnoobw) + review["hidden"].orEmpty() - review["allow"].orEmpty().toSet() + slurs)
+        // A Russian endpoint is a single word, so only single-token blocklist entries can match it.
+        val token = Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*")
+        val forbidden = blocked.mapNotNull { token.findAll(it.lowercase()).singleOrNull()?.value }.toSet()
+
+        val violations = rows.filter { (form, source, target) ->
+            source == "=" && ((form in crude) != (target in crude) || form in forbidden || target in forbidden)
+        }
+        val examples = violations.take(16).joinToString { (form, _, target) -> "$form → $target" }
+        assertTrue("E5 Russian links must match crude status and exclude blocked words and slurs. " +
+            "${violations.size} violations: $examples", violations.isEmpty())
     }
 
     private fun endlessGeometry(width: Int, height: Int, language: String, font: Float = 1f) =
