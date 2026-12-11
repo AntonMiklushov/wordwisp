@@ -186,7 +186,11 @@ internal fun PlayArea(
         val traced = if (currentAcceptsInput()) selectedWord() else ""
         val slots = selection
         releasedTail = if (finger != null && slots.isNotEmpty() && cap.point != Offset.Unspecified)
-            ReleasedTail(Trail(letters, slots), cap.point, cap.growth) else null
+            ReleasedTail(Trail(letters, slots), cap.point - drawnCenters[slots.last()], cap.growth) else null
+        for (i in 1 until slots.size) trails[Trail(letters, slots.take(i + 1))]?.let {
+            it.releasedLinks = slots.size - 1
+            it.waitUntil = (i - 1f) / it.releasedLinks
+        }
         selection = emptyList()
         finger = null
         if (traced.isNotEmpty()) {
@@ -290,23 +294,30 @@ internal fun PlayArea(
                     val previous = discs[parent]
                     val radius = wheelDiscRadius(start = slots.size == 1) * unit * discReach
                     val amount = if (link.retractFrom > 0f) (discReach / link.retractFrom).coerceAtMost(1f) else 1f
-                    val at = if (previous != null && amount < 1f) {
+                    // A released trail rewinds from the tip, one link at a time, so no disc is carried sideways.
+                    val left = ((amount - link.waitUntil) * link.releasedLinks.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val at = if (previous != null && left < 1f) {
                         // Close the subpixel gap while the last outline fades into its parent.
                         val fade = if (touch == null && retracting == null) minOf(1f, radius / 2f) else 1f
-                        val travel = amount * fade * fade * fade * fade
+                        val travel = left * fade * fade * fade * fade
                         previous.first + (target - positions[slots[slots.lastIndex - 1]]) * travel
                     } else target
                     link.radiusAtSlot = if (at == target) radius else 0f
                     discs[trail] = at to radius
-                    path.circlePath(at, radius)
+                    // A rewound disc is its parent's disc.
+                    if (left > 0f || link.releasedLinks == 0) path.circlePath(at, radius)
                     if (parent != null && previous != null) {
+                        // Under a rewinding tip a released link keeps its length while its neck fills.
+                        val waits = link.waitUntil < (link.releasedLinks - 1f) / link.releasedLinks
                         val strandScale = when {
                             touch != null -> capRadius
-                            retracting != null -> capRadius * reach
+                            retracting != null && !waits -> capRadius * reach
                             else -> maxOf(capRadius * amount, minOf(capRadius, previous.second, radius))
                         }
                         val stretch = ((at - previous.first).getDistance() - spacing) / stretchRange
-                        path.strand(goo, previous.first, previous.second, at, radius, strandScale, stretch, amount)
+                        // The neck fills over the first frames of the retraction, starting on the release frame.
+                        val held = if (waits) ((amount - .815f) / .225f).coerceIn(0f, 1f) else -1f
+                        path.strand(goo, previous.first, previous.second, at, radius, strandScale, stretch, left, held)
                     }
                 }
                 var tailTrail = if (touch != null) activeTrail else retracting?.trail
@@ -315,8 +326,8 @@ internal fun PlayArea(
                 val previousTouch = cap.touch
                 cap.point = Offset.Unspecified
                 cap.touch = touch
-                val blob = touch ?: retracting?.point
-                if (tailTrail != null && blob != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
+                if (tailTrail != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
+                    val blob = touch ?: (tip.first + checkNotNull(retracting).offset)
                     if (touch != null && (blob - tip.first).getDistanceSquared() <= 2f * unit * unit &&
                         tailTrail.slots.size == 1) return@let
                     val toFinger = blob - tip.first
@@ -657,9 +668,12 @@ private class TrailLink(val pitches: Int) {
     var growing: Job? = null
     var retractFrom = 0f
     var radiusAtSlot = 0f
+    var releasedLinks = 0
+    var waitUntil = 0f
 }
 
-private class ReleasedTail(val trail: Trail, val point: Offset, val growth: Float) {
+// The offset is from the tip, so the released tail retracts with it.
+private class ReleasedTail(val trail: Trail, val offset: Offset, val growth: Float) {
     val reach = Animatable(1f)
 }
 
@@ -756,6 +770,7 @@ private fun Path.tailShape(goo: Goo, last: Offset, radius: Float, blob: Offset, 
 
 private fun Path.strand(
     goo: Goo, from: Offset, a: Float, to: Offset, b: Float, scale: Float, stretch: Float, lengthFraction: Float = 1f,
+    held: Float = -1f, // how much of its neck a released waiting link still holds; negative for every other strand
 ) {
     val delta = to - from
     val distance = delta.getDistance()
@@ -769,8 +784,9 @@ private fun Path.strand(
     val narrow = scale * (.62f - .345f * stretch.coerceIn(0f, 1f))
     // Short spans melt together along the common tangent before a visible neck forms.
     val room = (((distance - ra - rb) / scale - 1.9f) / .65f).coerceIn(0f, 1f)
-    val recoil = ((lengthFraction - .96f) / .04f).coerceIn(0f, 1f).pow(3)
-    val flare = if (ra == rb && distance > ra + rb) maxOf(.04f, room * recoil) else room * recoil
+    val filling = held >= 0f && held < 1f
+    val recoil = if (held >= 0f) held else ((lengthFraction - .96f) / .04f).coerceIn(0f, 1f).pow(3)
+    val flare = if (ra == rb && distance > ra + rb) maxOf(if (filling && distance > 5f * ra) .3f else .04f, room * recoil) else room * recoil
     // Leave slight overlap at full-length joins to avoid a shared anti-aliased edge.
     val tangentCosine = (ra - rb) / distance
     val common = tangentCosine * if (lengthFraction == 1f) .96f + .04f * abs(tangentCosine) else 1f
@@ -783,7 +799,8 @@ private fun Path.strand(
     val span = right - left
     // A strand this short would have no direction in Float.
     if (span <= .001f * maxOf(ra, rb)) return goo.circle(if (ra > rb) from else to, maxOf(ra, rb))
-    val middle = ((distance + ra - rb) / 2f).coerceIn(left + .3f * span, right - .3f * span)
+    // A filling neck sits between its held place and mid-link, clear of both letter joins.
+    val middle = ((distance + (ra - rb) * if (filling) .5f else 1f) / 2f).coerceIn(left + .3f * span, right - .3f * span)
     val ya = ra * sa
     val yb = rb * sb
     val slope = (yb - ya) / span
