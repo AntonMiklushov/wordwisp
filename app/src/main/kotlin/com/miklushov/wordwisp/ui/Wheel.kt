@@ -257,7 +257,7 @@ internal fun PlayArea(
                     } else {
                         link.growing?.cancel()
                         link.retractFrom = link.reach.value
-                        link.reach.animateTo(0f, retractSpring)
+                        link.reach.animateTo(0f, retractSpec(link.releasedLinks))
                         if (trails[trail] === link) trails.remove(trail)
                         else retaken.remove(trail to link)
                     }
@@ -265,7 +265,7 @@ internal fun PlayArea(
             }
             val release = releasedTail
             if (release != null) LaunchedEffect(release) {
-                release.reach.animateTo(0f, retractSpring)
+                release.reach.animateTo(0f, retractSpec(release.trail.slots.size))
                 if (releasedTail == release) releasedTail = null
             }
             val demo = if (demoWord != null) eventMotion(demoWord, 0f, 2f,
@@ -303,7 +303,8 @@ internal fun PlayArea(
                         val travel = left * fade * fade * fade * fade
                         previous.first + (target - positions[slots[slots.lastIndex - 1]]) * travel
                     } else target
-                    link.radiusAtSlot = if (at == target) radius else 0f
+                    // A link waiting its turn to rewind has no free disc to depart with.
+                    link.radiusAtSlot = if (at == target && (parent == null || amount >= 1f)) radius else 0f
                     discs[trail] = at to radius
                     // A rewound disc is its parent's disc.
                     if (left > 0f || link.releasedLinks == 0) path.circlePath(at, radius)
@@ -659,7 +660,12 @@ internal fun PlayArea(
 private val takeGrowth = tween<Float>(104, delayMillis = 16, easing = EaseOutQuad)
 private val capGrowth = tween<Float>(64, easing = EaseOutQuad)
 private const val fingerCapRadius = 20.4f
-private val retractSpring = spring(.8f, 205f, .01f)
+// A released trace of n links rewinds one link at a time. Past 4 links it runs longer, so no link
+// shrinks faster than at 4 links; the cap keeps an 8-link trace under a second.
+private fun retractSpec(links: Int): SpringSpec<Float> {
+    val slow = (links / 3.5f).coerceIn(1f, 2.5f)
+    return spring(.8f, 205f / (slow * slow), .01f)
+}
 private val wheelSpring = spring(.76f, 460f, .005f)
 
 private data class Trail(val letters: String, val slots: List<Int>) {
