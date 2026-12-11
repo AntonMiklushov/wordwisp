@@ -277,21 +277,33 @@ class F106DefinitionOracleTest {
         val engine = requireNotNull(activity).assets.readEngine("ru")
         val day = 11
         val date = launchDate.plusDays(day.toLong())
-        val tier = Tier.entries.first { engine.classify(engine.daily(it, day), "пав", emptySet()) == Trace.Bonus }
+        val tier = Tier.MEDIUM
         val route = dailyKey(day, tier)
         val store = ProgressStore(prefs, "ru")
         val level = engine.daily(tier, day)
+        val expected = mapOf(
+            "пав" to ("пава" to "Самка павлина"),
+            "лаи" to ("лай" to "Короткие, отрывистые звуки, издаваемые собаками и некоторыми другими животными"),
+            "лап" to ("лапа" to "Ступня либо вся конечность, нога у некоторых животных и птиц"),
+            "лав" to ("лава" to "Раскалённая жидкая масса, изливающаяся из вулкана"),
+        )
+        expected.keys.forEach { assertEquals(Trace.Bonus, engine.classify(level, it, emptySet())) }
         store.rememberLevel(route, level)
         val cells = level.words.flatMap { it.cells() }.toSet()
-        store.finish(route, day, date, GameProgress(cells, bonus = listOf("ПАВ"), inputDate = date,
-            dailyEligible = true), 154_000)
+        store.finish(route, day, date, GameProgress(cells, bonus = expected.keys.map(String::uppercase),
+            inputDate = date, dailyEligible = true), 154_000)
         store.openBoard(route)
         setContent { App(engine, prefs, { date }) }
         await("result")
-        onNode(hasTestTag("result-bonus-word") and hasText("ПАВ") and hasClickAction(), useUnmergedTree = true)
-            .assertExists("Russian Daily result must offer an actionable ПАВ chip")
-            .performTouchInput { click() }
-        expectEntries(listOf("пав → пава" to "Самка павлина"))
+        expected.forEach { (word, definition) ->
+            onNode(hasTestTag("result-bonus-word") and hasText(word.uppercase()) and hasClickAction(),
+                useUnmergedTree = true)
+                .assertExists("Russian Daily result must offer an actionable ${word.uppercase()} chip")
+                .performTouchInput { click() }
+            expectEntries(listOf("$word → ${definition.first}" to definition.second))
+            motionTag("definition").performTouchInput { click() }
+            waitUntil("Definition is closed", 5_000) { onAllNodes(hasTestTag("definition"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        }
     }
 
     @Test fun w6RussianCustomCodeUsesRussianDataWithEnglishChrome() = f101Window { prefs ->
@@ -459,6 +471,30 @@ class F106DefinitionOracleTest {
                     "c286ec7d4b76cc7dc2938495135bab202d1c7bae00a0fbfff4fe69a76e0dbd97", sha)
                 val expected = mapOf("пав" to "пава", "лаи" to "лай", "лап" to "лапа", "лав" to "лава")
                 val byWord = rows.associateBy { it[0] }
+                val engine = assets.readEngine("ru")
+                val daily = engine.daily(Tier.EXPERT, 55)
+                assertEquals("АНАЛЕ is a listed bonus on Russian Daily #56 Expert",
+                    Trace.Bonus, engine.classify(daily, "анале", emptySet()))
+                val day79 = engine.daily(Tier.EXPERT, 78)
+                assertEquals("ДРОЧА is a listed bonus on Russian Daily #79 Expert",
+                    Trace.Bonus, engine.classify(day79, "дроча", emptySet()))
+                val endless = engine.endless(Tier.EASY, 91)
+                assertEquals("СОСКИ is a listed bonus on Russian Endless Easy level 92",
+                    Trace.Bonus, engine.classify(endless, "соски", emptySet()))
+                val violations = buildList {
+                    if (byWord["соски"] == listOf("соски", "=", "соска")) {
+                        add("СОСКИ is on the crude list and shows the infant-teat definition of СОСКА")
+                    }
+                    if (byWord["анале"] == listOf("анале", "=", "анал")) {
+                        add("АНАЛЕ exposes the crude heading АНАЛ")
+                    }
+                    val lemma = byWord["дроча"]?.takeIf { it[1] == "=" }?.get(2)
+                    val displayed = byWord[lemma]?.get(2)
+                    if (displayed == "Искать заработки прогуливаясь по улицам") {
+                        add("ДРОЧА displays the unrelated poetic sense of ГРИНДИТЬ")
+                    }
+                }
+                assertEquals("Russian bonus links must respect the word filter and preserve the sense", emptyList<String>(), violations)
                 assertEquals("S3 owner bonus forms must link to their first eligible lemma",
                     expected.mapValues { (word, lemma) -> listOf(word, "=", lemma) },
                     expected.keys.associateWith { byWord[it] })
