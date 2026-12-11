@@ -188,8 +188,8 @@ internal fun PlayArea(
         releasedTail = if (finger != null && slots.isNotEmpty() && cap.point != Offset.Unspecified)
             ReleasedTail(Trail(letters, slots), cap.point - drawnCenters[slots.last()], cap.growth) else null
         for (i in 1 until slots.size) trails[Trail(letters, slots.take(i + 1))]?.let {
-            it.releasedLinks = slots.size - 1
-            it.waitUntil = (i - 1f) / it.releasedLinks
+            it.releasedLinks = slots.size
+            it.waitUntil = (i - 1f) / slots.size
         }
         selection = emptyList()
         finger = null
@@ -294,7 +294,8 @@ internal fun PlayArea(
                     val previous = discs[parent]
                     val radius = wheelDiscRadius(start = slots.size == 1) * unit * discReach
                     val amount = if (link.retractFrom > 0f) (discReach / link.retractFrom).coerceAtMost(1f) else 1f
-                    // A released trail rewinds from the tip, one link at a time, so no disc is carried sideways.
+                    // A released trail rewinds one link at a time: the finger tail first, then from the tip.
+                    // No disc is carried sideways, and every link waits long enough to fill its neck.
                     val left = ((amount - link.waitUntil) * link.releasedLinks.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val at = if (previous != null && left < 1f) {
                         // Close the subpixel gap while the last outline fades into its parent.
@@ -307,16 +308,15 @@ internal fun PlayArea(
                     // A rewound disc is its parent's disc.
                     if (left > 0f || link.releasedLinks == 0) path.circlePath(at, radius)
                     if (parent != null && previous != null) {
-                        // Under a rewinding tip a released link keeps its length while its neck fills.
-                        val waits = link.waitUntil < (link.releasedLinks - 1f) / link.releasedLinks
+                        val released = link.releasedLinks > 0
                         val strandScale = when {
                             touch != null -> capRadius
-                            retracting != null && !waits -> capRadius * reach
+                            retracting != null && !released -> capRadius * reach
                             else -> maxOf(capRadius * amount, minOf(capRadius, previous.second, radius))
                         }
                         val stretch = ((at - previous.first).getDistance() - spacing) / stretchRange
                         // The neck fills over the first frames of the retraction, starting on the release frame.
-                        val held = if (waits) ((amount - .815f) / .225f).coerceIn(0f, 1f) else -1f
+                        val held = if (released) ((amount - .815f) / .235f).coerceIn(0f, 1f) else -1f
                         path.strand(goo, previous.first, previous.second, at, radius, strandScale, stretch, left, held)
                     }
                 }
@@ -327,7 +327,10 @@ internal fun PlayArea(
                 cap.point = Offset.Unspecified
                 cap.touch = touch
                 if (tailTrail != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
-                    val blob = touch ?: (tip.first + checkNotNull(retracting).offset)
+                    val blob = touch ?: checkNotNull(retracting).let {
+                        // The tail is the rewind's last link, so it is inside the tip before the tip moves.
+                        tip.first + it.offset * (1f - (1f - reach) * it.trail.slots.size).coerceAtLeast(0f)
+                    }
                     if (touch != null && (blob - tip.first).getDistanceSquared() <= 2f * unit * unit &&
                         tailTrail.slots.size == 1) return@let
                     val toFinger = blob - tip.first
@@ -357,7 +360,7 @@ internal fun PlayArea(
                         }
                         tip.first + toFinger * (radialDistance / distance)
                     } else blob
-                    var end = if (reach == 1f) emerging else tip.first + (emerging - tip.first) * reach
+                    var end = emerging
                     val radius = fingerCapRadius * tailUnit
                     val desired = end - tip.first
                     if (desired.x * toFinger.x + desired.y * toFinger.y <= 0f) return@let
@@ -672,7 +675,7 @@ private class TrailLink(val pitches: Int) {
     var waitUntil = 0f
 }
 
-// The offset is from the tip, so the released tail retracts with it.
+// The offset is from the tip, so the released tail travels with it.
 private class ReleasedTail(val trail: Trail, val offset: Offset, val growth: Float) {
     val reach = Animatable(1f)
 }
@@ -770,7 +773,7 @@ private fun Path.tailShape(goo: Goo, last: Offset, radius: Float, blob: Offset, 
 
 private fun Path.strand(
     goo: Goo, from: Offset, a: Float, to: Offset, b: Float, scale: Float, stretch: Float, lengthFraction: Float = 1f,
-    held: Float = -1f, // how much of its neck a released waiting link still holds; negative for every other strand
+    held: Float = -1f, // how much of its neck a released link still holds; negative for every other strand
 ) {
     val delta = to - from
     val distance = delta.getDistance()
@@ -818,7 +821,7 @@ private fun Path.strand(
             handle = (middle - x) * .34f
             val drop = -handle * slopeAtRim
             back = handle * 1.4f
-            val ahead = if (flare == 1f && drop > 0f) handle * minOf(1f, .75f * (y - neck) / drop) else handle
+            val ahead = if ((flare == 1f || filling && ra == rb) && drop > 0f) handle * minOf(1f, .75f * (y - neck) / drop) else handle
             rim = y + ahead * slopeAtRim
             // The width must not dip under a small end before it reaches it.
             flat = (neck - back * neckSlope).coerceIn(minOf(neck, rim), maxOf(neck, rim))
