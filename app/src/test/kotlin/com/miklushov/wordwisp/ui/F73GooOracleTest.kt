@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import com.miklushov.wordwisp.GameProgress
@@ -153,7 +154,7 @@ class F73GooOracleTest {
     @Test fun noWheelLetterTurnsDarkOutsideTheTube() {
         val failures = mutableListOf<String>()
         var takes = 0
-        for (alphabet in listOf("абвгдеёжзийклмнопрстуфхцчшщъыьэюя", "abcdefghijklmnopqrstuvwxyz"))
+        for (alphabet in listOf("абвгдеёжзийклмнопрстуфхцчшщъыьэюя", "triangleijklmnopqrstuvwxyz"))
             for (target in listOf(3, 4)) for ((i, first) in alphabet.withIndex()) {
                 // Letters at slots 0 and target differ, so each letter meets both slots over the sweep.
                 val other = alphabet[(i + target - 1) % alphabet.length]
@@ -376,6 +377,84 @@ class F73GooOracleTest {
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    // Prevents a long released stroke from losing most of a visible link in a single redraw.
+    @Test fun longReleasedLinksDoNotSkipTheVisibleRewind() {
+        val findings = mutableListOf<String>()
+        for (slots in listOf(listOf(0, 4), listOf(0, 4, 1), listOf(0, 4, 1, 5),
+            listOf(0, 4, 1, 5, 2), listOf(0, 4, 1, 5, 2, 6),
+            listOf(0, 4, 1, 5, 2, 6, 3), listOf(0, 4, 1, 5, 2, 6, 3, 7))) {
+            for (tap in listOf(false, true)) play("triangle", tapMode = tap) {
+                for ((i, slot) in slots.withIndex()) {
+                    if (tap) tapAt(points[slot]) else if (i == 0) down(points[slot]) else move(points[slot])
+                    repeat(12) { softwareFrame().image?.recycle() }
+                }
+                val held = softwareFrame()
+                assertEquals("Fixture selected slots", slots.sorted(), held.selected)
+                assertEquals("Fixture held disc count", slots.size, held.discs.size)
+                if (tap) submit() else up()
+                val frames = listOf(held) + List(28) { softwareFrame() }
+                assertEquals("Fixture submitted word", slots.map { "triangle"[it] }.joinToString("").uppercase(Locale.ROOT),
+                    submitted.single().uppercase(Locale.ROOT))
+                val name = "${slots.size}-${releaseInput(tap)}"
+                val steps = frames.zipWithNext().flatMapIndexed { i, (a, b) ->
+                    (1 until minOf(a.discs.size, b.discs.size)).mapNotNull { j ->
+                        val before = a.discs[j].center - a.discs[j - 1].center
+                        val after = b.discs[j].center - b.discs[j - 1].center
+                        val change = before.getDistance() - after.getDistance()
+                        if (a.discs[j].r >= 10f && b.discs[j].r >= 10f && change > .45f *
+                            (held.discs[j].center - held.discs[j - 1].center).getDistance())
+                            "$name F$i→F${i + 1} link $j: ${releasePx(before.getDistance())} → ${releasePx(after.getDistance())} px"
+                        else null
+                    }
+                }
+                for (frame in frames) frame.image?.recycle()
+                findings += steps
+            }
+        }
+        assertTrue(findings.joinToString("\n"), findings.isEmpty())
+    }
+
+    // Prevents a delayed verdict from launching large copies of letters that should have left their slots.
+    @Test fun lateVerdictDoesNotRestoreChildDepartureDiscs() {
+        val findings = mutableListOf<String>()
+        for (verdict in listOf(Trace.Grid(0), Trace.Bonus)) runAndroidComposeUiTest<ComponentActivity> {
+            val host = requireNotNull(activity)
+            runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
+            val letters = "stone"
+            val submitted = mutableListOf<String>()
+            var departures = emptyList<WheelDeparture>()
+            var reply: ((Trace) -> Unit)? = null
+            setContent {
+                CompositionLocalProvider(LocalGameSettings provides GameSettings(theme = "dark", sound = false, haptics = false)) {
+                    PlayArea(letters, 230.dp, 320.dp, 45.dp, false, 0, rememberPalette(), { _, _ -> },
+                        Modifier, null, {}) { word, starts, result ->
+                        submitted += word
+                        departures = starts
+                        reply = result
+                    }
+                }
+            }
+            mainClock.advanceTimeBy(900)
+            waitForIdle()
+            val probe = Probe(this, letters, submitted, host.window.decorView)
+            mainClock.autoAdvance = false
+            for (i in 0..2) {
+                if (i == 0) probe.down(probe.points[i]) else probe.move(probe.points[i])
+                repeat(12) { probe.softwareFrame().image?.recycle() }
+            }
+            probe.up()
+            repeat(6) { probe.softwareFrame().image?.recycle() }
+            val diameters = runOnUiThread {
+                assertEquals("Fixture must submit three departure slots", 3, departures.size)
+                val sizes = departures.map { it.diameterPx() }
+                checkNotNull(reply)(verdict)
+                sizes
+            }
+            if (diameters.drop(1).any { it > 2f }) findings += "$verdict F6 child departure diameters: ${diameters.drop(1).map { releasePx(it) }} px, limit 2 px"
+        }
+        assertTrue(findings.joinToString("\n"), findings.isEmpty())
     }
 
     private fun containsTipDisc(outline: Path, tip: F56WheelPath.Circle, fraction: Float): Boolean {
@@ -646,7 +725,7 @@ class F73GooOracleTest {
                         GameScreen(level, { word, _ -> submitted.add(word).let { Trace.None } }, {})
                     }
                 }
-                val probe = Probe(this, letters, submitted)
+                val probe = Probe(this, letters, submitted, host.window.decorView)
                 mainClock.autoAdvance = false
                 probe.action()
             }
@@ -655,7 +734,7 @@ class F73GooOracleTest {
         }
     }
 
-    private class Probe(private val ui: ComposeUiTest, letters: String, val submitted: List<String>) {
+    private class Probe(private val ui: ComposeUiTest, letters: String, val submitted: List<String>, private val decor: View) {
         private val wheel = ui.motionTag("wheel")
         private val bounds = wheel.fetchSemanticsNode().boundsInRoot
         private val glyphs = letters.indices.map { ui.motionTag("letter:$it") }
@@ -665,6 +744,22 @@ class F73GooOracleTest {
         fun down(at: Offset) = wheel.performTouchInput { down(at) }
         fun move(at: Offset) = wheel.performTouchInput { moveTo(at, delayMillis = 0L) }
         fun up() = wheel.performTouchInput { up() }
+        fun tapAt(at: Offset) = wheel.performTouchInput { click(at) }
+        fun submit() = ui.motionTag("submit").performTouchInput { click() }
+        fun softwareFrame(): Frame {
+            ui.mainClock.advanceTimeByFrame()
+            val selected = glyphs.indices.filter {
+                glyphs[it].fetchSemanticsNode().config[SemanticsProperties.Selected]
+            }
+            return ui.runOnUiThread {
+                val root = decor
+                val image = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+                F56WheelPath.reset()
+                root.draw(Canvas(image))
+                Frame(++number, F56WheelPath.latestPath(), F56WheelPath.latest(), selected, image, bounds.topLeft)
+            }
+        }
+
         val box get() = bounds
         /** The F73 gesture: press slot 0, settle, jump just past [slot]; returns seven captured frames, then lifts. */
         fun take(slot: Int): List<Frame> {
