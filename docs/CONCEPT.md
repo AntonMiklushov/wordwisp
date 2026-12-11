@@ -585,8 +585,8 @@ Candidate metrics, to be tuned against levels the owner rates:
   Bloom offers Play again.
   Daily (including the archive), Endless, and Custom results list the
   visible bonus words in the order the player found them, when present.
-  The Bloom result lists unfilled grid words in the same chip panel; a
-  defined word opens its card.
+  The Bloom result lists unfilled grid words in the same chip panel; each
+  chip opens its card.
 - **Stats** shows Daily totals and streaks in four tiles, followed by a
   Monday-first calendar for the last five weeks and a solve-time histogram.
   Endless shows levels finished by tier. Bloom shows the best score and
@@ -610,8 +610,8 @@ Candidate metrics, to be tuned against levels the owner rates:
 
 A tap on a solved word, on a board or on the solved result grid, opens a
 small card with the word and a short definition in the board's language; a
-crossing shows each found word through it, never an unfound one. Listed
-bonus words with a definition open the same card. The card leaves the word
+crossing shows each found word through it, never an unfound one. Every listed
+bonus word opens the same card; one without a definition says so. The card leaves the word
 and the wheel visible and closes on any tap, Back, a trace, a solve or the
 menu. The texts are bundled and read only on demand.
 

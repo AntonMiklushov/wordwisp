@@ -2,9 +2,11 @@
 """Project public dictionary dumps into the app's definition assets (see README.md)."""
 import argparse
 import gzip
+import importlib.util
 import io
 import json
 import re
+import sys
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -487,18 +489,35 @@ def russian(args, blocked, crude, slurs, overrides):
         _, count, place, _ = words.get(word, (0, 0, 0, ""))
         return int(place) or float("inf"), -int(count), word
 
-    return rows, required, order
+    def link(shipped):
+        """A bonus word without a line points to its first lemma (alphabetical) that has one."""
+        spec = importlib.util.spec_from_file_location("ru_morphology", REPO / "design/russian/build.py")
+        sys.path.insert(0, str(REPO / "design/russian"))
+        morphology = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(morphology)
+        analysis = morphology.lexicon(morphology.DATA)[0]
+        links = {}
+        for word in keys:
+            word = word.replace("ё", "е")
+            if KEY["ru"].fullmatch(word) and word not in slurs and word not in shipped and word in analysis:
+                found = analysis[word] if isinstance(analysis[word], list) else [analysis[word]]
+                if target := next((l for l in sorted({l for l, _ in found}) if l in shipped), None):
+                    links[word] = "=", target
+        return links
+
+    return rows, required, order, link
 
 
-def write(path, rows, required, order, limit):
-    """The required lines, then as many of the others as fit, in the given order."""
+def write(path, rows, required, order, limit, link=None, cap=None):
+    """The required lines, then as many of the others as fit, in the given order, then the links within `cap`."""
     rest = sorted(rows.keys() - required, key=order)
 
-    def pack(count):
-        words = sorted((rows.keys() & required) | set(rest[:count]))
+    def pack(count, extra={}):
+        shown = {**rows, **extra}
+        words = sorted((rows.keys() & required) | set(rest[:count]) | extra.keys())
         out = io.BytesIO()
         with gzip.GzipFile(filename="", mode="wb", fileobj=out, compresslevel=9, mtime=0) as stream:
-            stream.write("".join(f"{w}\t{rows[w][0]}\t{rows[w][1]}\n" for w in words).encode())
+            stream.write("".join(f"{w}\t{shown[w][0]}\t{shown[w][1]}\n" for w in words).encode())
         return len(words), out.getvalue()
 
     low, high = 0, len(rest)
@@ -507,6 +526,10 @@ def write(path, rows, required, order, limit):
         low, high = (middle, high) if len(pack(middle)[1]) <= limit else (low, middle - 1)
     count, data = pack(low)
     assert len(data) <= limit, f"{path.name}: the required lines alone take {len(data):,} bytes"
+    if link:
+        links = link((rows.keys() & required) | set(rest[:low]))
+        count, data = pack(low, links)
+        assert len(data) <= cap, f"{path.name}: {len(data):,} bytes with {len(links):,} links"
     path.write_bytes(data)
     print(f"{path}: {count:,} lines, {len(data):,} bytes; {low:,} of {len(rest):,} bonus words")
 
@@ -547,7 +570,8 @@ def main():
         assert tidy(text) == text and not blocked(text), word
         overrides["en" if word.isascii() else "ru"][word] = text
     write(args.out / "definitions.bin", *english(args, blocked, crude, slurs, overrides["en"]), 900_000)
-    write(args.out / "ru/definitions.bin", *russian(args, blocked, crude, slurs, overrides["ru"]), 890_000)
+    rows, required, order, link = russian(args, blocked, crude, slurs, overrides["ru"])
+    write(args.out / "ru/definitions.bin", rows, required, order, 890_000, link, 2_000_000)
 
 
 assert tidy("a small thing.") == "A small thing" and tidy("x " * 100) is None

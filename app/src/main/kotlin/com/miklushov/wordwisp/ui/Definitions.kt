@@ -63,17 +63,6 @@ private fun AssetManager.definitions(language: String, words: List<String>): Lis
     }
 }
 
-/** The words among [words] that have a text, for the bonus chips. */
-@Composable
-internal fun definedWords(language: String, words: List<String>): State<Set<String>> {
-    val assets = LocalContext.current.assets
-    return produceState(emptySet(), language, words) {
-        value = offMain {
-            words.zip(assets.definitions(language, words)).filter { it.second.text != null }.mapTo(mutableSetOf()) { it.first }
-        }
-    }
-}
-
 /** Reads on IO. Frames keep coming until it is done, so the screen is not idle while it still shows the old state. */
 private suspend fun <T> offMain(read: () -> T): T = coroutineScope {
     val result = async(Dispatchers.IO) { read() }

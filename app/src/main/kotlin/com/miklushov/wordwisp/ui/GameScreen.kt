@@ -499,7 +499,7 @@ private fun PuzzleScreen(
                     if (progress.bonus.isNotEmpty()) BonusWords(progress.bonus, palette,
                         Modifier.fillMaxWidth().testTag("result-bonus")
                             .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
-                        scroll = !scrollBody, wordTag = "result-bonus-word", language = level.language) {
+                        scroll = !scrollBody, wordTag = "result-bonus-word") {
                         definitions.show(listOf(it))
                     }
                     // A short window keeps the bonus words in sight; the grid is a scroll away.
@@ -1104,7 +1104,7 @@ internal fun PlayGame(
             if (hasMenu && !finishing()) GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
         }
         if (bonusOpen) Overlay({ showBonus = false }) { choose ->
-            BonusWords(progress.bonus, p, language = level.language, define = {
+            BonusWords(progress.bonus, p, define = {
                 // The chip has sounded already.
                 choose { definitions.show(listOf(it), keep = playBounds) }
             }, modifier = Modifier.align(Alignment.Center).widthIn(min = 160.dp, max = 340.dp).heightIn(max = maxHeight * .7f)
@@ -1121,18 +1121,15 @@ internal fun PlayGame(
 @Composable
 internal fun BonusWords(
     words: List<String>, p: Palette, modifier: Modifier, scroll: Boolean = true, wordTag: String = "bonus-word",
-    language: String, title: Int = R.string.bonus_words, define: (String) -> Unit,
+    title: Int = R.string.bonus_words, define: (String) -> Unit,
 ) {
-    val defined by definedWords(language, words)
     val panel = modifier.clip(RoundedCornerShape(20.dp)).background(p.surface)
     Column((if (scroll) panel.verticalScroll(rememberScrollState()) else panel).padding(14.dp), Arrangement.spacedBy(8.dp)) {
         Label(stringResource(title), 17, p.ink, bold = true)
         if (words.isEmpty()) Label(stringResource(R.string.no_bonus_words), 15, p.muted, multiline = true)
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // A word with a definition is a button; the others keep the same size.
             for (word in words) Label(word, 15, p.ink,
-                (if (word in defined) Modifier.menuClick(wordTag) { define(word) }
-                else Modifier.testTag(wordTag).sizeIn(minWidth = 48.dp, minHeight = 48.dp))
+                Modifier.menuClick(wordTag) { define(word) }
                     .background(p.bg, RoundedCornerShape(10.dp)).wrapContentSize(Alignment.Center)
                     .padding(horizontal = 9.dp, vertical = 4.dp))
         }
