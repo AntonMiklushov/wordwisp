@@ -436,7 +436,7 @@ def russian(args, blocked, crude, slurs, overrides):
                 text = tidy(match["target"] + match["tail"], limit)  # a phrase explains itself
             elif match:
                 kind, target = match["kind"].lower(), match["target"]
-                if part or target == spelling:
+                if part or target == spelling or tags & {"комп.", "игр."}:  # "game slang: same as X" says nothing outside the game
                     continue
                 if "прил" in kind or kind.startswith(("свойство", "качество")) and "гл" not in kind:
                     prefix, wanted = f"Качество: {target}", "adj"
@@ -501,7 +501,9 @@ def russian(args, blocked, crude, slurs, overrides):
             word = word.replace("ё", "е")
             if KEY["ru"].fullmatch(word) and word not in slurs and word not in shipped and word in analysis:
                 found = analysis[word] if isinstance(analysis[word], list) else [analysis[word]]
-                if target := next((l for l in sorted({l for l, _ in found}) if l in shipped), None):
+                # Same crude status, and no blocked word or slur on either side.
+                fit = lambda l: l in shipped and (l in crude) == (word in crude) and not (blocked(l) or blocked(word) or l in slurs)
+                if target := next((l for l in sorted({l for l, _ in found}) if fit(l)), None):
                     links[word] = "=", target
         return links
 
