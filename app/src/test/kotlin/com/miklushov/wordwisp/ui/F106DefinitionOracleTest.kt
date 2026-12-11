@@ -242,9 +242,9 @@ class F106DefinitionOracleTest {
         expectCard(last.word, "en")
     }
 
-    @Test fun w4EnglishMissingBonusStillOpensCard() = missingBonus("en", "nos", "No definition for this word.")
+    @Test fun w4EnglishMissingBonusStillOpensCard() = missingBonus("en", "nos", "No definition")
     @Test fun w4RussianMissingBonusStillOpensCard() =
-        missingBonus("ru", "хачапури", "Определения для этого слова нет.")
+        missingBonus("ru", "хачапури", "Нет определения")
 
     @Test fun w4AndW5LinkedListedBonusShowsTheTappedFormAndItsBase() = f101Window { prefs ->
         val level = fixture("stone", "note", "net")
