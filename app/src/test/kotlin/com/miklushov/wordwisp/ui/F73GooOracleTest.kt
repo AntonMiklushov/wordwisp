@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -20,18 +21,26 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import com.miklushov.wordwisp.GameProgress
+import com.miklushov.wordwisp.LANGUAGE_KEY
+import com.miklushov.wordwisp.engine.BloomRun
+import com.miklushov.wordwisp.engine.GEN_VERSION
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
+import com.miklushov.wordwisp.launchDate
 import java.lang.management.ManagementFactory
 import java.security.MessageDigest
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
@@ -234,6 +243,192 @@ class F73GooOracleTest {
         assertEquals("One injected pixel", 1, one)
         assertTrue("Whole injected glyph counted $all of ${ink.size} ink pixels", all == ink.size && all >= 30)
     }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-port-night-mdpi")
+    fun releaseDiscsRetractAlongTheirLinksWithoutSidewaysSteps() {
+        val failures = mutableListOf<String>()
+        for (tap in listOf(false, true)) {
+            val frames = missReleaseFrames(tap)
+            val held = frames.first().discs
+            for (child in 1..held.lastIndex) {
+                val toward = held[child - 1].center - held[child].center
+                val length = toward.getDistance()
+                val axis = toward / length
+                val steps = frames.zipWithNext().mapIndexedNotNull { i, (before, after) ->
+                    val a = before.discs.getOrNull(child) ?: return@mapIndexedNotNull null
+                    val b = after.discs.getOrNull(child)?.takeIf { it.r >= 2f } ?: return@mapIndexedNotNull null
+                    val step = b.center - a.center
+                    val lateral = step.x * axis.y - step.y * axis.x
+                    (i + 1) to lateral
+                }
+                val inward = frames.maxOf { frame ->
+                    val delta = (frame.discs.getOrNull(child)?.center ?: held[child].center) - held[child].center
+                    delta.x * axis.x + delta.y * axis.y
+                }
+                val label = "${releaseInput(tap)} disc ${child + 1}"
+                if (inward < length / 2) failures += "$label traveled only ${releasePx(inward)} px toward its parent"
+                val peak = steps.maxByOrNull { (_, lateral) -> abs(lateral) }
+                if (peak != null && abs(peak.second) > 2f) {
+                    failures += "$label F${peak.first - 1}→F${peak.first}: ${releasePx(abs(peak.second))} px " +
+                        "sideways (limit 2.00 px)"
+                }
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-port-night-mdpi")
+    fun releaseFirstLinkWidensIntoTubeWithoutAWidthJump() {
+        val failures = mutableListOf<String>()
+        for (tap in listOf(false, true)) {
+            val widths = missReleaseFrames(tap, measureWidth = true).map { it.firstLinkWidth }
+            val label = releaseInput(tap)
+            val peak = widths.drop(1).max()
+            if (peak < 48f) failures += "$label reached only ${releasePx(peak)} px (released tube needs 48.00 px)"
+            val i = (1..widths.lastIndex).maxBy { abs(widths[it] - widths[it - 1]) }
+            if (abs(widths[i] - widths[i - 1]) > 8f) {
+                failures += "$label F${i - 1}→F$i: ${releasePx(widths[i - 1])} → ${releasePx(widths[i])} px " +
+                    "(limit 8.00 px per frame)"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-port-night-mdpi")
+    fun dragReleaseTailStaysHiddenAfterTuckingIntoTip() {
+        val frames = missReleaseFrames(tap = false)
+        assertTrue("Drag must draw an exposed tail before release", frames.first().exposedTail != null)
+        val hidden = frames.indexOfFirst { it.exposedTail == null }
+        assertTrue("Drag tail must tuck away", hidden > 0)
+        val returns = ((hidden + 1)..frames.lastIndex).firstOrNull { frames[it].exposedTail != null }
+        if (returns != null) {
+            val before = checkNotNull(frames[hidden - 1].exposedTail)
+            val after = checkNotNull(frames[returns].exposedTail)
+            assertTrue("Drag tail hidden at F$hidden reappeared at F$returns, " +
+                "${releasePx((after.center - before.center).getDistance())} px away", false)
+        }
+    }
+
+    private fun missReleaseFrames(tap: Boolean, measureWidth: Boolean = false): List<ReleaseFrame> {
+        val frames = mutableListOf<ReleaseFrame>()
+        runAndroidComposeUiTest<ComponentActivity> {
+            val host = requireNotNull(activity)
+            runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
+            val engine = host.motionEngine()
+            val run = BloomRun.start(engine, seed = 0, now = 0)
+            val word = "eip"
+            assertEquals("Fixture must reject the word", Trace.None, run.submit(engine, word, 0).second.trace)
+            val prefs = host.getSharedPreferences("goo-release", Context.MODE_PRIVATE)
+            check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").putString("active-board", "bloom")
+                .putInt("generator", GEN_VERSION).putBoolean("tapMode", tap)
+                .putBoolean("sound", false).putBoolean("haptics", false).putString("theme", "dark").commit())
+            setContent { App(engine, prefs, today = { launchDate }, now = { 0L }, monotonic = { 0L }, bootCount = { 1 }) }
+            waitUntil("Bloom wheel", 10_000) { motionTagExists("wheel") }
+            mainClock.advanceTimeBy(900)
+            waitForIdle()
+            val wheel = motionTag("wheel")
+            val bounds = wheel.fetchSemanticsNode().boundsInRoot
+            val points = motionTracePoints(word)
+            val decor = host.window.decorView
+            val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            val software = Canvas(bitmap)
+            var accent: Int? = null
+            mainClock.autoAdvance = false
+
+            fun redraw(): List<F56WheelPath.Circle> {
+                F56WheelPath.reset()
+                bitmap.eraseColor(0)
+                decor.draw(software)
+                return F56WheelPath.latest()
+            }
+            fun settleInput() = repeat(12) {
+                mainClock.advanceTimeByFrame()
+                runOnUiThread { redraw() }
+            }
+            fun sample() = runOnUiThread {
+                val circles = redraw()
+                val discs = circles.filter { it.kind == "disc" }
+                val width = if (measureWidth && discs.size >= 2) {
+                    if (accent == null) {
+                        val edge = discs[0].center + bounds.topLeft - Offset(.85f * discs[0].r, 0f)
+                        accent = bitmap.getPixel(edge.x.toInt(), edge.y.toInt())
+                    }
+                    firstLinkWidth(bitmap, bounds.topLeft, checkNotNull(accent), discs[0], discs[1])
+                } else 0f
+                frames += ReleaseFrame(discs, circles.firstOrNull { it.kind == "tail" }, width)
+            }
+
+            try {
+                if (tap) {
+                    for (point in points) {
+                        wheel.performTouchInput { click(point) }
+                        settleInput()
+                    }
+                } else {
+                    wheel.performTouchInput { down(points.first()) }
+                    settleInput()
+                    for (point in points.drop(1)) {
+                        wheel.performTouchInput { moveTo(point, delayMillis = 0) }
+                        settleInput()
+                    }
+                    val inward = Offset(bounds.width / 2, bounds.height / 2) - points.last()
+                    wheel.performTouchInput { moveTo(points.last() + inward / inward.getDistance() * 50f, delayMillis = 0) }
+                    settleInput()
+                }
+                assertTrue("Bloom must display the EIP draft", onAllNodesWithText("EIP").fetchSemanticsNodes().isNotEmpty())
+                val feedbackBefore = runOnUiThread { feedbackRequests }
+                sample()
+                if (tap) motionTag("submit").performTouchInput { click() }
+                else wheel.performTouchInput { up() }
+                repeat(40) {
+                    mainClock.advanceTimeByFrame()
+                    sample()
+                }
+                assertEquals("Bloom must receive the submission and its verdict", 2,
+                    runOnUiThread { feedbackRequests } - feedbackBefore)
+                assertEquals("A bent trace must have three held discs", 3, frames.first().discs.size)
+                assertTrue("Released trail must finish retracting", frames.last().discs.isEmpty())
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        return frames
+    }
+
+    private fun firstLinkWidth(
+        bitmap: Bitmap, origin: Offset, accent: Int, from: F56WheelPath.Circle, to: F56WheelPath.Circle,
+    ): Float {
+        val chord = to.center - from.center
+        if (chord == Offset.Zero) return 0f
+        val normal = Offset(-chord.y, chord.x) / chord.getDistance()
+        val middle = (from.center + to.center) / 2f + origin
+        fun edge(direction: Float): Float {
+            for (quarter in 0..200) {
+                val p = middle + normal * (direction * quarter / 4f)
+                val color = bitmap.getPixel(p.x.toInt(), p.y.toInt())
+                val difference = abs(Color.red(color) - Color.red(accent)) +
+                    abs(Color.green(color) - Color.green(accent)) + abs(Color.blue(color) - Color.blue(accent))
+                if (difference >= 85) return quarter / 4f
+            }
+            return 50f
+        }
+        return edge(-1f) + edge(1f)
+    }
+
+    private data class ReleaseFrame(
+        val discs: List<F56WheelPath.Circle>, val tail: F56WheelPath.Circle?, val firstLinkWidth: Float,
+    ) {
+        val exposedTail get() = tail?.takeIf { cap ->
+            val tip = discs.lastOrNull() ?: return@takeIf false
+            (cap.center - tip.center).getDistance() + cap.r > tip.r + .5f
+        }
+    }
+
+    private fun releaseInput(tap: Boolean) = if (tap) "Tap submit" else "Drag release"
+    private fun releasePx(pixels: Float) = "%.2f".format(Locale.ROOT, pixels)
 
     // Prevents: a wheel letter going light on its own still-parked bonus disc when that frame is redrawn, in the dark
     // theme. Each frame is drawn through a software canvas, which holds no display lists, so every draw block runs
