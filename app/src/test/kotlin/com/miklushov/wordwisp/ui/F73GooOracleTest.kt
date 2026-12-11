@@ -394,7 +394,7 @@ class F73GooOracleTest {
                 assertEquals("Fixture selected slots", slots.sorted(), held.selected)
                 assertEquals("Fixture held disc count", slots.size, held.discs.size)
                 if (tap) submit() else up()
-                val frames = listOf(held) + List(28) { softwareFrame() }
+                val frames = listOf(held) + List(if (slots.size == 8) 40 else 28) { softwareFrame() }
                 assertEquals("Fixture submitted word", slots.map { "triangle"[it] }.joinToString("").uppercase(Locale.ROOT),
                     submitted.single().uppercase(Locale.ROOT))
                 val name = "${slots.size}-${releaseInput(tap)}"
@@ -407,6 +407,34 @@ class F73GooOracleTest {
                             (held.discs[j].center - held.discs[j - 1].center).getDistance())
                             "$name F$i→F${i + 1} link $j: ${releasePx(before.getDistance())} → ${releasePx(after.getDistance())} px"
                         else null
+                    }
+                }
+                if (slots.size == 8) {
+                    // Catch a thin but still visible bridge vanishing when its parent is removed.
+                    // Measure the chord between Shuffle and the bottom glyph, outside both overlays.
+                    val root = held.discs.first()
+                    val chord = held.discs[1].center - root.center
+                    val length = chord.getDistance()
+                    val axis = chord / length
+                    val normal = Offset(-axis.y, axis.x)
+                    val inkAt = held.origin + root.center + normal * (.8f * root.r)
+                    val ink = checkNotNull(held.image).getPixel(inkAt.x.toInt(), inkAt.y.toInt())
+                    val visible = frames.map { frame ->
+                        val bitmap = checkNotNull(frame.image)
+                        ((.68f * length).toInt() until (.97f * length).toInt()).count { distance ->
+                            val point = frame.origin + root.center + axis * distance.toFloat()
+                            (-8..8).count { across ->
+                                val sample = point + normal * across.toFloat()
+                                val pixel = bitmap.getPixel(sample.x.toInt(), sample.y.toInt())
+                                abs(Color.red(pixel) - Color.red(ink)) + abs(Color.green(pixel) - Color.green(ink)) +
+                                    abs(Color.blue(pixel) - Color.blue(ink)) < 85
+                            } >= 3
+                        }
+                    }
+                    assertTrue("The held span must cover the sampled chord", visible[0] >= .25f * length)
+                    visible.zipWithNext().forEachIndexed { i, (before, after) ->
+                        if (before - after > .2f * length)
+                            findings += "$name F$i→F${i + 1}: visible bridge $before → $after px (limit ${(.2f * length).toInt()} px)"
                     }
                 }
                 for (frame in frames) frame.image?.recycle()
