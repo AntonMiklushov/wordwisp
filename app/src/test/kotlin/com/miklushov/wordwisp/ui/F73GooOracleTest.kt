@@ -416,6 +416,36 @@ class F73GooOracleTest {
         assertTrue(findings.joinToString("\n"), findings.isEmpty())
     }
 
+    // Prevents the reduced-motion release from cutting straight from solid ink to the idle wheel.
+    @Test fun reducedMotionReleasedTrailFades() {
+        val failures = mutableListOf<String>()
+        for (tap in listOf(false, true)) play("stone", tapMode = tap, reduced = true) {
+            val idle = softwareFrame()
+            if (tap) tapAt(points[0]) else down(points[0])
+            repeat(8) { softwareFrame().image?.recycle() }
+            if (tap) tapAt(points[1]) else move(points[1])
+            repeat(8) { softwareFrame().image?.recycle() }
+            val held = softwareFrame()
+            val sample = held.origin + points[0] + Offset(-14f, 0f)
+            fun Frame.red() = Color.red(checkNotNull(image).getPixel(sample.x.toInt(), sample.y.toInt()))
+            val bright = held.red()
+            val dark = idle.red()
+            assertTrue("Fixture samples visible trail ink", bright - dark >= 100)
+            if (tap) submit() else up()
+            val shades = (1..12).map {
+                val frame = softwareFrame()
+                frame.red().also { frame.image?.recycle() }
+            }
+            assertEquals("Fixture must submit the two selected letters", "ST", submitted.single().uppercase(Locale.ROOT))
+            assertEquals("Fixture must return to idle", dark, shades.last())
+            if (shades.none { it in (dark + 10)..(bright - 10) })
+                failures += "${releaseInput(tap)}: solid $bright, idle $dark, release red samples $shades"
+            held.image?.recycle()
+            idle.image?.recycle()
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
     // Prevents a delayed verdict from launching large copies of letters that should have left their slots.
     @Test fun lateVerdictDoesNotRestoreChildDepartureDiscs() {
         val findings = mutableListOf<String>()
@@ -704,11 +734,16 @@ class F73GooOracleTest {
         assertEquals(494.0, area, .001)
     }
 
-    private fun play(letters: String, tapMode: Boolean = false, theme: String = "dark", action: Probe.() -> Unit) {
+    private fun play(letters: String, tapMode: Boolean = false, theme: String = "dark",
+        reduced: Boolean = false, action: Probe.() -> Unit) {
         val before = RuntimeEnvironment.getFontScale()
         RuntimeEnvironment.setFontScale(2f)
         try {
-            runAndroidComposeUiTest<ComponentActivity> {
+            runAndroidComposeUiTest<ComponentActivity>(androidx.compose.ui.test.ComposeUiTestConfig(
+                effectContext = object : androidx.compose.ui.MotionDurationScale {
+                    override val scaleFactor = if (reduced) 0f else 1f
+                },
+            )) {
                 val host = requireNotNull(activity)
                 runOnUiThread {
                     WindowCompat.setDecorFitsSystemWindows(host.window, false)
