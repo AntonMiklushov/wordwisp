@@ -34,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.*
 
 @Composable
@@ -80,6 +81,10 @@ internal fun PlayArea(
     var wheelOrigin by remember { mutableStateOf(Offset.Zero) }
 
     var selection by rememberSaveable { mutableStateOf(emptyList<Int>()) }
+    val path = remember { Path() }
+    // With animations removed the springs finish at once, so a copy of the released trail fades in their place.
+    val reducedMotion by rememberUpdatedState(reducedBoardMotion())
+    val ghosts = remember { mutableStateListOf<GhostTrail>() }
     val cap = remember { FingerCap() }
     val fullStrand by remember { derivedStateOf { touching && selection.size > 1 } }
     val trails = remember {
@@ -118,8 +123,19 @@ internal fun PlayArea(
     val bonusFlights = remember { mutableStateListOf<BonusFlight>() }
     val bonusBump = remember { Animatable(1f) }
     val activeTrail = Trail(letters, selection)
+    fun clearTrace() {
+        if (reducedMotion && selection.isNotEmpty()) {
+            val ghost = GhostTrail(Path().apply { addPath(path) }, selection)
+            ghosts.add(ghost)
+            scope.launch {
+                withContext(FadeDuration) { ghost.alpha.animateTo(0f, tween(150)) }
+                ghosts.remove(ghost)
+            }
+        }
+        selection = emptyList()
+    }
     SideEffect {
-        if (!inputEnabled) selection = emptyList()
+        if (!inputEnabled) clearTrace()
         // Keep the displayed slots until the current drag or tap draft has been submitted.
         if (letters != incomingLetters && finger == null && selection.isEmpty() && !shuffling) {
             val remaining = order.map(glyphs::get).toMutableList()
@@ -178,7 +194,7 @@ internal fun PlayArea(
         cap.point = Offset.Unspecified
         cap.entrance = null
         cap.entranceFinished = false
-        selection = emptyList()
+        clearTrace()
         select(slot)
     }
     fun selectedWord() = selection.joinToString("") { letters[order[it]].toString() }
@@ -191,7 +207,7 @@ internal fun PlayArea(
             it.releasedLinks = slots.size
             it.waitUntil = (i - 1f) / slots.size
         }
-        selection = emptyList()
+        clearTrace()
         finger = null
         if (traced.isNotEmpty()) {
             if (submitWord) {
@@ -270,7 +286,6 @@ internal fun PlayArea(
             }
             val demo = if (demoWord != null) eventMotion(demoWord, 0f, 2f,
                 tween(2800, delayMillis = 360, easing = LinearEasing), initial = 0f) else null
-            val path = remember { Path() }
             val parkedDisc = remember { Path() }
             val discs = remember { mutableMapOf<Trail, Pair<Offset, Float>>() }
             val goo = remember { Goo() }
@@ -383,6 +398,7 @@ internal fun PlayArea(
                 }
                 path.joinPath(goo, gooBall * capRadius)
                 translate(offset.x, offset.y) {
+                    for (i in ghosts.indices) drawPath(ghosts[i].path, p.accent, alpha = ghosts[i].alpha.value)
                     drawPath(path, p.accent)
                     val time = demo?.value ?: 0f
                     if (time > 0f && time < 2f && selection.isEmpty() && !touching && !shuffling) {
@@ -427,7 +443,7 @@ internal fun PlayArea(
                 val next = ArrayList(order.shuffled())
                 if (next.indices.all { letters[next[it]] == letters[order[it]] })
                     java.util.Collections.swap(next, 0, next.indexOfFirst { letters[it] != letters[next[0]] })
-                selection = emptyList()
+                clearTrace()
                 dismissed = null
                 shuffling = true
                 order = next
@@ -583,11 +599,16 @@ internal fun PlayArea(
                         val fullRadius = wheelDiscRadius(start = selectedIndex == 0) * unit
                         val glyphSize = wheelGlyphSize(side)
                         val glyphPx = glyphSize.dp.px()
-                        fun fill(): Float {
+                        fun ghost(): GhostTrail? {
+                            for (i in ghosts.indices.reversed()) if (slot in ghosts[i].slots) return ghosts[i]
+                            return null
+                        }
+                        fun liveFill(): Float {
                             val strandRadius = if (on && selection.size > 1) fingerCapRadius * unit else 0f
                             val radius = maxOf((link?.reach?.value ?: 0f) * fullRadius, parkedRadius, strandRadius)
                             return (radius / (.45f * glyphPx)).coerceIn(0f, 1f)
                         }
+                        fun fill() = maxOf(liveFill(), ghost()?.alpha?.value ?: 0f)
                         Label(glyph.letter.toString(), glyphSize, p.ink,
                             Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset {
                                 IntOffset((final.x - target / 2).roundToInt(), (final.y - target / 2).roundToInt())
@@ -618,12 +639,13 @@ internal fun PlayArea(
                                     placeable.place((final.x - target / 2).roundToInt(), (final.y - target / 2).roundToInt())
                                 }
                             }.size(48.dp).drawWithContent {
-                                if (fill() >= .5f) {
+                                val fading = if (liveFill() < .5f) ghost() else null
+                                if (fading != null || liveFill() >= .5f) {
                                     val x = (final.x - target / 2).roundToInt().toFloat()
                                     val y = (final.y - target / 2).roundToInt().toFloat()
                                     fun inside(shape: Path) =
                                         translate(-x, -y) { clipPath(shape) { translate(x, y) { this@drawWithContent.drawContent() } } }
-                                    inside(path)
+                                    inside(fading?.path ?: path)
                                     if (parked != null) {
                                         parkedDisc.rewind()
                                         parkedDisc.circlePath(parked.first - wheelOrigin, parked.second)
@@ -631,6 +653,7 @@ internal fun PlayArea(
                                     }
                                 }
                             }.graphicsLayer {
+                                alpha = if (liveFill() < .5f) ghost()?.alpha?.value ?: 1f else 1f
                                 val shift = drawnCenters.getOrElse(slot) { final } - final
                                 translationX = shift.x
                                 translationY = shift.y
@@ -684,6 +707,10 @@ private class TrailLink(val pitches: Int) {
 // The offset is from the tip, so the released tail travels with it.
 private class ReleasedTail(val trail: Trail, val offset: Offset, val growth: Float) {
     val reach = Animatable(1f)
+}
+
+private class GhostTrail(val path: Path, val slots: List<Int>) {
+    val alpha = Animatable(1f)
 }
 
 private class WheelGlyph(val letter: Char, turn: Float, scale: Float) {
