@@ -417,6 +417,7 @@ class F73GooOracleTest {
     }
 
     // Prevents the reduced-motion release from cutting straight from solid ink to the idle wheel.
+    // Also prevents the fading fill from swallowing its dark-theme letters.
     @Test fun reducedMotionReleasedTrailFades() {
         val failures = mutableListOf<String>()
         for (tap in listOf(false, true)) play("stone", tapMode = tap, reduced = true) {
@@ -432,16 +433,33 @@ class F73GooOracleTest {
             val dark = idle.red()
             assertTrue("Fixture samples visible trail ink", bright - dark >= 100)
             if (tap) submit() else up()
-            val shades = (1..12).map {
-                val frame = softwareFrame()
-                frame.red().also { frame.image?.recycle() }
+            val idleImage = checkNotNull(idle.image)
+            val glyphs = points.take(2).map { point ->
+                held.inkPixels(idle, point).filter { (x, y) -> Color.red(idleImage.getPixel(x, y)) > 210 }
             }
+            assertTrue("Fixture must have solid strokes in both glyphs", glyphs.all { it.size >= 8 })
+            val frames = (1..12).map { softwareFrame() }
+            val shades = frames.map { it.red() }
+            val ratios = frames.map { frame ->
+                val image = checkNotNull(frame.image)
+                glyphs.mapIndexed { slot, ink ->
+                    val point = frame.origin + points[slot] + Offset(-14f, 0f)
+                    val background = image.getPixel(point.x.toInt(), point.y.toInt())
+                    val samples = ink.map { (x, y) -> contrast(image.getPixel(x, y), background) }.sorted()
+                    samples[samples.size / 2]
+                }.min()
+            }
+            if (ratios.any { it < 1.5 }) {
+                failures += "${releaseInput(tap)}: dark glyph nearly blends into the trail. " +
+                    "Median stroke contrast by frame: ${ratios.map { "%.2f".format(Locale.ROOT, it) }}"
+            }
+            frames.forEach { it.image?.recycle() }
             assertEquals("Fixture must submit the two selected letters", "ST", submitted.single().uppercase(Locale.ROOT))
             assertEquals("Fixture must return to idle", dark, shades.last())
             if (shades.none { it in (dark + 10)..(bright - 10) })
                 failures += "${releaseInput(tap)}: solid $bright, idle $dark, release red samples $shades"
             held.image?.recycle()
-            idle.image?.recycle()
+            idleImage.recycle()
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
