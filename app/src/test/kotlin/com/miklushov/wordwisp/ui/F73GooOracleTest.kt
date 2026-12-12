@@ -446,6 +446,45 @@ class F73GooOracleTest {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
+    // Prevents an undone link from cutting straight from solid ink to the idle wheel.
+    @Test fun reducedMotionBacktrackFadesRemovedLink() {
+        val failures = mutableListOf<String>()
+        for (theme in listOf("light", "dark")) for (tap in listOf(false, true)) {
+            play("stone", tapMode = tap, theme = theme, reduced = true) {
+                val bridge = (points[0] + points[1]) / 2f
+                val idle = softwareFrame().let { frame ->
+                    frame.inkAtPixel(bridge).also { frame.image?.recycle() }
+                }
+                if (tap) tapAt(points[0]) else down(points[0])
+                repeat(8) { softwareFrame().image?.recycle() }
+                if (tap) tapAt(points[1]) else move(points[1])
+                repeat(8) { softwareFrame().image?.recycle() }
+                val held = softwareFrame().let { frame ->
+                    frame.inkAtPixel(bridge).also { frame.image?.recycle() }
+                }
+                assertTrue("Visible bridge fixture: $idle -> $held", abs(held - idle) > 50)
+                if (tap) tapAt(points[1]) else move(points[0])
+                val frames = List(16) { softwareFrame() }
+                val shades = frames.map { it.inkAtPixel(bridge) }
+                frames.forEach { it.image?.recycle() }
+                assertEquals("Backtrack must keep the first letter selected", listOf(0), frames.last().selected)
+                assertEquals("Removed bridge must return to idle", idle, shades.last())
+                if (shades.none { it in inkBetween(idle, held) })
+                    failures += "$theme ${if (tap) "tap" else "drag"} backtrack bridge: $held -> $shades, idle $idle"
+                if (!tap) up()
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    private fun inkBetween(a: Int, b: Int) = (minOf(a, b) + 8)..(maxOf(a, b) - 8)
+
+    private fun Frame.inkAtPixel(point: Offset): Int {
+        val pixel = origin + point
+        val color = checkNotNull(image).getPixel(pixel.x.toInt(), pixel.y.toInt())
+        return Color.red(color) + Color.green(color) + Color.blue(color)
+    }
+
     // Prevents a delayed verdict from launching large copies of letters that should have left their slots.
     @Test fun lateVerdictDoesNotRestoreChildDepartureDiscs() {
         val findings = mutableListOf<String>()
