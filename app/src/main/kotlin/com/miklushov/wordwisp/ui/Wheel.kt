@@ -656,7 +656,7 @@ internal fun PlayArea(
                                     }
                                 }
                             }.graphicsLayer {
-                                alpha = if (liveFill() < .5f) ghost()?.alpha?.value ?: 1f else 1f
+                                alpha = if (liveFill() < .5f && (ghost()?.alpha?.value ?: 1f) < .5f) 0f else 1f
                                 val shift = drawnCenters.getOrElse(slot) { final } - final
                                 translationX = shift.x
                                 translationY = shift.y
