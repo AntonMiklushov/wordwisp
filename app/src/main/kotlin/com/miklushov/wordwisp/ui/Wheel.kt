@@ -123,15 +123,17 @@ internal fun PlayArea(
     val bonusFlights = remember { mutableStateListOf<BonusFlight>() }
     val bonusBump = remember { Animatable(1f) }
     val activeTrail = Trail(letters, selection)
-    fun clearTrace() {
-        if (reducedMotion && selection.isNotEmpty()) {
-            val ghost = GhostTrail(Path().apply { addPath(path) }, selection)
-            ghosts.add(ghost)
-            scope.launch {
-                withContext(FadeDuration) { ghost.alpha.animateTo(0f, tween(150)) }
-                ghosts.remove(ghost)
-            }
+    // With reduced motion nothing animates out, so a copy of the path fades in place of the removed slots.
+    fun ghostTrace(slots: List<Int>) {
+        val ghost = GhostTrail(Path().apply { addPath(path) }, slots)
+        ghosts.add(ghost)
+        scope.launch {
+            withContext(FadeDuration) { ghost.alpha.animateTo(0f, tween(150)) }
+            ghosts.remove(ghost)
         }
+    }
+    fun clearTrace() {
+        if (reducedMotion && selection.isNotEmpty()) ghostTrace(selection)
         selection = emptyList()
     }
     SideEffect {
@@ -159,6 +161,7 @@ internal fun PlayArea(
     }
 
     fun deselect() {
+        if (reducedMotion) ghostTrace(listOf(selection.last()))
         selection = selection.dropLast(1)
         currentFeedback(Beat.Back, selection.lastIndex.coerceAtLeast(0))
     }
