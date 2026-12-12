@@ -514,7 +514,9 @@ class F106DefinitionOracleTest {
         val missing = baseline.keys - byWord.keys
         assertTrue("E7 missing ${missing.size} b5854e3 Russian definition keys: ${missing.take(16)}", missing.isEmpty())
 
-        val allowlist = setOf("дрочить", "бага")
+        // E7: only дрочить's text may change. бага became a link and must still show its base text.
+        val allowlist = setOf("дрочить")
+        assertEquals("E7 бага must point to баг", listOf("бага", "=", "баг"), byWord["бага"])
         val sha = MessageDigest.getInstance("SHA-256")
         val base64 = Base64.getEncoder().withoutPadding()
         for ((word, expectedHash) in baseline) {
