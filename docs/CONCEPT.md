@@ -143,7 +143,8 @@ Working name. A survival mode where the grid grows.
 - Run end: the board fades out with a low thud, then the score counts up
   beside the personal best (with a celebration when beaten), stage,
   words, longest word, best flow, and time, and the grid words left
-  unfilled ("Not found", in grid reading order). The screen stays awake while
+  unfilled ("Not found", in grid reading order; a tap on one opens its
+  definition card). The screen stays awake while
   a run is live. A local top-10 list keeps
   past runs with dates. Share text carries the score. All of it stays on
   the device. Bloom never affects streaks.

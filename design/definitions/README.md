@@ -28,7 +28,8 @@ and chaotic lists; Russian: `answers.tsv` and the rare and chaotic lists), crude
 English, the link lines with their targets. The other (bonus) words follow from the most frequent until the file is full:
 English by `tools/data/gb_counts_vocab.tsv`; Russian by the rank column of `lexicon-hybrid.tsv`, and unranked words after
 them by its surface count. Then every other accepted Russian bonus word gets a link to its first lemma in alphabetical order (OpenCorpora, the
-morphology of `design/russian/`) that has a text row; the whole Russian file is at most 2,000,000 bytes. A bonus word
+morphology of `design/russian/`) that has a text row and the same crude-list status (`tools/data/grid/crude-ru.txt`
+and the chaotic list), where neither word is blocked or a slur; a word with no such lemma gets no line; the whole Russian file is at most 2,000,000 bytes. A bonus word
 without a line is still tappable: its card says there is no definition. A Russian sense that only names a grammatical
 form (participle, gerund, case form) is never used.
 
