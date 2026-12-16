@@ -225,8 +225,9 @@ generation.
 
 Played and Completed count distinct calendar days. Every solved puzzle
 contributes a time, including puzzles played in the archive. The activity
-calendar distinguishes solves with and without a hint when the saved
-progress contains that information. Existing results keep their times.
+calendar marks a day clean when any solve of that day's puzzles, at any
+difficulty and on the day or in the archive, used no hint; it marks the day
+as hinted when every known solve used one. Existing results keep their times.
 
 Share text contains no spoilers and is sent through the Android share sheet,
 so the app still needs no network permission. Example:

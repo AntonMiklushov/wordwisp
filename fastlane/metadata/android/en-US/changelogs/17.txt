@@ -1,1 +1,1 @@
-Each Daily puzzle now has one hint, including puzzles in the archive. The revealed letter stays open when you restart the game. The calendar shows which puzzles you solved without a hint. We removed the streak counter. The Russian word «огр» now counts as a bonus word.
+Each Daily puzzle now has one hint, including puzzles in the archive. The revealed letter stays open when you restart the game. The calendar marks days solved without a hint. We removed the streak counter. The Russian word «огр» now counts as a bonus word.

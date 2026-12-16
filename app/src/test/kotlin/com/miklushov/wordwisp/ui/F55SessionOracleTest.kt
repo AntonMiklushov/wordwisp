@@ -132,6 +132,13 @@ class F55SessionOracleTest {
             assertEquals("Restart keeps the exact board definition", payload, prefs.getString("level:$key", null))
             assertEquals("Only the chosen Daily letter survives restart",
                 GameProgress(retained, retained), store.progress(key, board))
+            if (key.startsWith("daily:")) {
+                tag("hint").assertIsNotEnabled()
+                tag("hints-left").assertTextEquals("0")
+            } else {
+                repeat(2) { f101RevealHint() }
+                assertEquals("Restart must not cap Custom or Endless hints", 2, store.progress(key, board).hinted.size)
+            }
             activity.moveToState(Lifecycle.State.CREATED)
             val elapsed = store.elapsed(key)
             assertTrue("Restart resets elapsed time, actual $elapsed ms",
