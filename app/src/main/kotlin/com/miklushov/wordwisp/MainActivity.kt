@@ -557,19 +557,23 @@ internal class ProgressStore(
         return if (result("endless:${tier.name}:$index") != null) index + 1 else index
     }
 
-    // Off-date solves keep their hint state in saved progress, outside the on-date calendar markers.
+    // Clean if the day's marker or any solved tier's progress has no hint; false if completed or hinted; null if unreadable.
     fun dailyActivity(visibleDays: IntRange): Pair<Set<Int>, Map<Int, Boolean?>> {
         val completed = days("completed")
         val clean = days("clean")
         val hintFreeByDay = buildMap {
             for (day in visibleDays) {
-                if (day in completed) put(day, day in clean)
-                else {
-                    // Prefer the original weekday tier when several archive results exist.
-                    val ids = Tier.entries.filter { solvedDaily(day, it) }.map { dailyId(day, it) }
-                    val id = if ("$day" in ids) "$day" else ids.firstOrNull() ?: continue
-                    put(day, savedProgress("daily:$id")?.hinted?.isEmpty())
-                }
+                val solved = Tier.entries.filter { solvedDaily(day, it) }
+                if (day !in completed && solved.isEmpty()) continue
+                val progress = solved.map { savedProgress("daily:${dailyId(day, it)}") }
+                put(
+                    day,
+                    when {
+                        day in completed && day in clean || progress.any { it?.hinted?.isEmpty() == true } -> true
+                        day in completed || progress.any { it?.hinted?.isNotEmpty() == true } -> false
+                        else -> null
+                    },
+                )
             }
         }
         return days("played") to hintFreeByDay
