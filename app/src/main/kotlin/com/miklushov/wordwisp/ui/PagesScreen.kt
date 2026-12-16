@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -223,7 +222,7 @@ internal fun ArchiveScreen(
     }
 }
 
-internal class ResultTile(val caption: Int, val value: Int, val pop: State<Float>? = null, val format: (Int) -> String)
+internal class ResultTile(val caption: Int, val value: Int, val format: (Int) -> String)
 
 @Composable
 internal fun ResultTiles(tiles: List<ResultTile>, p: Palette, entrance: State<Float>) {
@@ -233,7 +232,7 @@ internal fun ResultTiles(tiles: List<ResultTile>, p: Palette, entrance: State<Fl
         val fill = p.tileSurface(LocalGameSettings.current.dark())
         PageTileRows(tiles.size, columns) { i, modifier ->
             val tile = tiles[i]
-            Column(modifier.graphicsLayer { tile.pop?.let { uniformScale(it.value) } }
+            Column(modifier
                 .background(fill, RoundedCornerShape(14.dp)).padding(horizontal = 6.dp, vertical = 10.dp)
                 .semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
                 Label(tile.format((tile.value * entrance.value.phase(i, .08f)).roundToInt()), 22, p.ink, bold = true,

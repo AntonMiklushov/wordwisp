@@ -87,7 +87,7 @@ class F135ShareCopyOracleTest {
                 assertEquals("""
                     Wordwisp Дейлик №1 · пн · Лёгкий
                     $score
-                    +2 бонусных слова · серия: 1 день
+                    +2 бонусных слова
                 """.trimIndent(), share("share"))
                 return@runAndroidComposeUiTest
             }

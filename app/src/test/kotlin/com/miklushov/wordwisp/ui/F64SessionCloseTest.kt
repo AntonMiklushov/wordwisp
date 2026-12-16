@@ -84,7 +84,7 @@ class F64SessionCloseTest {
                 assertEquals(cells, after.progress()?.revealed)
                 val result = JSONArray(after.board.getValue("result:daily:1") as String)
                 assertEquals(37L, result.getLong(0))
-                assertEquals(2, result.getInt(1))
+                assertEquals("Only the solve time is stored", 1, result.length())
             } else assertEquals(if (cold) null else partial, after.progress())
         }
     }
@@ -429,12 +429,12 @@ class F64SessionCloseTest {
         }
     }
 
-    private fun common(image: Image, history: List<BloomScore>, streak: Int = 1) {
+    private fun common(image: Image, history: List<BloomScore>, completedDays: Int = 1) {
         assertEquals("Full Bloom top ten", history, image.history())
-        assertEquals("Prior Daily result", GameResult(44, 1).encode(), image.board["result:daily:0"])
-        val days = (0 until streak).map(Int::toString).toSet()
-        assertEquals("Daily streak", days, image.board["daily:completed"])
-        assertEquals("Clean Daily streak", days, image.board["daily:clean"])
+        assertEquals("Prior Daily result", GameResult(44).encode(), image.board["result:daily:0"])
+        val days = (0 until completedDays).map(Int::toString).toSet()
+        assertEquals("Daily completions", days, image.board["daily:completed"])
+        assertEquals("Clean Daily completions", days, image.board["daily:clean"])
     }
 
     private fun replace(target: SharedPreferences, source: Map<String, *>) {

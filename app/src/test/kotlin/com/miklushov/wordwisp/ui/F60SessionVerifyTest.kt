@@ -448,15 +448,15 @@ class F60SessionVerifyTest {
                 await("result")
             }
             val result = requireNotNull(gameStore.result(dailyKey(1, Tier.MEDIUM)))
-            val history = gameStore.history(today)
+            val history = gameStore.history()
             val progress = gameStore.progress(dailyKey(1, Tier.MEDIUM), board)
-            assertEquals(1, history.first.current)
+            assertEquals(1, history.first.completed)
             ActivityScenario.launch(MainActivity::class.java).use {
                 await("home-screen")
                 tap("daily")
                 await("result")
                 assertEquals(result, gameStore.result(dailyKey(1, Tier.MEDIUM)))
-                assertEquals(history, gameStore.history(today))
+                assertEquals(history, gameStore.history())
                 assertEquals(progress, gameStore.progress(dailyKey(1, Tier.MEDIUM), board))
             }
         }

@@ -35,7 +35,6 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
 class F8PlayerTest {
     @Test fun talkBackLabelKeepsTheRevealedLetter() = withApp { session ->
-        // Dailies have no hints, so the revealed cell comes from an Endless board.
         open(f101Route("tier:EASY"), "game")
         f101RevealHint()
         val cell = onAllNodes(SemanticsMatcher("revealed crossword cell") {

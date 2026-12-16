@@ -145,7 +145,6 @@ class LanguageTest {
         selectIfOffered("ru")
         val failures = mutableListOf<String>()
         val words = mapOf(1 to "слово", 2 to "слова", 5 to "слов")
-        val days = mapOf(1 to "день", 2 to "дня", 5 to "дней")
         val dayCount = Regex("(?<![\\d#])\\d+\\s+(?:день|дн\\p{L}+)(?!\\p{L})", RegexOption.IGNORE_CASE)
         fun expect(label: String, text: String, n: Int, form: String) {
             if (!Regex("(?<!\\d)$n\\s+${Regex.escape(form)}(?!\\p{L})", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
@@ -156,16 +155,12 @@ class LanguageTest {
             runOnIdle { app.today.value = monday.plusDays(day - 1L) }
             click("daily")
             await("wheel")
-            // Owner decision 2026-12-02: a Daily has no hints.
-            assertFalse("A Daily must not offer a hint", exists("hint"))
+            assertTrue("A Daily must offer one hint", exists("hint") && exists("hints-left"))
+            if (day == 1) f101RevealHint()
             solve(app.engine.daily(Tier.MEDIUM, day - 1))
-            if (day in days) {
-                for ((where, text) in listOf("Daily result" to texts("result").joinToString(" "), "Daily share" to share())) {
-                    if (dayCount.containsMatchIn(text)) {
-                        expect(where, text, day, days.getValue(day))
-                    }
-                }
-            }
+            val shared = share()
+            if (day == 1) expect("Daily share", shared, 1, "подсказка")
+            assertFalse("No run length in the Daily share", dayCount.containsMatchIn(shared))
             home()
         }
         for ((n, form) in words) {
@@ -233,10 +228,10 @@ class LanguageTest {
                 .putString("bloom-top", """[[925,"2026-11-30"]]""")
         },
     ) { app ->
-        assertHomeProgress("English legacy", 4, 1, 925, Tier.MEDIUM)
+        assertHomeProgress("English legacy", 4, 925, Tier.MEDIUM)
         val englishHistory = stats()
         switchFromHome("ru")
-        assertHomeProgress("Russian before play", 1, 0)
+        assertHomeProgress("Russian before play", 1)
         val emptyHistory = stats()
         val counts = emptyHistory.mapNotNull(String::toIntOrNull)
         assertTrue("Russian stats must start at zero: $emptyHistory", counts.isNotEmpty() && counts.all { it == 0 })
@@ -251,12 +246,12 @@ class LanguageTest {
         home()
         val russianScore = finishBloom(app, startBloom(app), 1).score
         home()
-        assertHomeProgress("Russian after play", 2, 1, russianScore)
+        assertHomeProgress("Russian after play", 2, russianScore)
         val russianHistory = stats()
         assertNotEquals("Russian Daily stats did not record its solve", emptyHistory, russianHistory)
 
         assertTrue("Could not switch back to English", switchFromHome("en"))
-        assertHomeProgress("English restored", 4, 1, 925, Tier.MEDIUM)
+        assertHomeProgress("English restored", 4, 925, Tier.MEDIUM)
         assertEquals("Russian Daily progress leaked into English stats", englishHistory, stats())
         click("archive")
         click("archive:1")
@@ -268,7 +263,7 @@ class LanguageTest {
         home()
 
         assertTrue("Could not switch back to Russian", switchFromHome("ru"))
-        assertHomeProgress("Russian restored", 2, 1, russianScore)
+        assertHomeProgress("Russian restored", 2, russianScore)
         assertEquals("Russian stats were lost after switching back", russianHistory, stats())
         click("daily")
         await("result")
@@ -390,18 +385,16 @@ class LanguageTest {
             labels.any(cyrillic::containsMatchIn) && labels.none(latin::containsMatchIn))
     }
 
-    private fun ComposeUiTest.assertHomeProgress(label: String, next: Int, streak: Int, best: Int? = null, bloomTier: Tier = Tier.EASY) {
+    private fun ComposeUiTest.assertHomeProgress(label: String, next: Int, best: Int? = null, bloomTier: Tier = Tier.EASY) {
         val levelText = texts(f101Route("tier:EASY"))
-        val streakText = texts("streak")
         // The level row reads on Easy; the Bloom best belongs to the tier it was played in (the legacy score is Medium).
         f101SelectTier(bloomTier)
         val bloom = texts("mode:bloom")
         f101SelectTier(Tier.EASY) // later steps solve the Easy Daily and archive on this stop
         val scores = bloom.flatMap { Regex("\\d+").findAll(it).map { match -> match.value.toInt() }.toList() }
-        assertTrue("$label expected Endless #$next, streak $streak, Bloom best $best. " +
-            "Actual $levelText, $streakText, $bloom",
+        assertTrue("$label expected Endless #$next, Bloom best $best. " +
+            "Actual $levelText, $bloom",
             levelText.any { number(next).containsMatchIn(it) } &&
-                streakText.any { number(streak).containsMatchIn(it) } &&
                 scores.filter { it > 0 } == listOfNotNull(best))
     }
     private fun number(n: Int) = Regex("(?<!\\d)$n(?!\\d)")

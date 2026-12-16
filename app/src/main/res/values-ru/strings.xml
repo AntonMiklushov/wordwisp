@@ -42,8 +42,6 @@
     <string name="stats_daily">Дейлики</string>
     <string name="stats_played">Сыграно</string>
     <string name="stats_completed">Решено</string>
-    <string name="stats_streak">Серия</string>
-    <string name="stats_best_streak">Рекорд</string>
     <string name="stats_calendar">Последние пять недель</string>
     <string name="stats_time">Время решения, мин</string>
     <string name="stats_empty_time">Решите дейлик, чтобы заполнить график.</string>
@@ -92,6 +90,7 @@
     <string name="bonus_words">Бонусные слова</string>
     <string name="no_bonus_words">Бонусных слов пока нет</string>
     <string name="shuffle">Перемешать</string>
+    <string name="hints_left">Осталось подсказок: %1$d</string>
     <string name="hint">Подсказка</string>
     <string name="submit">Готово</string>
     <string name="submit_word">Проверить слово</string>
@@ -136,18 +135,6 @@
     <string name="result_hints">Подсказки</string>
     <string name="result_bonus">Бонусы</string>
     <string name="result_time">Время</string>
-    <plurals name="streak">
-        <item quantity="one">Серия: %1$d день</item>
-        <item quantity="few">Серия: %1$d дня</item>
-        <item quantity="many">Серия: %1$d дней</item>
-        <item quantity="other">Серия: %1$d дня</item>
-    </plurals>
-    <plurals name="share_streak">
-        <item quantity="one">серия: %1$d день</item>
-        <item quantity="few">серия: %1$d дня</item>
-        <item quantity="many">серия: %1$d дней</item>
-        <item quantity="other">серия: %1$d дня</item>
-    </plurals>
     <plurals name="hints">
         <item quantity="one">%1$d подсказка</item>
         <item quantity="few">%1$d подсказки</item>

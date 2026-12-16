@@ -36,7 +36,6 @@ class F67SessionFinalTest {
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
             tap("daily")
             waitUntilAtLeastOneExists(hasTestTag("wheel"), timeoutMillis = 5000)
-            // Dailies have no hints, so the fixture is a traced word.
             val level = JSONArray(prefs.getString(prefs.all.keys.single { it.startsWith("level:") }, null)).level()
             val word = level.words.first { !level.reveal.containsAll(it.cells()) }
             motionTrace(word.word)

@@ -122,7 +122,7 @@ class F62PagesFinalTest {
             archiveState(1, "Unplayed")
             click("archive:1")
             await("wheel")
-            motionTag("hint").assertDoesNotExist()
+            motionTag("hints-left").assertTextEquals("1")
             motionTrace(engine.daily(Tier.MEDIUM, 0).words.first().word)
             back()
             click("archive")

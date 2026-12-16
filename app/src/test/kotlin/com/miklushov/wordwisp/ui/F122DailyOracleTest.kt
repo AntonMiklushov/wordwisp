@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextContains
@@ -78,7 +79,7 @@ class F122DailyOracleTest {
                 assertTrue("Untouched $tier should say Play", labels("daily").any { it == "Play" })
                 tap("daily")
                 assertWheel(board)
-                motionTag("hint").assertDoesNotExist()
+                motionTag("hints-left").assertTextEquals("1")
                 when (tier) {
                     Tier.EASY -> solve(board)
                     Tier.MEDIUM -> {
@@ -115,7 +116,7 @@ class F122DailyOracleTest {
         }
     }
 
-    @Test fun streakAndCountsDeduplicateDatesButEveryResultContributesItsTime() = runAndroidComposeUiTest<ComponentActivity> {
+    @Test fun countsDeduplicateDatesButEveryResultContributesItsTime() = runAndroidComposeUiTest<ComponentActivity> {
         prepare(3, Tier.EASY)
         val date = mutableStateOf(dailyDate(3))
         val engine = app.assets.readEngine("en")
@@ -137,7 +138,6 @@ class F122DailyOracleTest {
             solve(board)
             savedTimes += requireNotNull(store.result(key)).seconds
             toHome()
-            assertEquals("Current local day adds one credit", 1, store.streak(dailyDate(3)))
         }
         tap("archive")
         tap("archive:3")
@@ -151,8 +151,8 @@ class F122DailyOracleTest {
         assertEquals("Archive solve occurs on its puzzle date", dailyDate(2), store.progress(key, archive).inputDate)
         savedTimes += requireNotNull(store.result(key)).seconds
         assertEquals("Each solve has a distinct recorded time", 4, savedTimes.toSet().size)
-        assertEquals(DailyStats(3, 3, 1, 1) to savedTimes.sorted(),
-            store.history(dailyDate(3)).let { it.first to it.second.sorted() })
+        assertEquals(DailyStats(3, 3) to savedTimes.sorted(),
+            store.history().let { it.first to it.second.sorted() })
         assertEquals("0.6.1 without-hints mark", true, store.dailyActivity(0..3).second[1])
     }
 
@@ -288,8 +288,8 @@ class F122DailyOracleTest {
             putStringSet("daily:played", days).putStringSet("daily:completed", days)
         }.commit()
         launch {
-            assertEquals(DailyStats(7, 7, 7, 7) to (11L..17L).toList(),
-                ProgressStore(prefs).history(dailyDate(7)).let { it.first to it.second.sorted() })
+            assertEquals(DailyStats(7, 7) to (11L..17L).toList(),
+                ProgressStore(prefs).history().let { it.first to it.second.sorted() })
             for ((day, tier) in weekdays.withIndex()) {
                 await("difficulty")
                 f101SelectTier(Tier.entries[(tier.ordinal + 1) % Tier.entries.size])

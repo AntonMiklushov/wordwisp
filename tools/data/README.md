@@ -56,5 +56,5 @@ lists the original URLs, pinned versions, SHA-256 hashes and licences.
 Run `python3 -B design/russian/fetch.py` once, then `sh ./gradlew :tools:run`.
 The fetch streams the two pinned Google Books shards if the validated
 surface-count cache is unavailable. The tools use the local 3–8-letter
-projection and build `app/src/main/assets/ru/` offline. Both Daily archives
-are append-only by default.
+projection and build `app/src/main/assets/ru/` offline. Run the fetch again
+after changes to the Russian review lists.

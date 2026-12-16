@@ -127,12 +127,11 @@ class F55SessionOracleTest {
             assertEquals("Restart retains the same grid", original.keys, restarted.keys)
             fun letters(nodes: Map<String, String>) = nodes.filterKeys { it.startsWith("letter:") }.values.sorted()
             assertEquals("Restart retains the same wheel letters", letters(original), letters(restarted))
-            assertCells(board.reveal.toSet())
+            val retained = if (key.startsWith("daily:")) progress.hinted else emptySet()
+            assertCells(retained)
             assertEquals("Restart keeps the exact board definition", payload, prefs.getString("level:$key", null))
-            val reset = store.progress(key, board)
-            assertEquals("Restart clears found cells", board.reveal.toSet(), reset.revealed)
-            assertTrue("Restart clears hints and both bonus words",
-                reset.hinted.isEmpty() && reset.bonus.isEmpty())
+            assertEquals("Only the chosen Daily letter survives restart",
+                GameProgress(retained, retained), store.progress(key, board))
             activity.moveToState(Lifecycle.State.CREATED)
             val elapsed = store.elapsed(key)
             assertTrue("Restart resets elapsed time, actual $elapsed ms",
@@ -226,7 +225,9 @@ class F55SessionOracleTest {
                 perform()
                 runOnIdle {
                     assertNotEquals("$action requests haptic feedback", -1, shadowOf(view).lastHapticFeedbackPerformed())
-                    assertTrue("$action plays a sound", F55AudioTrackShadow.plays.size > previous)
+                }
+                waitUntil("$action plays a sound on the audio thread", 5_000) {
+                    F55AudioTrackShadow.plays.size > previous
                 }
             }
             fun open() = feedback("Open") { openMenu() }
@@ -243,18 +244,25 @@ class F55SessionOracleTest {
         }
     }
 
-    @Test fun coldStartDropsUnfinishedBoardKeysInBothLanguagesAndLandsHome() = runEmptyComposeUiTest {
+    @Test fun coldStartKeepsOnlyDailyHintsInBothLanguagesAndLandsHome() = runEmptyComposeUiTest {
+        val retained = mutableMapOf<String, GameProgress>()
         ActivityScenario.launch(MainActivity::class.java).use {
             await("home-screen")
             for (language in listOf("en", "ru")) {
                 val engine = app.assets.readEngine(language)
                 val level = if (language == "en") board else engine.daily(Tier.MEDIUM, 1)
                 val store = store(language)
-                val partial = if (language == "en") progress else GameProgress(level.reveal.toSet(),
-                    bonus = listOf("МИР"))
+                val partial = if (language == "en") progress else {
+                    val hint = setOf(level.words.first().cells().first())
+                    GameProgress(hint, hint, bonus = listOf("МИР"))
+                }
                 for (key in listOf(dayKey, "daily:0", endless, custom, "preview:0")) {
                     store.rememberLevel(key, level)
                     store.saveProgress(key, partial, dayKey, savedMillis)
+                    if (key.startsWith("daily:")) {
+                        val prefix = if (language == "ru") "ru:" else ""
+                        retained["${prefix}progress:$key"] = GameProgress(partial.hinted, partial.hinted)
+                    }
                 }
             }
             tap("daily")
@@ -264,8 +272,10 @@ class F55SessionOracleTest {
         assertEquals("The destroyed activity left eleven in-progress keys in each language", 22, stale.size)
         ActivityScenario.launch(MainActivity::class.java).use {
             waitUntil("Home or reopened board", 10_000) { exists("home-screen") || exists("wheel") }
-            assertEquals("Cold start lands on Home and removes all unfinished English and Russian board keys",
-                true to emptySet<String>(), exists("home-screen") to stale.intersect(prefs.all.keys))
+            assertTrue(exists("home-screen"))
+            assertEquals(retained, stale.intersect(prefs.all.keys).associateWith {
+                GameProgress.decode(requireNotNull(prefs.getString(it, null)))
+            })
             tag("wheel").assertDoesNotExist()
         }
     }
@@ -470,11 +480,11 @@ class F55SessionOracleTest {
         check(edit.putStringSet("${name}daily:played", setOf("0", "1", "3"))
             .putStringSet("${name}daily:completed", setOf("0"))
             .putStringSet("${name}daily:clean", setOf("0"))
-            .putString("${name}result:daily:0", GameResult(44, 1).encode())
+            .putString("${name}result:daily:0", GameResult(44).encode())
             .putString("${name}progress:daily:0", finished.encode())
-            .putString("${name}result:endless:MEDIUM:6", GameResult(61, 0).encode())
+            .putString("${name}result:endless:MEDIUM:6", GameResult(61).encode())
             .putString("${name}progress:endless:MEDIUM:6", finished.encode())
-            .putString("${name}result:$custom", GameResult(35, 0).encode())
+            .putString("${name}result:$custom", GameResult(35).encode())
             .putString("${name}progress:$custom", finished.encode()).commit())
         store.saveProgress(dayKey, GameProgress(level.reveal.toSet(), bonus = finished.bonus), dayKey, savedMillis)
         seedTop(language)

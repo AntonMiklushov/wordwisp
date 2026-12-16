@@ -32,7 +32,6 @@ class RussianAppTest {
             val wheel = letters("letter:").joinToString("")
             val saved = runOnIdle { store.activeRoute()?.let(store::level) }
             checkNotNull(saved) { "$mode never stored the board opened by MainActivity" }
-            // A Daily has no hints; a traced word fills its cells instead.
             if (mode == "Daily") motionTrace(saved.words.first().word) else f101RevealHint()
             waitForIdle()
             val revealed = letters("cell:").filter(String::isNotBlank)
@@ -72,6 +71,20 @@ class RussianAppTest {
             onAllNodes(hasText("1") and inGame, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         motionTag("bonus words").performClick()
         onNodeWithText("КОТА", ignoreCase = true, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun ogreAppearsOnceInTheBonusList() = withRussianApp(seed = { store ->
+        val level = Level(Tier.EASY, "гинеро", "регион", listOf(Placed("регион", 2, 0, 0),
+            Placed("горе", 0, 0, 0), Placed("рог", 0, 2, 1)), emptyList(), emptyList(), 0.0, 0, 0)
+        store.rememberLevel("endless:EASY:0", level)
+    }) {
+        openPuzzle(f101Route("tier:EASY"))
+        for (word in listOf("ГОРЕ", "РОГ", "ОГР", "ОГР")) {
+            motionTrace(word)
+            waitForIdle()
+        }
+        motionTag("bonus words").performClick()
+        onNodeWithText("ОГР", ignoreCase = true, useUnmergedTree = true).assertIsDisplayed()
     }
 
     private fun withRussianApp(

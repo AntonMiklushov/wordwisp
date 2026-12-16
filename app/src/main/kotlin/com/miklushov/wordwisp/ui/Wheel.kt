@@ -38,7 +38,8 @@ internal fun PlayArea(
     incomingLetters: String, side: Dp, width: Dp, wordHeight: Dp, controlsBelow: Boolean,
     bonus: Int, p: Palette, feedback: (Beat, Int) -> Unit,
     modifier: Modifier, onHint: (() -> Unit)?, onBonus: () -> Unit, acceptsInput: () -> Boolean = { true },
-    demoWord: String? = null, picking: Boolean = false, onTrace: () -> Unit = {}, submit: (String, List<WheelDeparture>, (Trace) -> Unit) -> Unit,
+    demoWord: String? = null, picking: Boolean = false, onTrace: () -> Unit = {},
+    hintsLeft: Int? = null, submit: (String, List<WheelDeparture>, (Trace) -> Unit) -> Unit,
 ) {
     var letters by rememberSaveable { mutableStateOf(incomingLetters) }
     var order by rememberSaveable { mutableStateOf(ArrayList(letters.indices.toList())) }
@@ -600,7 +601,22 @@ internal fun PlayArea(
                     .background(p.accent, CircleShape).padding(horizontal = 5.dp),
                     contentAlignment = Alignment.Center) { Label(bonus.toString(), 12, p.onAccent, bold = true, fixed = true) }
             }
-            if (onHint != null) Control("hint", stringResource(R.string.hint), p, Modifier.align(Alignment.BottomEnd).size(52.dp), inputEnabled, onHint, active = picking)
+            if (onHint != null) Box(Modifier.align(Alignment.BottomEnd)) {
+                val label = if (hintsLeft == null) stringResource(R.string.hint)
+                    else stringResource(R.string.hints_left, hintsLeft)
+                val opacity by animateFloatAsState(if (hintsLeft == 0) .45f else 1f, tween(160))
+                Control("hint", label, p, Modifier.size(52.dp).graphicsLayer { alpha = opacity },
+                    inputEnabled && hintsLeft != 0, onHint, active = picking)
+                if (hintsLeft != null) {
+                    val bump = eventMotion(hintsLeft, .78f, 1f, spring(.52f, 420f))
+                    Box(Modifier.align(Alignment.TopEnd).offset(y = (-4).dp)
+                        .graphicsLayer { scaleX = bump.value; scaleY = bump.value }
+                        .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                        .background(p.accent, CircleShape), contentAlignment = Alignment.Center) {
+                        Label(hintsLeft.toString(), 12, p.onAccent, Modifier.testTag("hints-left"), bold = true, fixed = true)
+                    }
+                }
+            }
         }
     }
 }

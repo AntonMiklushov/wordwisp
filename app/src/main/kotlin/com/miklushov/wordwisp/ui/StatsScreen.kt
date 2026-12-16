@@ -53,7 +53,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, dif
     val loaded by key(store, today, difficulty) {
         load(Unit, Dispatchers.Default) {
             store.endBloom(clock, abandon = false)
-            Triple(store.history(today), store.dailyActivity(first.dailyIndex()..today.dailyIndex()),
+            Triple(store.history(), store.dailyActivity(first.dailyIndex()..today.dailyIndex()),
                 Tier.entries.map(store::endlessSolved) to store.readBloomScores(difficulty))
         }
     }
@@ -171,22 +171,18 @@ private fun DailyTiles(stats: DailyStats, p: Palette, entrance: Animatable<Float
     val tiles = listOf(
         Triple("played", R.string.stats_played, stats.played),
         Triple("completed", R.string.stats_completed, stats.completed),
-        Triple("streak", R.string.stats_streak, stats.current),
-        Triple("best-streak", R.string.stats_best_streak, stats.longest),
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Label(stringResource(R.string.stats_daily), 19, p.ink, bold = true, multiline = true)
-        for ((row, group) in tiles.chunked(2).withIndex()) {
-            Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
-                for ((column, tile) in group.withIndex()) {
-                    val (id, caption, value) = tile
-                    Column(Modifier.weight(1f).fillMaxHeight().testTag("stats-tile:$id")
-                        .background(p.surface, tileShape).padding(horizontal = 3.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        val progress = entrance.value.phase(row * 2 + column, .045f)
-                        Label((value * progress).roundToInt().toString(), 24, p.ink, bold = true, multiline = true)
-                        Label(stringResource(caption), 10, p.muted, multiline = true, textAlign = TextAlign.Center)
-                    }
+        Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
+            for ((column, tile) in tiles.withIndex()) {
+                val (id, caption, value) = tile
+                Column(Modifier.weight(1f).fillMaxHeight().testTag("stats-tile:$id")
+                    .background(p.surface, tileShape).padding(horizontal = 3.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    val progress = entrance.value.phase(column, .045f)
+                    Label((value * progress).roundToInt().toString(), 24, p.ink, bold = true, multiline = true)
+                    Label(stringResource(caption), 10, p.muted, multiline = true, textAlign = TextAlign.Center)
                 }
             }
         }

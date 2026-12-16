@@ -32,9 +32,9 @@ class F126UpgradeTest {
         for (language in listOf("en", "ru")) {
             val store = ProgressStore(prefs, language)
             val engine = app.assets.readEngine(language)
-            fun numbers() = listOf(store.history(today).first, store.history(today).second.sorted(),
-                store.streak(today), store.dailyActivity(0..6))
-            val expected = listOf(DailyStats(6, 5, 3, 3), listOf(100L, 200L, 300L, 400L, 600L), 3,
+            fun numbers() = listOf(store.history().first, store.history().second.sorted(),
+                store.dailyActivity(0..6))
+            val expected = listOf(DailyStats(6, 5), listOf(100L, 200L, 300L, 400L, 600L),
                 setOf(0, 1, 2, 3, 5, 6) to mapOf(0 to false, 1 to false, 2 to true, 3 to true, 5 to true))
             assertEquals(language, expected, numbers())
             val old = listOf(Tier.EASY, Tier.EASY, Tier.MEDIUM, Tier.MEDIUM, Tier.HARD, Tier.HARD, Tier.EXPERT)

@@ -191,7 +191,9 @@ def build(paths, data=DATA):
               (row.split("\t") for row in (HERE / "answer-review.tsv").read_text().splitlines()
                if row and not row.startswith("#"))}
     keep = {word for word, category in review.items() if category == "keep"}
-    reviewed = review.keys() - keep
+    # Kotlin demotes these rows after assigning IDs. Dropping them here renumbers certified roots.
+    obscure = set((HERE.parents[1] / "tools/data/grid/obscure-ru.txt").read_text().splitlines())
+    reviewed = review.keys() - keep - obscure
     attested = Counter()
     exclusive = Counter()
     shared_names = Counter()
@@ -302,6 +304,9 @@ def build(paths, data=DATA):
                         marker = PRIMARY_ONLY
                 # Carry sensitive bonus-only entries into the indexed lexicon as well.
                 packed_flag = "SB" if flag == "B" and review.get(word) == "sensitive" else flag
+                # The original bonus entry used its primary rank. Later demotions kept their grid ranks.
+                if packed_flag == "SB" and word != "негр":
+                    strict_rank = strict_ranks.get((word, "NOUN"), rank)
                 hybrid.write(f"{word}\t{marker}\t{count}\t{strict_rank}\t{packed_flag}\n")
 
     stats = dict(

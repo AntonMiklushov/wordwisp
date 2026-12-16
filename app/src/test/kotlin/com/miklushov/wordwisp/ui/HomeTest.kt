@@ -134,7 +134,7 @@ class HomeTest {
         if (states?.size != expected.size || states.zip(expected).any { (state, status) ->
                 state == null || !Regex("\\b$status\\b").containsMatchIn(state)
             }) failures += "Daily week states expected $expected, got $states"
-        for (name in homeControls + "streak") {
+        for (name in homeControls) {
             if (find(name) == null) failures += "Home tag $name is missing"
         }
 

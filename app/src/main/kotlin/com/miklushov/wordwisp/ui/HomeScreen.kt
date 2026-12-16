@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -121,15 +120,9 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
         Column(Modifier.widthIn(max = 1080.dp).fillMaxWidth().verticalScroll(rememberScrollState())
             .heightIn(min = this@BoxWithConstraints.maxHeight).padding(horizontal = if (wide) 32.dp else 22.dp, vertical = if (wide) 38.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            HomeRow(Modifier.heightIn(min = 48.dp)) {
-                Row(Modifier.padding(end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    HomeGlyph("mark", if (dark) palette.accent else palette.strong, Modifier.size(32.dp))
-                    Label(stringResource(R.string.wordmark), 31, palette.ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, 31.sp))
-                }
-                val streak = store.streak(date)
-                Label(pluralStringResource(R.plurals.streak, streak, streak), 13, palette.ink, Modifier.testTag("streak")
-                    .background(palette.surface, CircleShape).padding(horizontal = 13.dp, vertical = 8.dp),
-                    bold = true, multiline = true)
+            Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                HomeGlyph("mark", if (dark) palette.accent else palette.strong, Modifier.size(32.dp))
+                Label(stringResource(R.string.wordmark), 31, palette.ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, 31.sp))
             }
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 hero(Modifier.weight(1f))

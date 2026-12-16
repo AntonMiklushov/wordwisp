@@ -7,8 +7,7 @@ because an F-Droid game of the same genre already uses it.
 
 A free, open-source (GPL-3.0), offline word game for Android. The player
 traces letters on a wheel to form words that fill a small crossword. Levels
-are generated, not hand-made, so play never runs out. A shared daily puzzle
-with a streak gives a reason to come back each day.
+are generated, not hand-made, so play never runs out. Each day brings a new shared crossword at every difficulty.
 
 "Clean" has three meanings, and every decision below serves at least one:
 
@@ -19,8 +18,8 @@ with a streak gives a reason to come back each day.
    of its own, not even `INTERNET`. The only manifest entry is the
    app-private signature permission that AndroidX adds for Compose's
    non-exported broadcast receivers; removing it breaks Compose.
-3. **Clean solve.** The Daily has no hints, so every Daily solve is the
-   player's own. Decided 2026-12-02 (owner), from 0.6.2.
+3. **Clean solve.** Every Daily starts blank. The player can choose one
+   letter to reveal. Results record whether the hint was used.
 
 This is a game in an established genre (letter wheel plus crossword). It
 copies no specific game's name, art, themes, level layouts, or progression.
@@ -46,8 +45,10 @@ Controls besides tracing:
   picking: empty cells are highlighted, and a tap on one opens its letter.
   Tapping the button again or starting a trace cancels. A cell smaller than
   48 dp also takes a tap within half a cell of it.
-  Hints are free and unlimited in Endless and Custom grid. Daily (the
-  archive included) and Bloom have none. There is no currency.
+  Hints are free and unlimited in Endless and Custom grid. Each Daily, including
+  an archive puzzle, has one hint per language and difficulty. A badge
+  on the button shows 1 until a cell opens, then 0. Cancelling is free.
+  Starting over and cold starts keep that letter open. Bloom has no hints.
 - **Tap mode** lets the player tap letters one by one instead of dragging,
   for accessibility.
 
@@ -61,17 +62,17 @@ Controls besides tracing:
   Monday 2026-11-30. There is no last day.
 - A Daily is made on the device by the Endless generator with one fixed salt,
   the same on every phone, without the gentle Endless openings. Every fifth
-  day peaks. No hints and no open letters.
+  day peaks. Every grid starts empty.
 - Within one difficulty and language the same wheel does not come back within
   60 days. The promise holds within one generator version: after an update
   that changes the generator, a puzzle opened before it and a new one may
   share a wheel sooner. Different difficulties are independent.
 - Each of a day's four puzzles has its own progress and result. A puzzle is
   stored when it is first seen (the Home silhouette counts) and kept for good
-  (see Stability contract). A cold start clears unfinished progress only.
+  (see Stability contract). A cold start clears unfinished play except the chosen Daily letter.
 - The archive lists past days at the chosen difficulty and marks days solved
   only at another one. Archive solves count in Played, Completed, and solve
-  times, but never in streaks.
+  times.
 - Results of 0.6.5 belong to the difficulty their weekday had then (Monday
   and Tuesday Easy, Wednesday and Thursday Medium, Friday and Saturday Hard,
   Sunday Expert) and open as finished.
@@ -93,7 +94,6 @@ Controls besides tracing:
   Each install draws ten different roots from the forty lowest-effort roots
   certified to place every obvious answer, or from all such roots if fewer qualify.
   After onboarding, every fifth level peaks before the next drops back.
-- Endless play never affects the daily streak.
 
 ### Bloom (timed)
 
@@ -146,7 +146,7 @@ Working name. A survival mode where the grid grows.
   unfilled ("Not found", in grid reading order). The screen stays awake while
   a run is live. A local top-10 list keeps
   past runs with dates. Share text carries the score. All of it stays on
-  the device. Bloom never affects streaks.
+  the device.
 - Motion: new cells grow in on springs as a wave along each word, and the
   camera eases out to fit the larger grid. The new letter flies into the
   wheel while the others slide apart along the circle. Dissolving cells
@@ -220,28 +220,13 @@ generation.
   code gets the same puzzle. No network is involved. The shared message
   says what the code is, how to open it and where to get the game; Import
   accepts the whole pasted message.
-- Custom grids never affect streaks.
 
-## Streaks and stats
+## Daily stats
 
-Daily stats, all computed from a stored list of daily results:
-
-- Played, completed, current streak, max streak.
-- The calendar still tells apart Dailies solved with and without hints
-  before 0.6.2. There is no separate clean streak: from 0.6.2 it would
-  equal the streak.
-- Solve-time distribution.
-
-Streak rules:
-
-- A day counts once any of its four Dailies is completed on that local
-  date; the others add nothing. Played and Completed count days; every
-  solved Daily adds its own solve time. Archive solves never count toward
-  streaks.
-- Missing a day resets the current streak to zero. There are no streak
-  freezes.
-- The app does not police clock changes. It is offline and has no
-  leaderboard, so cheating only affects the cheater.
+Played and Completed count distinct calendar days. Every solved puzzle
+contributes a time, including puzzles played in the archive. The activity
+calendar distinguishes solves with and without a hint when the saved
+progress contains that information. Existing results keep their times.
 
 Share text contains no spoilers and is sent through the Android share sheet,
 so the app still needs no network permission. Example:
@@ -249,11 +234,11 @@ so the app still needs no network permission. Example:
 ```
 Wordwisp Daily #42 · Thu · Medium
 🟩🟩🟩🟩🟩🟩🟩  7/7
-+3 bonus · streak 12
++3 bonus
 ```
 
-One square per grid word. A Daily solved with hints before 0.6.2 keeps
-its yellow squares and hint count in the share text.
+One square per grid word. Words containing a hinted letter are yellow.
+The share text includes the hint count when a hint was used.
 
 A solved Custom grid shares its result (squares, bonus and hint counts, the
 code and the link) or the code alone. The About page's URL opens the browser.
@@ -342,7 +327,7 @@ never depends on hash-map iteration order or on `java.util.Random`.
   app versions. A saved, in-progress level stores its full content, so an
   update never changes it under the player. Exception: the first start of
   0.7.0 drops older boards, games in progress and share codes. Settings,
-  language, streak, calendar, results, statistics, Endless numbers and
+  language, calendar, results, statistics, Endless numbers and
   Bloom scores stay.
 
 ## Words
@@ -456,7 +441,6 @@ setting and has its own off switch.
 | Shuffle | Quick tick per letter as it moves |
 | Hint | One click when the letter lands |
 | Level complete | Rising sequence timed to the celebration |
-| Streak extended | One strong click on the streak counter |
 
 ### Sound
 
@@ -496,7 +480,7 @@ setting and has its own off switch.
 - Switching apps or restoring an Android-saved session keeps the board
   and progress. After closing the app (including swiping it away), a cold
   launch opens Home and clears unfinished games in both languages.
-  Completed results, stats, streaks, Endless counters, Bloom scores,
+  Completed results, stats, Endless counters, Bloom scores,
   settings, and Custom editor drafts are kept.
 - Endless advances to the next level after a short pause, with no
   confirmation dialogs.
@@ -553,7 +537,7 @@ Candidate metrics, to be tuned against levels the owner rates:
 
 ## Screens
 
-- **Home:** the W mark of drops and the streak, the daily card (number,
+- **Home:** the W mark of drops, the daily card (number,
   weekday, silhouette, week), two equal tiles for Endless (level of the
   chosen tier) and Bloom (best score), the difficulty slider, and a row of
   round buttons: Custom grid, Archive, Stats, Settings. Wide windows put the
@@ -562,18 +546,16 @@ Candidate metrics, to be tuned against levels the owner rates:
   release springs to the nearest stop.
 - **Grid editor:** draw a shape, see rule violations live, generate,
   share or enter a shape code.
-- **Game:** grid, current word, wheel, Shuffle, Hint (not in Daily or
-  Bloom), bonus counter,
+- **Game:** grid, current word, wheel, Shuffle, Hint (except in Bloom), bonus counter,
   and a top-right menu. The menu opens a bottom sheet with Main menu,
   Start over, and Continue. Back or tapping the dimmed area continues
   play. Main menu returns Home and keeps the board. Start over clears
-  found words, bonuses, hints, and time on the same puzzle. In Bloom it
+  found words, bonuses and time. Only Daily keeps the chosen hint. In Bloom it
   records the current run and starts a new one with a fresh seed.
   The tutorial uses its own close button.
 - The **Result** screen puts hints used, bonus count, and time at the top
   as equal tiles that count up. A result always has every word, so it
-  shows no word count. A Daily has no hints: its tiles are bonus, time,
-  and a streak tile that lands with one click. A silhouette of the solved grid fills in below when the
+  shows no word count. A silhouette of the solved grid fills in below when the
   window has room. Found bonus words sit in their own panel as chips that
   wrap into rows; the in-game bonus list uses the same panel. Screen
   actions are a row of tiles in the bottom thumb zone, here and in the game
@@ -587,7 +569,7 @@ Candidate metrics, to be tuned against levels the owner rates:
   visible bonus words in the order the player found them, when present.
   The Bloom result lists unfilled grid words in the same chip panel; a
   defined word opens its card.
-- **Stats** shows Daily totals and streaks in four tiles, followed by a
+- **Stats** shows Daily totals in two tiles, followed by a
   Monday-first calendar for the last five weeks and a solve-time histogram.
   Endless shows levels finished by tier. Bloom shows the best score and
   up to ten top runs ordered by date. Charts animate on entry and include
@@ -628,8 +610,7 @@ Gradle multi-module project, Kotlin DSL, version catalog, FOSS
 dependencies only:
 
 - `:engine` is pure Kotlin/JVM and holds the PRNG, dictionary, generator,
-  layout, difficulty, game state machine, Dailies, and streak
-  logic. It can become Kotlin Multiplatform later.
+  layout, difficulty, game state machine and Dailies. It can become Kotlin Multiplatform later.
 - `:app` is the Android app: Compose UI, Canvas drawing, persistence,
   sound synthesis, and haptics.
 - `:tools` is a JVM CLI that builds the dictionary asset, prints levels as ASCII, and reports difficulty statistics.
@@ -658,7 +639,7 @@ Testing:
    shuffle, hint, and save/resume. Endless mode. Core game feel ships
    here: input forgiveness, haptics, sound, the main animations, and the
    feel lab.
-4. **M3 Daily.** Dailies, streaks, stats, share, and archive.
+4. **M3 Daily.** Dailies, stats, share, and archive.
 5. **M4 Polish.** Feel tuning on devices, celebration effects, palette
    refinement, icon, accessibility, and dark theme.
 6. **M5 Release.** Signing, fastlane metadata, reproducible-build check,

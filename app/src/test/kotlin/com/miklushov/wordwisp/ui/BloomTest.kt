@@ -272,7 +272,7 @@ class BloomTest {
         solve(engine.daily(Tier.MEDIUM, 0))
         home()
         val stats = readStats()
-        assertEquals("1 Streak", text("stats-tile:streak"))
+        tag("stats-tile:streak").assertDoesNotExist()
         home()
         return stats
     }

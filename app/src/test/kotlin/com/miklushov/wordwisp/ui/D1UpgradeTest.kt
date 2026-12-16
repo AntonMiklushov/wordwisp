@@ -93,13 +93,12 @@ class D1UpgradeTest {
             assertEquals(GameSettings(tapMode = true, sound = false, haptics = false, theme = "dark"), store.settings())
             assertEquals(listOf(3, 7, 11, 17), Tier.entries.map(store::endlessIndex))
             assertEquals(listOf(3, 7, 11, 17), Tier.entries.map(store::endlessSolved))
-            assertEquals(2, store.streak(today))
-            val (stats, durations) = store.history(today)
-            assertEquals(DailyStats(3, 2, 2, 2), stats)
+            val (stats, durations) = store.history()
+            assertEquals(DailyStats(3, 2), stats)
             assertEquals(listOf(12L, 13L), durations.sorted())
             assertEquals(setOf(0, 1, 2) to mapOf(0 to true, 1 to true), store.dailyActivity(0..2))
-            assertEquals(GameResult(12, 1), store.result("daily:0"))
-            assertEquals(GameResult(13, 2), store.result("daily:1"))
+            assertEquals(GameResult(12), store.result("daily:0"))
+            assertEquals(GameResult(13), store.result("daily:1"))
             assertEquals(listOf(BloomScore(275, fixture.getString("bloomDate"))), store.bloomScores())
         }
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
@@ -147,7 +146,7 @@ class D1UpgradeTest {
         val board = engine.daily(Tier.MEDIUM, 2)
         val solved = GameProgress(board.words.flatMap(Placed::cells).toSet())
         val result = requireNotNull(store.finish(daily, 2, today, solved, 41_000))
-        assertEquals(GameResult(41, 3), result)
+        assertEquals(GameResult(41), result)
         val updated = store.settings().copy(tapMode = false, theme = "light")
         store.saveSettings(updated)
         val now = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -159,7 +158,7 @@ class D1UpgradeTest {
             await("home-screen")
             assertEquals("Updated settings survive the second cold start", updated, store.settings())
             assertEquals("New Daily result survives the second cold start", result, store.result(daily))
-            assertEquals(listOf(12L, 13L, 41L), store.history(today).second.sorted())
+            assertEquals(listOf(12L, 13L, 41L), store.history().second.sorted())
             assertEquals(listOf(BloomScore(375, today.toString()), BloomScore(275, fixture.getString("bloomDate"))),
                 store.bloomScores())
         }

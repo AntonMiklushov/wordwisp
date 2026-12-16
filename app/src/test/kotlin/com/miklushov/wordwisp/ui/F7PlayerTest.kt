@@ -32,7 +32,8 @@ class F7PlayerTest {
             session.date = launch.plusDays(1)
         }
         await("home-screen")
-        assertEquals("The finished daily should credit the streak without reopening its board", "Streak 1", text("streak"))
+        tag("streak").assertDoesNotExist()
+        assertTrue("The Daily result is recorded", com.miklushov.wordwisp.ProgressStore(session.prefs).solvedDaily(0, Tier.MEDIUM))
     }
 
     @Test fun coldLaunchReturnsToTheLiveBloomBoard() = withApp { session ->
@@ -43,7 +44,6 @@ class F7PlayerTest {
     }
 
     @Test fun revealedLettersKeepTheirPositionsForTalkBack() = withApp { session ->
-        // Dailies have no hints, so the revealed cell comes from an Endless board.
         open(f101Route("tier:EASY"), "game")
         f101RevealHint()
         val nodes = onAllNodes(SemanticsMatcher("crossword cell") {

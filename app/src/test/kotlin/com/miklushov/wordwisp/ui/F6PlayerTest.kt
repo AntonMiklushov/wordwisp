@@ -59,7 +59,7 @@ class F6PlayerTest {
         assertTrue("Cold launch sent the player to Home instead of resuming the active board", exists("game"))
     }
 
-    @Test fun previewSolveDoesNotConsumeLaunchDayStreak() = withApp(launch.minusDays(1)) { session ->
+    @Test fun previewSolveDoesNotConsumeLaunchDaily() = withApp(launch.minusDays(1)) { session ->
         open("daily", "game")
         motionSolve(session.engine.daily(Tier.MEDIUM, 0))
         session.date = launch
@@ -68,7 +68,8 @@ class F6PlayerTest {
         waitUntil(timeoutMillis = 5_000) { exists("game") || exists("result") }
         if (exists("game")) motionSolve(session.engine.daily(Tier.MEDIUM, 0))
         tag("home").performClick()
-        assertEquals("The launch-day puzzle must still be eligible for a streak", "Streak 1", tag("streak").text())
+        tag("streak").assertDoesNotExist()
+        assertTrue("The Daily result is recorded", com.miklushov.wordwisp.ProgressStore(session.prefs).solvedDaily(0, Tier.MEDIUM))
     }
 
     @Test fun finalInputBeforeMidnightGetsCreditEvenIfTheResultRendersAfterMidnight() = withApp { session ->
@@ -80,16 +81,17 @@ class F6PlayerTest {
         }
         await("result")
         tag("home").performClick()
-        assertEquals("Completion uses the local date of the last accepted input", "Streak 1", tag("streak").text())
+        tag("streak").assertDoesNotExist()
+        assertTrue("The Daily result is recorded", com.miklushov.wordwisp.ProgressStore(session.prefs).solvedDaily(0, Tier.MEDIUM))
     }
 
-    @Test fun anArchiveSolveCountsInStatsButDoesNotExtendTheStreak() = withApp(launch.plusDays(1)) { session ->
+    @Test fun anArchiveSolveCountsInStats() = withApp(launch.plusDays(1)) { session ->
         open("archive", "archive-screen")
         open("archive:1", "game")
         motionSolve(session.engine.daily(Tier.MEDIUM, 0))
         tag("home").performClick()
         open("stats", "stats-screen")
-        for ((id, value) in mapOf("played" to "1", "completed" to "1", "streak" to "0")) {
+        for ((id, value) in mapOf("played" to "1", "completed" to "1")) {
             onNode(hasText(value) and hasAnyAncestor(hasTestTag("stats-tile:$id")), useUnmergedTree = true).assertExists()
         }
         val times = tag("stats-chart:time").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()

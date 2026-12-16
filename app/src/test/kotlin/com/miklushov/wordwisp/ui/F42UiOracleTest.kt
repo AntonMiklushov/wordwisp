@@ -2,7 +2,7 @@ package com.miklushov.wordwisp.ui
 
 /*
  * Stats contract for the Worker (unmerged semantics):
- * stats-tile:<played|completed|streak|best-streak> contains number and caption text.
+ * stats-tile:<played|completed> contains number and caption text.
  * stats-cal:<ISO date> tags each of the 35 slots, including dimmed/undrawn slots. English StateDescription:
  * "Completed clean", "Completed with hints", "Played", "Unplayed", or "Unavailable". Localize for TalkBack.
  * stats-bar:time:<lt1|1-2|2-3|3-5|5-10|10plus>, stats-bar:endless:<TIER>, stats-bar:bloom:<i> (0-based,
@@ -217,7 +217,6 @@ class F42UiOracleTest {
         app.enterStats()
         val tiles = listOf(
             Triple("played", "Played", 98), Triple("completed", "Completed", 96),
-            Triple("streak", "Streak", 3), Triple("best-streak", "Best streak", 5),
         )
         val byTag = taggedStats()
         val expectedTags = tiles.map { "stats-tile:${it.first}" } + calendarTags() + bars().keys + chartIds.map { "stats-chart:$it" } +

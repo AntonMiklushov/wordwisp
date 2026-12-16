@@ -145,7 +145,7 @@ class F101HintPickOracleTest {
             }
         }
 
-    @Test fun dailyArchiveBloomAndTutorialRemainWithoutHints() = f101Window { prefs ->
+    @Test fun dailyAndArchiveHaveOneHintWhileBloomAndTutorialHaveNone() = f101Window { prefs ->
         f101App(prefs)
         val host = requireNotNull(activity)
         for (tag in listOf("daily", "archive", "mode:bloom", "settings")) {
@@ -153,7 +153,16 @@ class F101HintPickOracleTest {
             if (tag == "archive") f101Tap("archive:1")
             if (tag == "settings") f101Tap("setting:howto")
             waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000)
-            motionTag("hint").assertDoesNotExist()
+            if (tag == "daily" || tag == "archive") {
+                motionTag("hints-left").assertTextEquals("1")
+                f101Tap("hint")
+                f101Tap("hint")
+                motionTag("hints-left").assertTextEquals("1")
+                f101RevealHint()
+                motionTag("hints-left").assertTextEquals("0")
+                motionTag("hint").assertIsNotEnabled()
+                assertTrue(hintActions().isEmpty())
+            } else motionTag("hint").assertDoesNotExist()
             runOnUiThread { host.onBackPressedDispatcher.onBackPressed() }
             waitForIdle()
         }

@@ -360,7 +360,6 @@ private fun PuzzleScreen(
         }
         val progress by progressState
         var result by remember { mutableStateOf(store.result(progressKey)) }
-        val fresh = remember { result == null }
         val reducedMotion = reducedBoardMotion()
         var showResult by remember { mutableStateOf(result != null) }
         val resultMotion = remember { Animatable(if (showResult) 1f else 0f) }
@@ -400,9 +399,9 @@ private fun PuzzleScreen(
             val restartMotion = eventMotion(restarts.takeIf { it > 0 }, .45f, 1f, tween(185))
             PlayGame(level, Modifier.testTag("game").graphicsLayer {
                 alpha = (1f - resultMotion.value.coerceIn(0f, 1f)) * restartMotion.value
-            }, progressState, hints = !calendar, restartKey = restarts, onHome = home, onRestart = {
+            }, progressState, daily = calendar, restartKey = restarts, onHome = home, onRestart = {
                 store.restartBoard(progressKey)
-                progressState.value = GameProgress(level.reveal.toSet())
+                progressState.value = store.progress(progressKey, level)
                 elapsed = 0L
                 started = SystemClock.uptimeMillis().takeUnless {
                     lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false
@@ -444,15 +443,7 @@ private fun PuzzleScreen(
                 val hints = progress.hinted.size
                 val entrance = remember { Animatable(0f) }
                 LaunchedEffect(entrance) { entrance.animateTo(1f, tween(620, easing = LinearEasing)) }
-                val streakPop = remember { Animatable(1f) }
                 val feedback = rememberFeedback()
-                if (fresh && kind == "daily") LaunchedEffect(Unit) {
-                    snapshotFlow { entrance.value >= .64f }.first { it }
-                    // The streak tile lands with one firm click.
-                    feedback(Beat.Hint, 0)
-                    streakPop.animateTo(1.14f, tween(70))
-                    streakPop.animateTo(1f, spring(.45f, 420f))
-                }
                 Page("result", palette, stringResource(R.string.solved), home, scroll = scrollBody, tiles = {
                     if (code != null || calendar) {
                         val squares = level.words.joinToString("") { word ->
@@ -461,7 +452,6 @@ private fun PuzzleScreen(
                         val counts = listOfNotNull(
                             pluralStringResource(if (code != null) R.plurals.custom_bonus_count else R.plurals.bonus_count,
                                 progress.bonus.size, progress.bonus.size),
-                            // Custom always names its hints; Dailies solved before 0.6.2 may carry some.
                             pluralStringResource(R.plurals.hints, hints, hints).takeIf { code != null || hints > 0 })
                         if (code != null) {
                             val shared = level.shareCode(code)
@@ -469,9 +459,8 @@ private fun PuzzleScreen(
                                 counts.joinToString(" · "), shared, BuildConfig.STORE_URL))
                             ShareMenu(palette, codeMessage(shared), code = true, main = false)
                         } else {
-                            val tail = counts + pluralStringResource(R.plurals.share_streak, solved.streak, solved.streak)
                             ShareMenu(palette, stringResource(R.string.daily_share, subtitle, squares,
-                                stringResource(R.string.count_out_of, total, total), tail.joinToString(" · ")))
+                                stringResource(R.string.count_out_of, total, total), counts.joinToString(" · ")))
                         }
                     } else if (tier != null) ActionTile("next", "next", stringResource(R.string.next), palette, main = true) {
                         store.advance(tier, index, route)
@@ -481,11 +470,10 @@ private fun PuzzleScreen(
                 }) {
                     Label(subtitle, 17, palette.muted, multiline = true)
                     // Every result has all its words, so the tiles show what varies.
-                    ResultTiles(listOfNotNull(
-                        ResultTile(R.string.result_hints, hints) { "$it" }.takeIf { !calendar || hints > 0 },
+                    ResultTiles(listOf(
+                        ResultTile(R.string.result_hints, hints) { "$it" },
                         ResultTile(R.string.result_bonus, progress.bonus.size) { "+$it" },
                         ResultTile(R.string.result_time, solved.seconds.toInt()) { it.toLong().minutesSeconds() },
-                        ResultTile(R.string.stats_streak, solved.streak, streakPop.asState()) { "$it" }.takeIf { kind == "daily" },
                     ), palette, entrance.asState())
                     val solvedGrid: @Composable () -> Unit = {
                         SolvedGrid(level, gridHeight, palette, entrance.asState()) { words, grid, cells ->
@@ -829,7 +817,7 @@ internal fun PlayGame(
     hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress, Boolean) -> Unit = { _, _ -> }, onSolved: (() -> Unit)? = null,
     onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false,
     demoWord: String? = null, onHome: (() -> Unit)? = null, onRestart: () -> Unit = {},
-    bloomMenu: GameMenuState? = null, restartKey: Int = 0, hints: Boolean = true,
+    bloomMenu: GameMenuState? = null, restartKey: Int = 0, daily: Boolean = false,
     submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
@@ -848,6 +836,7 @@ internal fun PlayGame(
         }
         val (cols, rows, midpoint) = remember(cells, level.tier) { gridExtent(cells.keys, level.tier, timed) }
         var progress by progressState
+        fun canHint() = !daily || progress.hinted.isEmpty()
         var showBonus by rememberSaveable { mutableStateOf(false) }
         var completed by rememberSaveable { mutableStateOf(false) }
         var picking by rememberSaveable { mutableStateOf(false) }
@@ -1007,7 +996,7 @@ internal fun PlayGame(
             fun finishing() = completed && onCelebrated != null
             // While picking, a tap on an empty cell opens its letter.
             fun cellTapped(cell: Cell) {
-                if (!picking || finishing() || cell in progress.revealed) return
+                if (!picking || !canHint() || finishing() || cell in progress.revealed) return
                 picking = false
                 update(progress.copy(revealed = progress.revealed + cell, hinted = progress.hinted + cell))
                 feedback(Beat.Hint, 0)
@@ -1041,7 +1030,7 @@ internal fun PlayGame(
                 picking, ::cellTapped, if (finishing() || touching) null else ::define)
             if (celebrating) WinDots(fit.at(midpoint), grid, p, winTime.asState(), Modifier.matchParentSize())
             fun hint() {
-                if (!finishing()) picking = !picking && !progress.revealed.containsAll(cells.keys)
+                if (!finishing() && canHint()) picking = !picking && !progress.revealed.containsAll(cells.keys)
             }
             PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
                 progress.bonus.size, p, feedback, Modifier.offset(playX, playY).pointerInput(Unit) {
@@ -1054,7 +1043,8 @@ internal fun PlayGame(
                         } finally { touching = false }
                     }
                 },
-                onHint = if (timed || demoWord != null || !hints) null else ::hint,
+                onHint = if (timed || demoWord != null) null else ::hint,
+                hintsLeft = if (!daily) null else if (canHint()) 1 else 0,
                 onBonus = { showBonus = true }, acceptsInput = { !finishing() },
                 demoWord = demoWord.takeIf { count == 0 }, picking = picking,
                 onTrace = { picking = false }) { word, starts, respond ->

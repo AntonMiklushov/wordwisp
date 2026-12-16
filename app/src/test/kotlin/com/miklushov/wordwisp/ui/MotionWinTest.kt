@@ -58,9 +58,9 @@ class MotionWinTest {
         finishWithClockFrozen()
         val result = store.result(dailyKey(0, Tier.MEDIUM))
 
-        assertEquals("O2a persisted Daily streak before advancing a celebration frame", 1, result?.streak)
+        assertTrue("Daily result is already available", result != null)
         assertEquals("O2a persisted Daily stats before advancing a celebration frame",
-            DailyStats(1, 1, 1, 1), store.history(launchDate).first)
+            DailyStats(1, 1), store.history().first)
         assertEquals("O2a persisted the complete grid",
             level.words.flatMap { it.cells() }.toSet(), store.progress(dailyKey(0, Tier.MEDIUM), level).revealed)
     }
@@ -247,7 +247,7 @@ internal fun ComposeUiTest.motionTrace(word: String, release: Boolean = true) {
     }
 }
 
-/** Traces every word except the one whose input completes [level], and returns that word. Dailies have no hints. */
+/** Traces every word except the one whose input completes [level], and returns that word. */
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.motionSolveAllButLast(level: Level): String {
     while (true) {

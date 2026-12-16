@@ -47,8 +47,6 @@
     <string name="stats_daily">Daily</string>
     <string name="stats_played">Played</string>
     <string name="stats_completed">Completed</string>
-    <string name="stats_streak">Streak</string>
-    <string name="stats_best_streak">Best streak</string>
     <string name="stats_calendar">Last five weeks</string>
     <string name="stats_time">Solve times · min</string>
     <string name="stats_empty_time">Solve a Daily to fill this in.</string>
@@ -97,6 +95,7 @@
     <string name="bonus_words">Bonus words</string>
     <string name="no_bonus_words">No bonus words yet</string>
     <string name="shuffle">Shuffle</string>
+    <string name="hints_left">Hints left: %1$d</string>
     <string name="hint">Hint</string>
     <string name="submit">Submit</string>
     <string name="submit_word">Submit word</string>
@@ -141,14 +140,6 @@
     <string name="result_hints">Hints</string>
     <string name="result_bonus">Bonus</string>
     <string name="result_time">Time</string>
-    <plurals name="streak">
-        <item quantity="one">Streak %1$d</item>
-        <item quantity="other">Streak %1$d</item>
-    </plurals>
-    <plurals name="share_streak">
-        <item quantity="one">streak %1$d</item>
-        <item quantity="other">streak %1$d</item>
-    </plurals>
     <plurals name="hints">
         <item quantity="one">%1$d hint</item>
         <item quantity="other">%1$d hints</item>

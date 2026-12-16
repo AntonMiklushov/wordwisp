@@ -176,6 +176,13 @@ class RussianTest {
         assertEquals("Spellable mat", Trace.Bonus, mat)
     }
 
+    @Test fun ogreCountsOnceAsABonusOnTheRegionWheel() {
+        val level = Level(Tier.EASY, "гинеро", "регион", listOf(Placed("регион", 0, 0, 0)),
+            emptyList(), emptyList(), 0.0, 0, 0)
+        assertEquals(Trace.Bonus, russianEngine.classify(level, "ОГР", emptySet()))
+        assertEquals(Trace.Found, russianEngine.classify(level, "ОГР", setOf("огр")))
+    }
+
     @Test fun r4EndlessDeliversDistinctWheelsPerTierWithinTheRanges() {
         for ((tier, levels) in endlessSample) {
             val keys = mutableSetOf<String>()

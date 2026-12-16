@@ -133,6 +133,15 @@ internal data class GameProgress(
     }
 }
 
+// Only the chosen Daily letter survives a restart. The player cannot buy another
+// choice by resetting the board, closing the process or reopening it in the archive.
+private fun SharedPreferences.Editor.resetDraft(name: String, previous: Any?) {
+    val saved = if (name.removePrefix("ru:").startsWith("progress:daily:") && previous is String)
+        runCatching { GameProgress.decode(previous) }.getOrNull() else null
+    if (saved == null || saved.hinted.isEmpty()) remove(name)
+    else putString(name, GameProgress(saved.hinted, saved.hinted).encode())
+}
+
 internal val launchDate: LocalDate = LocalDate.of(2026, 11, 30)
 internal fun LocalDate.dailyIndex() = ChronoUnit.DAYS.between(launchDate, this).coerceAtLeast(0).toInt()
 internal fun dailyDate(index: Int) = launchDate.plusDays(index.toLong())
@@ -147,10 +156,10 @@ private val boardRoute = Tier.entries.joinToString("|", "(", ")") { it.name }.le
     Regex("home|tutorial|bloom|custom|archive|stats|settings|about|notices|(daily|preview|archive):\\d{1,9}(:$tier)?|endless:$tier:\\d{1,9}|custom:.+")
 }
 
-internal data class DailyStats(val played: Int, val completed: Int, val current: Int, val longest: Int)
+internal data class DailyStats(val played: Int, val completed: Int)
 
-internal data class GameResult(val seconds: Long, val streak: Int) {
-    fun encode() = json(seconds, streak).toString()
+internal data class GameResult(val seconds: Long) {
+    fun encode() = json(seconds).toString()
 }
 
 internal data class Stamp(val wall: Long, val mono: Long, val boot: Int?) {
@@ -247,7 +256,7 @@ internal class ProgressStore(
                 key == "active-board" || key.startsWith("elapsed:") ||
                     (key.startsWith("progress:") && prefix + "result:" + key.removePrefix("progress:") !in board)
             }
-            unfinished.forEach(edit::remove)
+            unfinished.forEach { edit.resetDraft(it, if (it in old) null else board[it]) }
             // A board played before the marker existed gets it from the play fields, before they are reset.
             val shown = listOf("en", "ru").flatMap { code ->
                 val store = ProgressStore(prefs, code)
@@ -478,7 +487,9 @@ internal class ProgressStore(
     }
 
     fun restartBoard(key: String) = inSession {
-        prefs.edit().remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).apply()
+        val name = prefKey("progress:$key")
+        prefs.edit().apply { resetDraft(name, prefs.getString(name, null)) }
+            .remove(prefKey("elapsed:$key")).apply()
     }
 
     /** Whether anything of a board's play is saved. */
@@ -507,7 +518,7 @@ internal class ProgressStore(
 
     // Home asks in its first frame: nothing is decoded for a board without a result.
     fun result(key: String) =
-        if (!prefs.contains(prefKey("result:$key")) || dropped(key)) null else array("result:$key") { GameResult(getLong(0), getInt(1)) }
+        if (!prefs.contains(prefKey("result:$key")) || dropped(key)) null else array("result:$key") { GameResult(getLong(0)) }
 
     fun elapsed(key: String) =
         if (dropped(key)) 0L else runCatching { prefs.getLong(prefKey("elapsed:$key"), 0) }.getOrDefault(0)
@@ -523,15 +534,13 @@ internal class ProgressStore(
             edit.putDays("completed", completed)
             if (progress.hinted.isEmpty()) edit.putDays("clean", days("clean") + day)
         }
-        val result = GameResult(millis / 1000, currentRun(completed, streakEnd(now, completed)))
+        val result = GameResult(millis / 1000)
         edit.putString(prefKey("progress:$key"), progress.encode())
             .putString(prefKey("result:$key"), result.encode()).remove(prefKey("elapsed:$key")).apply()
         result
     }
 
-    fun streak(today: LocalDate) = days("completed").let { currentRun(it, streakEnd(today, it)) }
-
-    fun history(today: LocalDate): Pair<DailyStats, List<Long>> {
+    fun history(): Pair<DailyStats, List<Long>> {
         val played = days("played")
         val completed = days("completed")
         val results = prefs.all.keys.mapNotNull { key ->
@@ -540,8 +549,7 @@ internal class ProgressStore(
             val (id, day) = match.destructured
             result("daily:$id")?.let { day.toInt() to it.seconds }
         }
-        return DailyStats(played.size, (completed + results.map { it.first }).size,
-            currentRun(completed, streakEnd(today, completed)), maxRun(completed)) to results.map { it.second }
+        return DailyStats(played.size, (completed + results.map { it.first }).size) to results.map { it.second }
     }
 
     fun endlessSolved(tier: Tier): Int {
@@ -549,7 +557,7 @@ internal class ProgressStore(
         return if (result("endless:${tier.name}:$index") != null) index + 1 else index
     }
 
-    // Off-date solves keep their hint state in saved progress, outside the streak sets.
+    // Off-date solves keep their hint state in saved progress, outside the on-date calendar markers.
     fun dailyActivity(visibleDays: IntRange): Pair<Set<Int>, Map<Int, Boolean?>> {
         val completed = days("completed")
         val clean = days("clean")
@@ -557,7 +565,7 @@ internal class ProgressStore(
             for (day in visibleDays) {
                 if (day in completed) put(day, day in clean)
                 else {
-                    // Only a 0.6.x solve, under the bare day, can carry hints.
+                    // Prefer the original weekday tier when several archive results exist.
                     val ids = Tier.entries.filter { solvedDaily(day, it) }.map { dailyId(day, it) }
                     val id = if ("$day" in ids) "$day" else ids.firstOrNull() ?: continue
                     put(day, savedProgress("daily:$id")?.hinted?.isEmpty())
@@ -711,11 +719,6 @@ internal class ProgressStore(
     private fun <T> decodeArray(text: String?, decode: JSONArray.() -> T) =
         runCatching { text?.let { JSONArray(it).decode() } }.getOrNull()
 
-    private fun streakEnd(now: LocalDate, completed: Set<Int>): Int {
-        val day = now.dailyIndex()
-        return if (day in completed) day else day - 1
-    }
-
     private fun days(name: String) = prefs.getStringSet(prefKey("daily:$name"), emptySet()).orEmpty()
         .mapNotNullTo(mutableSetOf()) { it.toIntOrNull() }
 
@@ -748,24 +751,6 @@ private fun SharedPreferences.Editor.commitOrRestore(
 }
 
 private val dailyResult = Regex("""result:daily:((\d+)(?::[A-Z]+)?)""")
-
-private fun currentRun(days: Set<Int>, end: Int): Int {
-    var count = 0
-    while (end - count in days) count++
-    return count
-}
-
-private fun maxRun(days: Set<Int>): Int {
-    var start = -2
-    var last = -2
-    var longest = 0
-    for (day in days.sorted()) {
-        if (day != last + 1) start = day
-        last = day
-        longest = maxOf(longest, day - start + 1)
-    }
-    return longest
-}
 
 private fun <T> JSONArray.items(read: JSONArray.(Int) -> T) = List(length()) { read(it) }
 private fun JSONArray.strings() = items { getString(it) }

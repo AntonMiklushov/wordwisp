@@ -63,7 +63,7 @@ class F45UiOracleTest {
         assertEquals("Both routes count the solve", "1", tile("completed"))
         assertEquals("Both routes count as played", "1", tile("played"))
         for (id in listOf("streak", "best-streak")) {
-            assertEquals("$id excludes off-date solves", "0", tile(id))
+            tag("stats-tile:$id").assertDoesNotExist()
         }
         assertTrue(chart("time"), chart("time").contains("<1: 1, 1–2: 0, 2–3: 0, 3–5: 0, 5–10: 0, 10+: 0"))
         tag("stats-cal:$launchDate").assertExists()

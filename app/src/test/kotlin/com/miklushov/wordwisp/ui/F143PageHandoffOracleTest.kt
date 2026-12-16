@@ -257,7 +257,7 @@ class F143PageHandoffOracleTest {
         assertEquals("A date before launch opens the preview of day zero", route, store.activeRoute())
         assertEquals(engine.daily(tier, 0), store.level(route))
         assertNull("Preview uses a separate board slot", store.level(route.replace("preview:", "daily:")))
-        assertEquals("Preview does not open a Daily in the archive", 0, store.history(beforeLaunch).first.played)
+        assertEquals("Preview does not open a Daily in the archive", 0, store.history().first.played)
     }
 
     private fun ComposeUiTest.awaitIncomingHome() {

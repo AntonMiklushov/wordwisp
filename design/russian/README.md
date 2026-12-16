@@ -8,7 +8,7 @@
 | [Google Books Russian 1-grams, shard 0](https://storage.googleapis.com/books/ngrams/books/20200217/rus/1-00000-of-00002.gz) | 20200217, 840,316,801 bytes. `2cf713c61444ec1a26b7aa6998bcb03832dd41e32014ce8f23ab9fe1144b8349`. | Google Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). |
 | [Google Books Russian 1-grams, shard 1](https://storage.googleapis.com/books/ngrams/books/20200217/rus/1-00001-of-00002.gz) | 20200217, 1,441,632,930 bytes. `966d2f3379d1c72ba5355046b1462cba0a697d5de79721e7e83ce872a6591573`. | Google Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). |
 | [LDNOOBW Russian](https://raw.githubusercontent.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/9a0c3d25120275e97e6974a8abb86caf3fb5fbd1/ru) | 2020-01-01, commit `9a0c3d25120275e97e6974a8abb86caf3fb5fbd1`. `2598adabd2b761733d72a68d8ee4fcc1d2c38f2f85b6ff489985c6ce1d93bf75` | LDNOOBW list contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
-| [Wordwisp review](reviewed.tsv) | F25, 2026-11-30. `7886799969ae978ae50c11929391be22d6a3fd5d6adf1681d6d74435c0102924` | Wordwisp contributors, CC BY-SA 4.0. |
+| [Wordwisp review](reviewed.tsv) | 0.7.3. `c64ef8b2b79929dc2b5c1123133add34cf65f724b07973b778b299c48ec7a9a2` | Wordwisp contributors, CC BY-SA 4.0. |
 | [Wordwisp answer review](answer-review.tsv) | F43, 2026-12-01. `e313549f4d4ad736899c5f0c9cadab6facd6a42c1752873be9a2be2d4cd97495` | Wordwisp contributors, CC BY-SA 4.0. |
 | [DAWG-Python reader](https://files.pythonhosted.org/packages/6a/84/ff1ce2071d4c650ec85745766c0047ccc3b5036f1d03559fd46bb38b5eeb/DAWG_Python-0.7.2-py2.py3-none-any.whl) | 0.7.2. `4941d5df081b8d6fcb4597e073a9f60d5c1ccc9d17cd733e8744d7ecfec94ef3` | Mikhail Korobov and contributors, MIT. |
 | [Russian Wiktionary via Kaikki](https://kaikki.org/ruwiktionary/rawdata.html) | 2026-11-01 dump, extraction 2026-11-02, Wiktextract `19f9a30` and wikitextprocessor `6f96ddf`. [Raw gzip](https://kaikki.org/ruwiktionary/raw-wiktextract-data.jsonl.gz), 285,783,049 bytes, SHA-256 `98bebfb8013064d23bc6f0981b64cd097f64e098c9e434ebb97684c9606cc2da`. | Russian Wiktionary contributors, [CC BY-SA 4.0](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use#7._Licensing_of_Content). Entry histories are under [Russian Wiktionary](https://ru.wiktionary.org/wiki/). |
@@ -47,11 +47,9 @@ sh ./gradlew :tools:run
 The fetch validates the small source files and, if the validated cache is
 missing, streams the two pinned Google Books shards. The build writes `data/surface-counts.tsv.gz` as a smaller cache of dictionary-matched counts. With that cache present, remove the two shard aggregates to reclaim disk space. To rebuild with an expanded dictionary or changed rejection policy, stream both shards again. Data files and benchmark caches are ignored by Git.
 
-Both Daily archives are append-only by default. The owner ruling of
-2026-12-01 authorized rebuilding all 3,650 Russian preview Dailies with
-`sh ./gradlew :tools:run --args=--regenerate-ru-dailies` after the answer
-review. This preserves the English archive. The Russian archive becomes
-append-only again starting with the next public release.
+Run the fetch again after editing `reviewed.tsv`. An extra `bonus` spelling
+such as `огр` goes into the bonus index without changing noun ranks or
+certified roots. The device generates Dailies from those roots.
 
 - Normalize case and fold Ё to Е before lookup and deduplication. Proper
   names and abbreviations do not supply accepted forms, but matching
@@ -91,7 +89,7 @@ uses primary ranks. The hybrid TSV encodes the primary rank as a delta
 from the strict rank, or uses marker 127 with a primary-only rank.
 The [hybrid tier table](hybrid.md) gives the caps and measured pools.
 The hybrid TSV has SHA-256
-`478ca3be3435ae08d4d8d225161f8e75547f726a1f62bfebbffa44a9e5185c7e`.
+`dd12ed8f9e709b1b62ffbae51c0426cfbc88a9cf64d0cde26a3227bec10280c2`.
 The answer snapshot has SHA-256
 `c4bfe239637153541a58f3f045709329fbf3db5cf771485ba09055927b1dac15`.
 
@@ -102,10 +100,10 @@ certification, Custom fills or Bloom stages: those golden files are Kotlin
 regression pins ([command](../generator/FINAL.md#from-070-engine-regression-pins)).
 
 The three files under `app/src/main/assets/ru/` carry the noun table,
-certificates, and 3,650 self-contained Dailies. The lexicon also carries
+certificates, and definitions. The lexicon also carries
 the sorted 3–8-letter bonus forms, front-coded in blocks of 32 with a
 restart offset per block. Russian
-Custom share codes use dictionary version 5.
+Custom share codes keep the same dictionary version when only bonus forms change.
 
 `:tools` applies the owner's lists in `tools/data/grid/` on top of
 `lexicon-hybrid.tsv`, and keeps the words in `sensitive-ru.txt` (the

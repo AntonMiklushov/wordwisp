@@ -116,7 +116,7 @@ internal class F191PlayStoreOracleTest : F191StoreFixture() {
         assertNormalEndless(store)
         assertEquals("Endless index, completed count and salt survive upgrade",
             Triple(index, index, salt), Triple(store.endlessIndex(tier), store.endlessSolved(tier), prefs.getLong("endless-salt", 0)))
-        assertEquals("Daily result and streak survive upgrade", 10L to 1, store.result("daily:0")?.seconds to store.streak(launchDate))
+        assertEquals("Daily result survives upgrade", 10L, store.result("daily:0")?.seconds)
         assertTrue("Daily opened history survives upgrade", store.hasDailyResult(0) && store.openedDaily(0, Tier.EASY))
     }
 
