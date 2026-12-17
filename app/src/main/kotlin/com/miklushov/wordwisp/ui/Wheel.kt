@@ -34,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.*
 
 @Composable
@@ -80,6 +81,10 @@ internal fun PlayArea(
     var wheelOrigin by remember { mutableStateOf(Offset.Zero) }
 
     var selection by rememberSaveable { mutableStateOf(emptyList<Int>()) }
+    val path = remember { Path() }
+    // With animations removed the springs finish at once, so a copy of the released trail fades in their place.
+    val reducedMotion by rememberUpdatedState(reducedBoardMotion())
+    val ghosts = remember { mutableStateListOf<GhostTrail>() }
     val cap = remember { FingerCap() }
     val fullStrand by remember { derivedStateOf { touching && selection.size > 1 } }
     val trails = remember {
@@ -118,8 +123,21 @@ internal fun PlayArea(
     val bonusFlights = remember { mutableStateListOf<BonusFlight>() }
     val bonusBump = remember { Animatable(1f) }
     val activeTrail = Trail(letters, selection)
+    // With reduced motion nothing animates out, so a copy of the path fades in place of the removed slots.
+    fun ghostTrace(slots: List<Int>) {
+        val ghost = GhostTrail(Path().apply { addPath(path) }, slots)
+        ghosts.add(ghost)
+        scope.launch {
+            withContext(FadeDuration) { ghost.alpha.animateTo(0f, tween(150)) }
+            ghosts.remove(ghost)
+        }
+    }
+    fun clearTrace() {
+        if (reducedMotion && selection.isNotEmpty()) ghostTrace(selection)
+        selection = emptyList()
+    }
     SideEffect {
-        if (!inputEnabled) selection = emptyList()
+        if (!inputEnabled) clearTrace()
         // Keep the displayed slots until the current drag or tap draft has been submitted.
         if (letters != incomingLetters && finger == null && selection.isEmpty() && !shuffling) {
             val remaining = order.map(glyphs::get).toMutableList()
@@ -143,6 +161,7 @@ internal fun PlayArea(
     }
 
     fun deselect() {
+        if (reducedMotion) ghostTrace(listOf(selection.last()))
         selection = selection.dropLast(1)
         currentFeedback(Beat.Back, selection.lastIndex.coerceAtLeast(0))
     }
@@ -178,7 +197,7 @@ internal fun PlayArea(
         cap.point = Offset.Unspecified
         cap.entrance = null
         cap.entranceFinished = false
-        selection = emptyList()
+        clearTrace()
         select(slot)
     }
     fun selectedWord() = selection.joinToString("") { letters[order[it]].toString() }
@@ -186,8 +205,12 @@ internal fun PlayArea(
         val traced = if (currentAcceptsInput()) selectedWord() else ""
         val slots = selection
         releasedTail = if (finger != null && slots.isNotEmpty() && cap.point != Offset.Unspecified)
-            ReleasedTail(Trail(letters, slots), cap.point, cap.growth) else null
-        selection = emptyList()
+            ReleasedTail(Trail(letters, slots), cap.point - drawnCenters[slots.last()], cap.growth) else null
+        for (i in 1 until slots.size) trails[Trail(letters, slots.take(i + 1))]?.let {
+            it.releasedLinks = slots.size
+            it.waitUntil = (i - 1f) / slots.size
+        }
+        clearTrace()
         finger = null
         if (traced.isNotEmpty()) {
             if (submitWord) {
@@ -253,7 +276,7 @@ internal fun PlayArea(
                     } else {
                         link.growing?.cancel()
                         link.retractFrom = link.reach.value
-                        link.reach.animateTo(0f, retractSpring)
+                        link.reach.animateTo(0f, retractSpec(link.releasedLinks))
                         if (trails[trail] === link) trails.remove(trail)
                         else retaken.remove(trail to link)
                     }
@@ -261,12 +284,11 @@ internal fun PlayArea(
             }
             val release = releasedTail
             if (release != null) LaunchedEffect(release) {
-                release.reach.animateTo(0f, retractSpring)
+                release.reach.animateTo(0f, retractSpec(release.trail.slots.size))
                 if (releasedTail == release) releasedTail = null
             }
             val demo = if (demoWord != null) eventMotion(demoWord, 0f, 2f,
                 tween(2800, delayMillis = 360, easing = LinearEasing), initial = 0f) else null
-            val path = remember { Path() }
             val parkedDisc = remember { Path() }
             val discs = remember { mutableMapOf<Trail, Pair<Offset, Float>>() }
             val goo = remember { Goo() }
@@ -290,23 +312,31 @@ internal fun PlayArea(
                     val previous = discs[parent]
                     val radius = wheelDiscRadius(start = slots.size == 1) * unit * discReach
                     val amount = if (link.retractFrom > 0f) (discReach / link.retractFrom).coerceAtMost(1f) else 1f
-                    val at = if (previous != null && amount < 1f) {
+                    // A released trail rewinds one link at a time: the finger tail first, then from the tip.
+                    // No disc is carried sideways, and every link waits long enough to fill its neck.
+                    val left = ((amount - link.waitUntil) * link.releasedLinks.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val at = if (previous != null && left < 1f) {
                         // Close the subpixel gap while the last outline fades into its parent.
                         val fade = if (touch == null && retracting == null) minOf(1f, radius / 2f) else 1f
-                        val travel = amount * fade * fade * fade * fade
+                        val travel = left * fade * fade * fade * fade
                         previous.first + (target - positions[slots[slots.lastIndex - 1]]) * travel
                     } else target
-                    link.radiusAtSlot = if (at == target) radius else 0f
+                    // A link waiting its turn to rewind has no free disc to depart with.
+                    link.radiusAtSlot = if (at == target && (parent == null || amount >= 1f)) radius else 0f
                     discs[trail] = at to radius
-                    path.circlePath(at, radius)
+                    // A rewound disc is its parent's disc.
+                    if (left > 0f || link.releasedLinks == 0) path.circlePath(at, radius)
                     if (parent != null && previous != null) {
+                        val released = link.releasedLinks > 0
                         val strandScale = when {
                             touch != null -> capRadius
-                            retracting != null -> capRadius * reach
+                            retracting != null && !released -> capRadius * reach
                             else -> maxOf(capRadius * amount, minOf(capRadius, previous.second, radius))
                         }
                         val stretch = ((at - previous.first).getDistance() - spacing) / stretchRange
-                        path.strand(goo, previous.first, previous.second, at, radius, strandScale, stretch, amount)
+                        // The neck fills over the first frames of the retraction, starting on the release frame.
+                        val held = if (released) ((amount - .815f) / .235f).coerceIn(0f, 1f) else -1f
+                        path.strand(goo, previous.first, previous.second, at, radius, strandScale, stretch, left, held)
                     }
                 }
                 var tailTrail = if (touch != null) activeTrail else retracting?.trail
@@ -315,8 +345,11 @@ internal fun PlayArea(
                 val previousTouch = cap.touch
                 cap.point = Offset.Unspecified
                 cap.touch = touch
-                val blob = touch ?: retracting?.point
-                if (tailTrail != null && blob != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
+                if (tailTrail != null && reach > 0f && unit > 0f) discs[tailTrail]?.let { tip ->
+                    val blob = touch ?: checkNotNull(retracting).let {
+                        // The tail is the rewind's last link, so it is inside the tip before the tip moves.
+                        tip.first + it.offset * (1f - (1f - reach) * it.trail.slots.size).coerceAtLeast(0f)
+                    }
                     if (touch != null && (blob - tip.first).getDistanceSquared() <= 2f * unit * unit &&
                         tailTrail.slots.size == 1) return@let
                     val toFinger = blob - tip.first
@@ -346,7 +379,7 @@ internal fun PlayArea(
                         }
                         tip.first + toFinger * (radialDistance / distance)
                     } else blob
-                    var end = if (reach == 1f) emerging else tip.first + (emerging - tip.first) * reach
+                    var end = emerging
                     val radius = fingerCapRadius * tailUnit
                     val desired = end - tip.first
                     if (desired.x * toFinger.x + desired.y * toFinger.y <= 0f) return@let
@@ -368,6 +401,7 @@ internal fun PlayArea(
                 }
                 path.joinPath(goo, gooBall * capRadius)
                 translate(offset.x, offset.y) {
+                    for (i in ghosts.indices) drawPath(ghosts[i].path, p.accent, alpha = ghosts[i].alpha.value)
                     drawPath(path, p.accent)
                     val time = demo?.value ?: 0f
                     if (time > 0f && time < 2f && selection.isEmpty() && !touching && !shuffling) {
@@ -412,7 +446,7 @@ internal fun PlayArea(
                 val next = ArrayList(order.shuffled())
                 if (next.indices.all { letters[next[it]] == letters[order[it]] })
                     java.util.Collections.swap(next, 0, next.indexOfFirst { letters[it] != letters[next[0]] })
-                selection = emptyList()
+                clearTrace()
                 dismissed = null
                 shuffling = true
                 order = next
@@ -568,11 +602,16 @@ internal fun PlayArea(
                         val fullRadius = wheelDiscRadius(start = selectedIndex == 0) * unit
                         val glyphSize = wheelGlyphSize(side)
                         val glyphPx = glyphSize.dp.px()
-                        fun fill(): Float {
+                        fun ghost(): GhostTrail? {
+                            for (i in ghosts.indices.reversed()) if (slot in ghosts[i].slots) return ghosts[i]
+                            return null
+                        }
+                        fun liveFill(): Float {
                             val strandRadius = if (on && selection.size > 1) fingerCapRadius * unit else 0f
                             val radius = maxOf((link?.reach?.value ?: 0f) * fullRadius, parkedRadius, strandRadius)
                             return (radius / (.45f * glyphPx)).coerceIn(0f, 1f)
                         }
+                        fun fill() = maxOf(liveFill(), ghost()?.alpha?.value ?: 0f)
                         Label(glyph.letter.toString(), glyphSize, p.ink,
                             Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset {
                                 IntOffset((final.x - target / 2).roundToInt(), (final.y - target / 2).roundToInt())
@@ -603,12 +642,13 @@ internal fun PlayArea(
                                     placeable.place((final.x - target / 2).roundToInt(), (final.y - target / 2).roundToInt())
                                 }
                             }.size(48.dp).drawWithContent {
-                                if (fill() >= .5f) {
+                                val fading = if (liveFill() < .5f) ghost() else null
+                                if (fading != null || liveFill() >= .5f) {
                                     val x = (final.x - target / 2).roundToInt().toFloat()
                                     val y = (final.y - target / 2).roundToInt().toFloat()
                                     fun inside(shape: Path) =
                                         translate(-x, -y) { clipPath(shape) { translate(x, y) { this@drawWithContent.drawContent() } } }
-                                    inside(path)
+                                    inside(fading?.path ?: path)
                                     if (parked != null) {
                                         parkedDisc.rewind()
                                         parkedDisc.circlePath(parked.first - wheelOrigin, parked.second)
@@ -616,6 +656,7 @@ internal fun PlayArea(
                                     }
                                 }
                             }.graphicsLayer {
+                                alpha = if (liveFill() < .5f && (ghost()?.alpha?.value ?: 1f) < .5f) 0f else 1f
                                 val shift = drawnCenters.getOrElse(slot) { final } - final
                                 translationX = shift.x
                                 translationY = shift.y
@@ -645,7 +686,12 @@ internal fun PlayArea(
 private val takeGrowth = tween<Float>(104, delayMillis = 16, easing = EaseOutQuad)
 private val capGrowth = tween<Float>(64, easing = EaseOutQuad)
 private const val fingerCapRadius = 20.4f
-private val retractSpring = spring(.8f, 205f, .01f)
+// A released trace of n links rewinds one link at a time. Past 4 links it runs longer, so no link
+// shrinks faster than at 4 links; the cap keeps an 8-link trace under a second.
+private fun retractSpec(links: Int): SpringSpec<Float> {
+    val slow = (links / 3.5f).coerceIn(1f, 2.5f)
+    return spring(.8f, 205f / (slow * slow), .01f)
+}
 private val wheelSpring = spring(.76f, 460f, .005f)
 
 private data class Trail(val letters: String, val slots: List<Int>) {
@@ -657,10 +703,17 @@ private class TrailLink(val pitches: Int) {
     var growing: Job? = null
     var retractFrom = 0f
     var radiusAtSlot = 0f
+    var releasedLinks = 0
+    var waitUntil = 0f
 }
 
-private class ReleasedTail(val trail: Trail, val point: Offset, val growth: Float) {
+// The offset is from the tip, so the released tail travels with it.
+private class ReleasedTail(val trail: Trail, val offset: Offset, val growth: Float) {
     val reach = Animatable(1f)
+}
+
+private class GhostTrail(val path: Path, val slots: List<Int>) {
+    val alpha = Animatable(1f)
 }
 
 private class WheelGlyph(val letter: Char, turn: Float, scale: Float) {
@@ -756,6 +809,7 @@ private fun Path.tailShape(goo: Goo, last: Offset, radius: Float, blob: Offset, 
 
 private fun Path.strand(
     goo: Goo, from: Offset, a: Float, to: Offset, b: Float, scale: Float, stretch: Float, lengthFraction: Float = 1f,
+    held: Float = -1f, // how much of its neck a released link still holds; negative for every other strand
 ) {
     val delta = to - from
     val distance = delta.getDistance()
@@ -769,8 +823,9 @@ private fun Path.strand(
     val narrow = scale * (.62f - .345f * stretch.coerceIn(0f, 1f))
     // Short spans melt together along the common tangent before a visible neck forms.
     val room = (((distance - ra - rb) / scale - 1.9f) / .65f).coerceIn(0f, 1f)
-    val recoil = ((lengthFraction - .96f) / .04f).coerceIn(0f, 1f).pow(3)
-    val flare = if (ra == rb && distance > ra + rb) maxOf(.04f, room * recoil) else room * recoil
+    val filling = held >= 0f && held < 1f
+    val recoil = if (held >= 0f) held else ((lengthFraction - .96f) / .04f).coerceIn(0f, 1f).pow(3)
+    val flare = if (ra == rb && distance > ra + rb) maxOf(if (filling && distance > 5f * ra) .3f else .04f, room * recoil) else room * recoil
     // Leave slight overlap at full-length joins to avoid a shared anti-aliased edge.
     val tangentCosine = (ra - rb) / distance
     val common = tangentCosine * if (lengthFraction == 1f) .96f + .04f * abs(tangentCosine) else 1f
@@ -783,7 +838,8 @@ private fun Path.strand(
     val span = right - left
     // A strand this short would have no direction in Float.
     if (span <= .001f * maxOf(ra, rb)) return goo.circle(if (ra > rb) from else to, maxOf(ra, rb))
-    val middle = ((distance + ra - rb) / 2f).coerceIn(left + .3f * span, right - .3f * span)
+    // A filling neck sits between its held place and mid-link, clear of both letter joins.
+    val middle = ((distance + (ra - rb) * if (filling) .5f else 1f) / 2f).coerceIn(left + .3f * span, right - .3f * span)
     val ya = ra * sa
     val yb = rb * sb
     val slope = (yb - ya) / span
@@ -801,7 +857,7 @@ private fun Path.strand(
             handle = (middle - x) * .34f
             val drop = -handle * slopeAtRim
             back = handle * 1.4f
-            val ahead = if (flare == 1f && drop > 0f) handle * minOf(1f, .75f * (y - neck) / drop) else handle
+            val ahead = if ((flare == 1f || filling && ra == rb) && drop > 0f) handle * minOf(1f, .75f * (y - neck) / drop) else handle
             rim = y + ahead * slopeAtRim
             // The width must not dip under a small end before it reaches it.
             flat = (neck - back * neckSlope).coerceIn(minOf(neck, rim), maxOf(neck, rim))

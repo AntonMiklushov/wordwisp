@@ -1242,7 +1242,7 @@ private fun growthDelays(words: List<List<Cell>>, kept: Set<Cell>): Map<Cell, In
 }
 
 @Composable
-private fun reducedBoardMotion() = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+internal fun reducedBoardMotion() = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
 
 // Keep a brief cross-fade when the system disables movement.
 internal object FadeDuration : MotionDurationScale { override val scaleFactor = 1f }
