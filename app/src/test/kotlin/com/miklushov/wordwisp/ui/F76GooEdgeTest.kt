@@ -99,12 +99,6 @@ class F76GooEdgeTest {
         assertEquals(listOf("сриоткч"), submitted.map(String::lowercase))
     }
 
-    @Test fun outsideCapMovement() = F73GooOracleTest().aSettledCapFollowsTheFingerWithinTheMovementLimit()
-
-    @Test fun darkGlyphCoverage() = F73GooOracleTest().darkGlyphKeepsItsInkWhereTheTubeDoesNotCoverIt()
-
-    @Test fun twentyDegreeReturnSlit() = F74GooFalsifierTest().oppositeTakeThenTwentyDegreeReturnHasNoSlit()
-
     private fun verify(letters: String, tapMode: Boolean = false, trace: Probe.() -> Unit) {
         val fontScale = RuntimeEnvironment.getFontScale()
         RuntimeEnvironment.setFontScale(2f)

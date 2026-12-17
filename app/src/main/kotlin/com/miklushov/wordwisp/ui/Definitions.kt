@@ -63,17 +63,6 @@ private fun AssetManager.definitions(language: String, words: List<String>): Lis
     }
 }
 
-/** The words among [words] that have a text, for the bonus chips. */
-@Composable
-internal fun definedWords(language: String, words: List<String>): State<Set<String>> {
-    val assets = LocalContext.current.assets
-    return produceState(emptySet(), language, words) {
-        value = offMain {
-            words.zip(assets.definitions(language, words)).filter { it.second.text != null }.mapTo(mutableSetOf()) { it.first }
-        }
-    }
-}
-
 /** Reads on IO. Frames keep coming until it is done, so the screen is not idle while it still shows the old state. */
 private suspend fun <T> offMain(read: () -> T): T = coroutineScope {
     val result = async(Dispatchers.IO) { read() }
@@ -111,17 +100,15 @@ internal class Definitions {
 }
 
 /**
- * The card over [content]. Any touch outside it closes it and still reaches what is under it;
- * [quiet] tells where that target gives its own feedback. A change of size closes it too.
+ * The card over [content]. Any touch outside it closes it and still reaches what is under it.
+ * A change of size closes it too.
  */
 @Composable
 internal fun DefinitionLayer(
     definitions: Definitions, language: String, p: Palette, modifier: Modifier = Modifier,
-    quiet: (androidx.compose.ui.geometry.Offset) -> Boolean = { false },
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     val feedback = rememberFeedback()
-    val currentQuiet by rememberUpdatedState(quiet)
     var card by remember { mutableStateOf(Rect.Zero) }
     val view = LocalView.current
     // Where TalkBack was when the card opened; closing the card by its own action goes back there.
@@ -138,9 +125,17 @@ internal fun DefinitionLayer(
             if (card.contains(down.position)) return@awaitEachGesture
             definitions.dropped = definitions.current
             definitions.close()
-            do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
-            // A tap on a word has taken `dropped` by now and sounds for itself.
-            if (definitions.dropped != null && !currentQuiet(down.position)) feedback(Beat.Back, 0)
+            var answered = false
+            while (true) {
+                // Only what a pointer event itself sets off counts, not a cue an earlier action sends between events.
+                val before = feedbackRequests
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                if (feedbackRequests != before) answered = true
+                if (event.changes.none { it.pressed }) break
+                awaitPointerEvent(PointerEventPass.Initial)
+            }
+            // The dismissal sounds only if nothing else sounded for this gesture.
+            if (definitions.dropped != null && !answered) feedback(Beat.Back, 0)
             definitions.dropped = null
         }
     }) {

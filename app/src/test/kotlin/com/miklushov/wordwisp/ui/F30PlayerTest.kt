@@ -78,8 +78,6 @@ class F30PlayerTest {
         runOnUiThread { requireNotNull(activity).onBackPressedDispatcher.onBackPressed() }
         waitForIdle()
     }
-    private fun ComposeUiTest.await(tag: String) =
-        waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis = 10_000, useUnmergedTree = true)
     private fun ComposeUiTest.letters(prefix: String) = onAllNodes(SemanticsMatcher("tags starting with $prefix") {
         it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
     }, useUnmergedTree = true).fetchSemanticsNodes().map { node ->

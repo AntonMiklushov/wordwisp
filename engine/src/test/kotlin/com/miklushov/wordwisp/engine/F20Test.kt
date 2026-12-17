@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class F20Test {
     private val engine by lazy { shippedEngine() }
@@ -20,7 +21,7 @@ class F20Test {
         assertEquals("Proposal §2.6 targets zero missed top-5k words", emptyList<String>(), misses)
     }
 
-    @Test
+    @Category(Slow::class) @Test
     fun consecutiveDailiesUseDifferentLetterMultisets() {
         for (tier in Tier.entries) {
             for ((previous, current) in dailySurvey("en", tier).zipWithNext()) {
@@ -30,7 +31,7 @@ class F20Test {
         }
     }
 
-    @Test
+    @Category(Slow::class) @Test
     fun dailyKeepsArchaicWordsOutOfTheGrid() {
         // Collins labels TWAIN archaic.
         for (tier in Tier.entries) for ((day, level) in dailySurvey("en", tier).withIndex()) {

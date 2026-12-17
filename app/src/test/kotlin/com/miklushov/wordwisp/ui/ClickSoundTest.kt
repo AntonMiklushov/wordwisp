@@ -41,7 +41,7 @@ class ClickSoundTest {
 
     @Test fun taps() {
         val failures = mutableListOf<String>()
-        for (beat in listOf(Beat.Select, Beat.Back, Beat.Found, Beat.Shuffle, Beat.Hint)) {
+        for (beat in listOf(Beat.Select, Beat.Back, Beat.Shuffle, Beat.Hint)) {
             for (index in listOf(0, 4)) {
                 val x = pcm(beat, index)
                 val ms = audibleMs(x)
@@ -56,7 +56,7 @@ class ClickSoundTest {
     }
 
     @Test fun sequences() {
-        val limits = mapOf(Beat.Grid to 220, Beat.Bonus to 160, Beat.Miss to 60, Beat.Win to 700)
+        val limits = mapOf(Beat.Grid to 220, Beat.Bonus to 160, Beat.Found to 80, Beat.Miss to 60, Beat.Win to 700)
         val failures = limits.mapNotNull { (beat, max) ->
             val ms = audibleMs(pcm(beat))
             "$beat lasts ${"%.1f".format(ms)} ms (max $max)".takeIf { ms > max }

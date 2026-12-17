@@ -272,7 +272,7 @@ private fun BloomContent(
             val seconds = ((end - run.startedAt) / 1000).coerceAtLeast(0)
             Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
             if (unfound.isNotEmpty()) BonusWords(unfound, p, Modifier.fillMaxWidth(), scroll = false,
-                wordTag = "unfound-word", language = engine.language, title = R.string.bloom_not_found) {
+                wordTag = "unfound-word", title = R.string.bloom_not_found) {
                 definitions.show(listOf(it))
             }
             if (scores.isNotEmpty()) {

@@ -196,7 +196,6 @@ class D1UpgradeTest {
         assertTrue(SystemClock.setCurrentTimeMillis(noon))
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.tagsVisible(name: String) =
         onAllNodes(hasTestTag(name), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeUiTest.await(name: String) =

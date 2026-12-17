@@ -1,7 +1,7 @@
 # Performance: what the player waits on, and what to do (S5)
 
 Base: §1–2 use HEAD `3030d9c` plus the working tree of 2026-11-30, except the v2 row, which uses `a178b42`. §3 uses `a178b42`. Raw data, harnesses
-and profiles are in `design/perf/scratch/`. **M** = measured here. **U** =
+and profiles were removed in 8e69d3e (`git show 8e69d3e^:design/perf/scratch/`). **M** = measured here. **U** =
 unmeasured: arithmetic, a model, or a phone figure.
 
 **Machine.** JDK 17 HotSpot on a Ryzen 7 7800X3D. No device or emulator was

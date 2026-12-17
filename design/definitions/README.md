@@ -22,11 +22,15 @@ extracts below (entries of words of letters a-z, or of Russian-language entries,
 
 ## Size
 
-The English file is at most 900,000 bytes, the Russian one at most 890,000 (the Russian assets share an APK budget). Always kept: the words any grid can hold (English: SCOWL up to size 50 and the rare
+The English file is at most 900,000 bytes, the Russian text rows at most 890,000 (the Russian assets share an APK budget).
+Always kept: the words any grid can hold (English: SCOWL up to size 50 and the rare
 and chaotic lists; Russian: `answers.tsv` and the rare and chaotic lists), crude words (Russian: also flag H) and, in
 English, the link lines with their targets. The other (bonus) words follow from the most frequent until the file is full:
 English by `tools/data/gb_counts_vocab.tsv`; Russian by the rank column of `lexicon-hybrid.tsv`, and unranked words after
-them by its surface count. A bonus word without a line is not tappable. A Russian sense that only names a grammatical
+them by its surface count. Then every other accepted Russian bonus word gets a link to its first lemma in alphabetical order (OpenCorpora, the
+morphology of `design/russian/`) that has a text row and the same crude-list status (`tools/data/grid/crude-ru.txt`
+and the chaotic list), where neither word is blocked or a slur; a word with no such lemma gets no line; the whole Russian file is at most 2,000,000 bytes. A bonus word
+without a line is still tappable: its card says there is no definition. A Russian sense that only names a grammatical
 form (participle, gerund, case form) is never used.
 
 ## Pinned inputs

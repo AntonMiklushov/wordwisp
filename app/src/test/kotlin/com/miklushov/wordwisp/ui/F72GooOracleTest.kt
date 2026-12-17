@@ -22,7 +22,6 @@ import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
-import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -402,19 +401,13 @@ class F72GooOracleTest {
 
     @Test fun exportLightAndDarkFrames() {
         assumeTrue("Set F72_RECORD_FRAMES=1 to export PNGs", System.getenv("F72_RECORD_FRAMES") == "1")
-        val base = File("/srv/ai-kit/word tracer/.omnigent/shots/goo-base")
-        for (theme in listOf("light", "dark")) {
-            val dir = File(base, theme)
-            check(dir.mkdirs() || dir.isDirectory)
-            captureTraces(theme, dir) {}
-            println("Exported $theme traces to $dir")
-        }
+        for (theme in listOf("light", "dark")) captureTraces(theme) {}
     }
 
-    private fun captureTraces(theme: String = "light", dir: File? = null, isolateSegments: Boolean = false,
-                              verify: (Frame) -> Unit) = captureTraces(false, theme, dir, isolateSegments, verify)
+    private fun captureTraces(theme: String = "light", isolateSegments: Boolean = false,
+                              verify: (Frame) -> Unit) = captureTraces(false, theme, isolateSegments, verify)
 
-    private fun captureTraces(includeClip: Boolean, theme: String = "light", dir: File? = null,
+    private fun captureTraces(includeClip: Boolean, theme: String = "light",
                               isolateSegments: Boolean = false, verify: (Frame) -> Unit) {
         val traces = listOf("slow", "fast", "stretch") + if (includeClip) listOf("clip") else emptyList()
         for (trace in traces) runAndroidComposeUiTest<ComponentActivity> {
@@ -464,9 +457,6 @@ class F72GooOracleTest {
                         if (isolateSegments && path != null) F56WheelPath.latestBridges(path) else emptyMap(),
                         selectedSlots, number > 0 && !released, pressReachedHalf, bounds.topLeft, unit,
                         (points[1] - points[0]).getDistance(), fingerTravel)
-                }
-                if (dir != null) File(dir, "%s-%03d.png".format(Locale.ROOT, trace, number)).outputStream().use {
-                    check(shot.compress(Bitmap.CompressFormat.PNG, 100, it))
                 }
                 shot.recycle()
                 verify(frame)

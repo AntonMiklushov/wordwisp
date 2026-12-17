@@ -30,16 +30,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.RoborazziTaskType
-import com.github.takahirom.roborazzi.captureRoboImage
 import com.miklushov.wordwisp.engine.Cell
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -106,7 +101,7 @@ private fun ComposeUiTest.assertWindow(width: Int, height: Int) {
     onRoot().assertWidthIsEqualTo(width.dp).assertHeightIsEqualTo(height.dp)
 }
 
-@OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
+@OptIn(ExperimentalTestApi::class)
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GameScreenLayoutTest(
@@ -132,13 +127,6 @@ class GameScreenLayoutTest(
         setContent {
             Box(Modifier.fillMaxSize()) { GameScreen(level, { _: String, _: Set<String> -> Trace.None }, {}) }
         }
-        val directory = File("build/outputs/roborazzi").absoluteFile
-        val screenshot = File(directory, "game-${width}x${height}-$theme-$fixture.png")
-        runCatching {
-            directory.mkdirs()
-            onRoot().captureRoboImage(screenshot, RoborazziOptions(taskType = RoborazziTaskType.Record))
-        }.onFailure { System.err.println("Roborazzi could not capture $screenshot: $it") }
-
         assertWindow(width, height)
         val cellTags = level.letters().keys.map { it.tag() }
         val tags = listOf("grid", "wheel", "hint", "shuffle") + cellTags +

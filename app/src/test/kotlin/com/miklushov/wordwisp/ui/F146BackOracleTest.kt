@@ -146,6 +146,4 @@ class F146BackOracleTest {
                 .putBoolean("sound", false).putBoolean("haptics", false).commit())
         }
 
-    private fun ComposeUiTest.await(tag: String) =
-        waitUntilAtLeastOneExists(hasTestTag(tag), 10_000, useUnmergedTree = true)
 }

@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class F189BundledWordsTest {
     @Test fun mentIsBonusOnlyInTheBundledRussianAssets() {
@@ -39,7 +40,7 @@ class F189BundledWordsTest {
         assertEquals("English inflections admitted", emptyList<String>(), admitted(en, forms))
     }
 
-    @Test fun everyDailyInTwoYearsIsFreeOfChaosWords() {
+    @Category(Slow::class) @Test fun everyDailyInTwoYearsIsFreeOfChaosWords() {
         for (path in listOf("", "ru/")) {
             val bytes = asset("${path}lexicon.bin")
             val lex = Lexicon(bytes)

@@ -3,9 +3,10 @@ package com.miklushov.wordwisp.engine
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class F179ChaosRecurrenceTest {
-    @Test fun chaosRootsWaitAtLeastOneCertifiedCycleBeforeRecurring() {
+    @Category(Slow::class) @Test fun chaosRootsWaitAtLeastOneCertifiedCycleBeforeRecurring() {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }
             .first { File(it, "tools/data/grid").isDirectory }
         val violations = mutableListOf<String>()

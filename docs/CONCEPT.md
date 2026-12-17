@@ -143,7 +143,8 @@ Working name. A survival mode where the grid grows.
 - Run end: the board fades out with a low thud, then the score counts up
   beside the personal best (with a celebration when beaten), stage,
   words, longest word, best flow, and time, and the grid words left
-  unfilled ("Not found", in grid reading order). The screen stays awake while
+  unfilled ("Not found", in grid reading order; a tap on one opens its
+  definition card). The screen stays awake while
   a run is live. A local top-10 list keeps
   past runs with dates. Share text carries the score. All of it stays on
   the device.
@@ -381,7 +382,7 @@ asset.
   slightly deeper tone of the same hue is used for strokes and small
   marks. Contrast stays AA in both themes. Light and dark themes are both
   supported.
-- **Typography.** Lexend, bundled (SIL Open Font License), for letters
+- **Typography.** Golos Text, bundled (SIL Open Font License), for letters
   and UI, so the game looks the same on every device.
 - **Wheel.** A soft disc with letters on it. Selected letters get a
   pastel disc. The trace is not a straight line: selected discs merge
@@ -568,8 +569,8 @@ Candidate metrics, to be tuned against levels the owner rates:
   Bloom offers Play again.
   Daily (including the archive), Endless, and Custom results list the
   visible bonus words in the order the player found them, when present.
-  The Bloom result lists unfilled grid words in the same chip panel; a
-  defined word opens its card.
+  The Bloom result lists unfilled grid words in the same chip panel; each
+  chip opens its card.
 - **Stats** shows Daily totals in two tiles, followed by a
   Monday-first calendar for the last five weeks and a solve-time histogram.
   Endless shows levels finished by tier. Bloom shows the best score and
@@ -593,8 +594,8 @@ Candidate metrics, to be tuned against levels the owner rates:
 
 A tap on a solved word, on a board or on the solved result grid, opens a
 small card with the word and a short definition in the board's language; a
-crossing shows each found word through it, never an unfound one. Listed
-bonus words with a definition open the same card. The card leaves the word
+crossing shows each found word through it, never an unfound one. Every listed
+bonus word opens the same card; one without a definition says so. The card leaves the word
 and the wheel visible and closes on any tap, Back, a trace, a solve or the
 menu. The texts are bundled and read only on demand.
 

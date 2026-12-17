@@ -1,7 +1,6 @@
 package com.miklushov.wordwisp.ui
 
 import android.content.Context
-import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -16,7 +15,6 @@ import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.launchDate
 import com.miklushov.wordwisp.readEngine
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
@@ -35,8 +33,6 @@ class PagesShotsTest {
     @Test fun pageStates() {
         val path = System.getProperty("wordwisp.pagesShotsDir")
         assumeNotNull(path)
-        val directory = File(requireNotNull(path))
-        check(directory.isDirectory || directory.mkdirs()) { "Cannot create $directory" }
         val languages = listOf("en", "ru")
         val engines = languages.associateWith(RuntimeEnvironment.getApplication().assets::readEngine)
         val qualifiers = RuntimeEnvironment.getQualifiers()
@@ -88,9 +84,9 @@ class PagesShotsTest {
                             }
                             val state = if (page == "settings") "on" else "mixed"
                             val name = "$page-$state-$language-$theme-${window.width}dp-${window.scale}x"
-                            shot(directory, name, window)
+                            shot(name, window)
                             if (window.scale >= 1.5f && verifyTileLabels(page)) {
-                                shot(directory, "$name-end", window)
+                                shot("$name-end", window)
                             }
                         }
                     }
@@ -141,12 +137,9 @@ class PagesShotsTest {
         return canScroll
     }
 
-    private fun ComposeUiTest.shot(directory: File, name: String, window: Window) {
+    private fun ComposeUiTest.shot(name: String, window: Window) {
         val image = onRoot().captureToImage().asAndroidBitmap()
         assertEquals(window.width, image.width)
         assertEquals(window.height, image.height)
-        val shot = File(directory, "$name.png")
-        shot.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        println("PNG ${shot.absolutePath}")
     }
 }

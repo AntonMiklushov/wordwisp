@@ -270,7 +270,6 @@ class F45UiOracleTest {
         await("result")
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.node(name: String) = tag(name).fetchSemanticsNode()
     private fun ComposeUiTest.await(name: String) =
         waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 5_000, useUnmergedTree = true)

@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
+import com.miklushov.wordwisp.GameProgress
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Cell
@@ -30,6 +31,8 @@ import com.miklushov.wordwisp.readEngine
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -240,8 +243,9 @@ class F106DefinitionOracleTest {
         expectCard(last.word, "en")
     }
 
-    @Test fun w4FallbackInEnglish() = missing("en", "No definition")
-    @Test fun w4FallbackInRussian() = missing("ru", "Нет определения")
+    @Test fun w4EnglishMissingBonusStillOpensCard() = missingBonus("en", "nos", "No definition")
+    @Test fun w4RussianMissingBonusStillOpensCard() =
+        missingBonus("ru", "хачапури", "Нет определения")
 
     @Test fun w4AndW5LinkedListedBonusShowsTheTappedFormAndItsBase() = f101Window { prefs ->
         val level = fixture("stone", "note", "net")
@@ -270,21 +274,37 @@ class F106DefinitionOracleTest {
         expectCard("tone", "en")
     }
 
-    @Test fun w5RussianBonusIsActionableOnlyWithAHeadword() = f101Window(F101Window(390, 844, 1f, "ru")) { prefs ->
-        val level = fixture("карточка", "кот", "рак")
-        val data = definitions("ru")
-        assertFalse("The inflected fixture has no definition line", "кота" in data)
-        openSaved(prefs, level)
-        motionTrace("кота")
-        motionTrace("карта")
-        f101Tap("bonus words")
-        onNodeWithText("КОТА", useUnmergedTree = true).assertIsDisplayed().assertHasNoClickAction()
-            .performTouchInput { click() }
-        noCard()
-        if (onAllNodesWithText("КАРТА", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) f101Tap("bonus words")
-        onNodeWithText("КАРТА", useUnmergedTree = true).assertIsDisplayed().assertHasClickAction()
-            .performTouchInput { click() }
-        expectCard("карта", "ru", data)
+    @Test fun w5RussianDailyResultPavOpensPavaDefinition() = f101Window(F101Window(390, 844, 1f, "ru")) { prefs ->
+        val engine = requireNotNull(activity).assets.readEngine("ru")
+        val day = 11
+        val date = launchDate.plusDays(day.toLong())
+        val tier = Tier.MEDIUM
+        val route = dailyKey(day, tier)
+        val store = ProgressStore(prefs, "ru")
+        val level = engine.daily(tier, day)
+        val expected = mapOf(
+            "пав" to ("пава" to "Самка павлина"),
+            "лаи" to ("лай" to "Короткие, отрывистые звуки, издаваемые собаками и некоторыми другими животными"),
+            "лап" to ("лапа" to "Ступня либо вся конечность, нога у некоторых животных и птиц"),
+            "лав" to ("лава" to "Раскалённая жидкая масса, изливающаяся из вулкана"),
+        )
+        expected.keys.forEach { assertEquals(Trace.Bonus, engine.classify(level, it, emptySet())) }
+        store.rememberLevel(route, level)
+        val cells = level.words.flatMap { it.cells() }.toSet()
+        store.finish(route, day, date, GameProgress(cells, bonus = expected.keys.map(String::uppercase),
+            inputDate = date, dailyEligible = true), 154_000)
+        store.openBoard(route)
+        setContent { App(engine, prefs, { date }) }
+        await("result")
+        expected.forEach { (word, definition) ->
+            onNode(hasTestTag("result-bonus-word") and hasText(word.uppercase()) and hasClickAction(),
+                useUnmergedTree = true)
+                .assertExists("Russian Daily result must offer an actionable ${word.uppercase()} chip")
+                .performTouchInput { click() }
+            expectEntries(listOf("$word → ${definition.first}" to definition.second))
+            motionTag("definition").performTouchInput { click() }
+            waitUntil("Definition is closed", 5_000) { onAllNodes(hasTestTag("definition"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        }
     }
 
     @Test fun w6RussianCustomCodeUsesRussianDataWithEnglishChrome() = f101Window { prefs ->
@@ -427,25 +447,111 @@ class F106DefinitionOracleTest {
 
     @Test fun w8PackagesOneSortedGzipTsvPerLanguage() {
         val assets = RuntimeEnvironment.getApplication().assets
-        val files = listOf("definitions.bin", "ru/definitions.bin")
-        val missing = files.filter { path -> runCatching { assets.open(path).use { it.read() } }.isFailure }
+        val limits = mapOf("definitions.bin" to 900_000, "ru/definitions.bin" to 2_000_000)
+        val missing = limits.keys.filter { path -> runCatching { assets.open(path).use { it.read() } }.isFailure }
         assertTrue("W8 missing packaged gzip TSV assets: $missing", missing.isEmpty())
-        for (path in files) {
+        for ((path, limit) in limits) {
             val compressed = assets.open(path).use { it.readBytes() }
-            assertTrue("$path is within the size limit", compressed.size <= 900_000)
+            assertTrue("$path exceeds $limit bytes: ${compressed.size}", compressed.size <= limit)
             val rows = GZIPInputStream(compressed.inputStream()).bufferedReader(Charsets.UTF_8)
                 .useLines { lines -> lines.map { it.split('\t') }.toList() }
             assertTrue("$path has gzip TSV definitions", rows.isNotEmpty() &&
                 rows.all { it.size == 3 && it[0].isNotBlank() && it[1] in setOf("S", "O", "E", "R", "W", "=") && it[2].isNotBlank() })
             val keys = rows.map { it.first() }
             assertTrue("$path has sorted unique keys", keys.zipWithNext().all { (a, b) -> a < b })
-            val direct = rows.filter { it[1] != "=" }.mapTo(mutableSetOf()) { it[0] }
+            val russian = path.startsWith("ru/")
+            val direct = rows.filter { if (russian) it[1] in setOf("R", "W") else it[1] != "=" }
+                .mapTo(mutableSetOf()) { it[0] }
             assertTrue("$path links point directly to text", rows.filter { it[1] == "=" }.all { it[2] in direct })
+            if (russian) {
+                assertEquals("S3 retains the number of Russian text rows at b5854e3", 28_422, rows.count { it[1] != "=" })
+                val byWord = rows.associateBy { it[0] }
+                assertRussianBaseDefinitions(byWord)
+                assertRussianLinkPolicy(rows)
+                val expected = mapOf("пав" to "пава", "лаи" to "лай", "лап" to "лапа", "лав" to "лава")
+                val engine = assets.readEngine("ru")
+                val daily = engine.daily(Tier.EXPERT, 55)
+                assertEquals("АНАЛЕ is a listed bonus on Russian Daily #56 Expert",
+                    Trace.Bonus, engine.classify(daily, "анале", emptySet()))
+                val day79 = engine.daily(Tier.EXPERT, 78)
+                assertEquals("ДРОЧА is a listed bonus on Russian Daily #79 Expert",
+                    Trace.Bonus, engine.classify(day79, "дроча", emptySet()))
+                val endless = engine.endless(Tier.EASY, 91)
+                assertEquals("СОСКИ is a listed bonus on Russian Endless Easy level 92",
+                    Trace.Bonus, engine.classify(endless, "соски", emptySet()))
+                val violations = buildList {
+                    if (byWord["соски"] == listOf("соски", "=", "соска")) {
+                        add("СОСКИ is on the crude list and shows the infant-teat definition of СОСКА")
+                    }
+                    if (byWord["анале"] == listOf("анале", "=", "анал")) {
+                        add("АНАЛЕ exposes the crude heading АНАЛ")
+                    }
+                    val lemma = byWord["дроча"]?.takeIf { it[1] == "=" }?.get(2)
+                    val displayed = byWord[lemma]?.get(2)
+                    if (displayed == "Искать заработки прогуливаясь по улицам") {
+                        add("ДРОЧА displays the unrelated poetic sense of ГРИНДИТЬ")
+                    }
+                }
+                assertEquals("Russian bonus links must respect the word filter and preserve the sense", emptyList<String>(), violations)
+                assertEquals("S3 owner bonus forms must link to their first eligible lemma",
+                    expected.mapValues { (word, lemma) -> listOf(word, "=", lemma) },
+                    expected.keys.associateWith { byWord[it] })
+            }
         }
         assertFalse("English definitions must have a single packaged name", assets.list("").orEmpty().any { it == "en.tsv.gz" })
         assertFalse("Russian definitions must have a single packaged name", assets.list("ru").orEmpty().any { it == "ru.tsv.gz" })
         val duplicates = listOf("en", "ru").filter { File(repository(), "design/definitions/$it.tsv.gz").isFile }
         assertTrue("The definition data has no second source copy: $duplicates", duplicates.isEmpty())
+    }
+
+    private fun assertRussianBaseDefinitions(byWord: Map<String, List<String>>) {
+        // Sorted b5854e3 key and first 128 bits of SHA-256 of its UTF-8 displayed text, in unpadded Base64.
+        val baseline = GZIPInputStream(requireNotNull(javaClass.getResourceAsStream("/f106-ru-base.tsv.gz")))
+            .bufferedReader().useLines { lines ->
+                lines.map { it.substringBefore('\t') to it.substringAfter('\t') }.toMap()
+            }
+        assertEquals("E7 baseline covers all b5854e3 Russian keys", 28_422, baseline.size)
+        val missing = baseline.keys - byWord.keys
+        assertTrue("E7 missing ${missing.size} b5854e3 Russian definition keys: ${missing.take(16)}", missing.isEmpty())
+
+        // E7: only дрочить's text may change. бага became a link and must still show its base text.
+        val allowlist = setOf("дрочить")
+        assertEquals("E7 бага must point to баг", listOf("бага", "=", "баг"), byWord["бага"])
+        val sha = MessageDigest.getInstance("SHA-256")
+        val base64 = Base64.getEncoder().withoutPadding()
+        for ((word, expectedHash) in baseline) {
+            if (word in allowlist) continue
+            val (_, source, value) = byWord.getValue(word)
+            val displayed = if (source == "=") byWord.getValue(value)[2] else value
+            val actualHash = base64.encodeToString(sha.digest(displayed.toByteArray()).copyOf(16))
+            assertEquals("E7 changed b5854e3 displayed Russian definition for $word", expectedHash, actualHash)
+        }
+    }
+
+    private fun assertRussianLinkPolicy(rows: List<List<String>>) {
+        val root = repository()
+        fun dataLines(lines: List<String>) = lines.filter { it.isNotBlank() && !it.startsWith("#") }
+        fun terms(lines: List<String>) = dataLines(lines).map { it.substringBefore('\t').replace('ё', 'е') }
+        fun grid(kind: String) = terms(File(root, "tools/data/grid/$kind-ru.txt").readLines())
+
+        val crude = (grid("crude") + grid("chaos")).toSet()
+        val review = dataLines(File(root, "design/russian/reviewed.tsv").readLines())
+            .map { it.split('\t') }.groupBy({ it[0] }, { it[1].replace('ё', 'е') })
+        // A clean checkout may lack the downloaded source. The fallback is the same pinned upstream list.
+        val ldnoobw = File(root, "design/russian/data/ldnoobw-ru").takeIf { it.isFile }?.readLines()
+            ?: requireNotNull(javaClass.getResourceAsStream("/f106-ldnoobw-ru")).bufferedReader().readLines()
+        val slurs = grid("never") + review["slur"].orEmpty()
+        val blocked = (terms(ldnoobw) + review["hidden"].orEmpty() - review["allow"].orEmpty().toSet() + slurs)
+        // A Russian endpoint is a single word, so only single-token blocklist entries can match it.
+        val token = Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*")
+        val forbidden = blocked.mapNotNull { token.findAll(it.lowercase()).singleOrNull()?.value }.toSet()
+
+        val violations = rows.filter { (form, source, target) ->
+            source == "=" && ((form in crude) != (target in crude) || form in forbidden || target in forbidden)
+        }
+        val examples = violations.take(16).joinToString { (form, _, target) -> "$form → $target" }
+        assertTrue("E5 Russian links must match crude status and exclude blocked words and slurs. " +
+            "${violations.size} violations: $examples", violations.isEmpty())
     }
 
     private fun endlessGeometry(width: Int, height: Int, language: String, font: Float = 1f) =
@@ -485,17 +591,34 @@ class F106DefinitionOracleTest {
         expectCard(word.word, "en")
     }
 
-    private fun missing(language: String, message: String) =
+    private fun missingBonus(language: String, word: String, message: String) =
         f101Window(F101Window(390, 844, 1f, language)) { prefs ->
-            val level = if (language == "en") fixture("stone", "nos", "net")
-                else fixture("карточка", "кота", "рак")
-            // A legacy saved board can contain a word absent from current definition data.
-            val word = level.words[1]
-            assertFalse("Fallback fixture has no text", word.word in definitions(language))
-            openSaved(prefs, level)
-            find(word)
-            tapCell(word.cells().first())
-            expectEntries(listOf(word.word to message))
+            val level = if (language == "en") fixture("stone", "note", "net")
+                else fixture("пахучари", "пух", "рак")
+            val engine = requireNotNull(activity).assets.readEngine(language)
+            assertEquals("Fallback fixture is an accepted bonus", Trace.Bonus, engine.classify(level, word, emptySet()))
+            assertFalse("Fallback fixture has no definition row", word in definitions(language))
+            val store = ProgressStore(prefs, language)
+            store.rememberLevel("endless:MEDIUM:0", level)
+            val beats = mutableListOf<Beat>()
+            setContent {
+                CompositionLocalProvider(LocalFeedback provides { beat, _ -> beats += beat }) {
+                    App(engine, prefs, { launchDate })
+                }
+            }
+            f101Tap("mode:endless")
+            await("wheel")
+            motionTrace(word)
+            f101Tap("bonus words")
+            val chip = onNode(hasText(word.uppercase()) and hasClickAction(), useUnmergedTree = true)
+                .assertExists("The missing definition must leave the $word bonus chip actionable ($language)")
+                .assertIsDisplayed()
+            runOnIdle { beats.clear() }
+            val entrance = cardEntrance { chip.performTouchInput { click() } }
+            expectEntries(listOf(word to message))
+            assertTrue("Missing definition uses the existing card entrance motion", entrance.size > 1)
+            assertTrue("Missing definition uses the existing chip sound and haptic cue",
+                runOnIdle { Beat.Back in beats })
         }
 
     private fun motionAndFeedback(scale: Float) = f101Window(motionScale = scale) { prefs ->
@@ -514,21 +637,7 @@ class F106DefinitionOracleTest {
         val anchor = found.cells().first()
         val data = definitions("en")
         val card = motionTag("definition")
-        val entrance = mutableSetOf<Int>()
-        mainClock.autoAdvance = false
-        try {
-            tapCell(anchor)
-            waitUntil("The completed definition is ready to animate", 5_000) {
-                mainClock.advanceTimeByFrame()
-                motionTag("definition-text").isDisplayed()
-            }
-            repeat(24) {
-                if (card.isDisplayed()) entrance += pixels(card).contentHashCode()
-                mainClock.advanceTimeByFrame()
-            }
-        } finally {
-            mainClock.autoAdvance = true
-        }
+        val entrance = cardEntrance { tapCell(anchor) }
         expectCard(found.word, "en", data)
         if (scale != 0f) assertTrue("Card entrance has intermediate rendered frames", entrance.size > 1)
         assertTrue("Opening a card emits the feedback used by other presses", runOnIdle { Beat.Select in beats })
@@ -552,6 +661,26 @@ class F106DefinitionOracleTest {
             mainClock.autoAdvance = true
         }
         assertTrue("Closing a card emits press feedback", runOnIdle { beats.isNotEmpty() })
+    }
+
+    private fun ComposeUiTest.cardEntrance(open: () -> Unit): Set<Int> {
+        val card = motionTag("definition")
+        val entrance = mutableSetOf<Int>()
+        mainClock.autoAdvance = false
+        try {
+            open()
+            waitUntil("The completed definition is ready to animate", 5_000) {
+                mainClock.advanceTimeByFrame()
+                motionTag("definition-text").isDisplayed()
+            }
+            repeat(24) {
+                if (card.isDisplayed()) entrance += pixels(card).contentHashCode()
+                mainClock.advanceTimeByFrame()
+            }
+        } finally {
+            mainClock.autoAdvance = true
+        }
+        return entrance
     }
 
     private fun AndroidComposeUiTest<ComponentActivity>.openSaved(prefs: SharedPreferences, level: Level) {

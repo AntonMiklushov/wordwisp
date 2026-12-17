@@ -146,7 +146,6 @@ class F63SessionFinalTest {
         return BloomSave(run, Stamp(wall, SystemClock.elapsedRealtime(), null))
     }
 
-    private fun ComposeUiTest.tag(value: String) = onNodeWithTag(value, useUnmergedTree = true)
 }
 
 @Implements(AudioTrack::class)

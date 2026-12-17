@@ -366,7 +366,6 @@ class F6PlayerTest {
         return Engine(read("lexicon"), read("certified"))
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.exists(name: String) = onAllNodes(hasTestTag(name), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeUiTest.await(name: String) = waitUntil(timeoutMillis = 5_000) { exists(name) }
     private fun ComposeUiTest.open(from: String, to: String) { tag(from).performClick(); await(to) }

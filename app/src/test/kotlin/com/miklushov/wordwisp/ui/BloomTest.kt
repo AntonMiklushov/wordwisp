@@ -190,10 +190,7 @@ class BloomTest {
         }
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.click(name: String) = tag(name).performClick()
-    private fun ComposeUiTest.await(name: String) =
-        waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 10_000, useUnmergedTree = true)
     private fun ComposeUiTest.awaitBoard() { await("grid"); await("wheel") }
     private fun ComposeUiTest.exists(name: String) =
         onAllNodes(hasTestTag(name), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

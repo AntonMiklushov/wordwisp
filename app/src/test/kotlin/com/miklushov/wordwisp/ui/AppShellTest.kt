@@ -296,7 +296,6 @@ class AppShellTest {
         }
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.click(name: String) = tag(name).performClick()
 
     private fun ComposeUiTest.openPuzzle(name: String) {

@@ -487,7 +487,7 @@ private fun PuzzleScreen(
                     if (progress.bonus.isNotEmpty()) BonusWords(progress.bonus, palette,
                         Modifier.fillMaxWidth().testTag("result-bonus")
                             .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
-                        scroll = !scrollBody, wordTag = "result-bonus-word", language = level.language) {
+                        scroll = !scrollBody, wordTag = "result-bonus-word") {
                         definitions.show(listOf(it))
                     }
                     // A short window keeps the bonus words in sight; the grid is a scroll away.
@@ -917,8 +917,7 @@ internal fun PlayGame(
         }
         val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
         DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg).deaf(menu.mounted || bonusOpen)
-            .onGloballyPositioned { origin = it.positionInWindow() },
-            quiet = { playBounds.contains(it) }) {
+            .onGloballyPositioned { origin = it.positionInWindow() }) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight
@@ -1095,7 +1094,7 @@ internal fun PlayGame(
             if (hasMenu && !finishing()) GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
         }
         if (bonusOpen) Overlay({ showBonus = false }) { choose ->
-            BonusWords(progress.bonus, p, language = level.language, define = {
+            BonusWords(progress.bonus, p, define = {
                 // The chip has sounded already.
                 choose { definitions.show(listOf(it), keep = playBounds) }
             }, modifier = Modifier.align(Alignment.Center).widthIn(min = 160.dp, max = 340.dp).heightIn(max = maxHeight * .7f)
@@ -1112,18 +1111,15 @@ internal fun PlayGame(
 @Composable
 internal fun BonusWords(
     words: List<String>, p: Palette, modifier: Modifier, scroll: Boolean = true, wordTag: String = "bonus-word",
-    language: String, title: Int = R.string.bonus_words, define: (String) -> Unit,
+    title: Int = R.string.bonus_words, define: (String) -> Unit,
 ) {
-    val defined by definedWords(language, words)
     val panel = modifier.clip(RoundedCornerShape(20.dp)).background(p.surface)
     Column((if (scroll) panel.verticalScroll(rememberScrollState()) else panel).padding(14.dp), Arrangement.spacedBy(8.dp)) {
         Label(stringResource(title), 17, p.ink, bold = true)
         if (words.isEmpty()) Label(stringResource(R.string.no_bonus_words), 15, p.muted, multiline = true)
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // A word with a definition is a button; the others keep the same size.
             for (word in words) Label(word, 15, p.ink,
-                (if (word in defined) Modifier.menuClick(wordTag) { define(word) }
-                else Modifier.testTag(wordTag).sizeIn(minWidth = 48.dp, minHeight = 48.dp))
+                Modifier.menuClick(wordTag) { define(word) }
                     .background(p.bg, RoundedCornerShape(10.dp)).wrapContentSize(Alignment.Center)
                     .padding(horizontal = 9.dp, vertical = 4.dp))
         }
@@ -1236,7 +1232,7 @@ private fun growthDelays(words: List<List<Cell>>, kept: Set<Cell>): Map<Cell, In
 }
 
 @Composable
-private fun reducedBoardMotion() = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+internal fun reducedBoardMotion() = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
 
 // Keep a brief cross-fade when the system disables movement.
 internal object FadeDuration : MotionDurationScale { override val scaleFactor = 1f }
@@ -1417,7 +1413,7 @@ internal data class Palette(
     val bg: Color, val surface: Color, val hairline: Color, val ink: Color, val muted: Color,
     val accent: Color, val strong: Color, val onAccent: Color,
 ) {
-    private val lightInk = ink.luminance() > onAccent.luminance()
+    val lightInk = ink.luminance() > onAccent.luminance()
 
     fun inkAt(fill: Float): Color = if (lightInk) {
         // The dark palette needs a polarity switch while both inks contrast with the fill.
@@ -1460,8 +1456,8 @@ internal fun rememberPalette(tier: Int = Tier.MEDIUM.ordinal): Palette {
     }
 }
 
-internal val lexend = FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold).map {
-    Font(R.font.lexend, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
+internal val appFont = FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold).map {
+    Font(R.font.golos_text, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
 })
 
 @Composable
@@ -1469,7 +1465,7 @@ internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = M
                    bold: Boolean = false, spaced: Boolean = false, fixed: Boolean = false,
                    multiline: Boolean = false, autoSize: TextAutoSize? = null, textAlign: TextAlign = TextAlign.Unspecified,
                    ink: ColorProducer? = null) {
-    val style = TextStyle(color = color, fontFamily = lexend, textAlign = textAlign,
+    val style = TextStyle(color = color, fontFamily = appFont, textAlign = textAlign,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
         fontSize = if (fixed) with(LocalDensity.current) { size.dp.toSp() } else size.sp,
         letterSpacing = if (spaced) (size * .1f).sp else 0.sp)

@@ -6,9 +6,15 @@ request. The fdroiddata pipeline should build `v0.5.0` unsigned and verify the
 GitHub APK against that build. Fastlane metadata is already in the app repo.
 [F-Droid submission guide](https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/)
 
-The Fastlane images come from test-only rendering. Roborazzi captured the
-app in light mode at 390 × 844 dp and 2× density in both languages. Android
-rendered the 512 × 512 icon directly from the adaptive launcher drawable.
+`StoreShotsTest` renders the phone screenshots (1080 × 1920, light, both
+languages, `play` flavor) and the 1024 × 500 feature graphics into the Fastlane
+folders; without the property it writes nothing:
+
+```sh
+sh ./gradlew --no-daemon :app:testPlayDebugUnitTest --tests '*StoreShots*' --rerun -Dwordwisp.storeShots=true
+```
+
+Android rendered the 512 × 512 icon directly from the adaptive launcher drawable.
 
 The stock SDK provisioner lists packages through API and Build-Tools 33 and
 allows Gradle to install newer packages. F-Droid's transparency log lists

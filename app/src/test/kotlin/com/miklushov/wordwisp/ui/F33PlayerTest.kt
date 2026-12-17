@@ -249,8 +249,6 @@ class F33PlayerTest {
         return ShareCode.encode(plus, seed = 1, language = language)
     }
 
-    private fun ComposeUiTest.await(tag: String) =
-        waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis = 10_000, useUnmergedTree = true)
 
     private fun ComposeUiTest.open(tag: String) {
         await(tag)

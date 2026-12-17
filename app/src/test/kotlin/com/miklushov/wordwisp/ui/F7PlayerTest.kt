@@ -89,7 +89,6 @@ class F7PlayerTest {
             test(session)
         }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
     private fun ComposeUiTest.exists(name: String) = onAllNodesWithTag(name, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeUiTest.await(name: String) = waitUntil(timeoutMillis = 5_000) { exists(name) }
     private fun ComposeUiTest.open(from: String, to: String) { tag(from).performClick(); await(to) }

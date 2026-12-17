@@ -243,10 +243,7 @@ class EndlessInstallOracleTest {
         }
     }
 
-    private fun ComposeUiTest.tag(name: String) = onNodeWithTag(name, useUnmergedTree = true)
 
-    private fun ComposeUiTest.await(name: String) =
-        waitUntilAtLeastOneExists(hasTestTag(name), timeoutMillis = 10_000, useUnmergedTree = true)
 
     private fun ComposeUiTest.openTier(tier: String) {
         val name = f101Route("tier:$tier")

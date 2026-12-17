@@ -2,7 +2,6 @@ package com.miklushov.wordwisp.ui
 
 import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Insets
 import android.view.View
 import android.view.ViewGroup
@@ -290,8 +289,6 @@ class F62PagesFinalTest {
     @Test fun render320dpPages() {
         val path = System.getenv("WORDWISP_F62_SHOTS")
         assumeNotNull(path)
-        val destination = File(requireNotNull(path))
-        check(destination.isDirectory || destination.mkdirs())
         try {
             for (scale in listOf(1f, 1.3f)) {
                 RuntimeEnvironment.setFontScale(scale)
@@ -305,9 +302,6 @@ class F62PagesFinalTest {
                             val image = onRoot().captureToImage().asAndroidBitmap()
                             assertEquals(320, image.width)
                             assertEquals(720, image.height)
-                            val target = destination.resolve("$page-$language-$theme-320dp-${scale}x.png")
-                            target.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                            println("PNG ${target.absolutePath}")
                             click("home")
                         }
                     }

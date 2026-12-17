@@ -30,7 +30,7 @@ Read `docs/CONCEPT.md` before changing behavior.
   size with code-drawn icons, not plain lists or uneven chips. Labels never
   break inside a word.
 - All visual and audio assets are generated in code. No bitmaps, no audio
-  files. The only bundled asset besides data is the Lexend font.
+  files. The only bundled asset besides data is the Golos Text font.
 
 ## Build
 
@@ -38,7 +38,7 @@ Read `docs/CONCEPT.md` before changing behavior.
   `sh ./gradlew ...`.
 - Toolchain: `JAVA_HOME=/home/admin/toolchain/jdk-17`,
   `ANDROID_HOME=/home/admin/toolchain/android-sdk`.
-- Check: `sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run`.
+- Check: `sh ./gradlew --no-daemon assembleDebug :engine:test :tools:run`; release gates add `:engine:slowTest` (long sweeps, `@Category(Slow::class)`).
   App tests run per store flavor: `:app:testFdroidDebugUnitTest :app:testPlayDebugUnitTest`.
   On a fresh clone, run `python3 -B design/russian/fetch.py` once first
   (it downloads the Russian sources that `:tools:run` needs).

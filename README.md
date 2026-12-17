@@ -65,10 +65,10 @@ See [the submission draft](design/fdroid/).
 
 ## Credits
 
-[Lexend variable font](https://github.com/google/fonts/blob/beda156f5a2abc96ec52442f60bb1ab4d122e38d/ofl/lexend/Lexend%5Bwght%5D.ttf)
-from Google Fonts, commit `beda156f5a2abc96ec52442f60bb1ab4d122e38d`,
-SHA-256 `3add53e641fbc81da64da4bb254285e2831b52b029527bc0714e2b9610832ee6`.
-Licensed under the [SIL Open Font License 1.1](LICENSES/OFL-1.1-Lexend.txt).
+[Golos Text variable font](https://github.com/google/fonts/blob/2441095a0a400b0e55902565efb75344ffe8cfca/ofl/golostext/GolosText%5Bwght%5D.ttf)
+from Google Fonts, commit `2441095a0a400b0e55902565efb75344ffe8cfca`,
+SHA-256 `7beaf350d662e9304e61f0781d90ff340ed013c04b2e56607a160db444be2a4c`.
+Licensed under the [SIL Open Font License 1.1](LICENSES/OFL-1.1-GolosText.txt).
 
 English word-data credits are in [tools/data](tools/data/README.md).
 The Russian lexicon uses OpenCorpora, Google Books Russian 1-grams, and

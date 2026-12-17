@@ -173,7 +173,6 @@ class F63PreexistingTest {
         })
     }
 
-    private fun ComposeUiTest.tag(value: String) = onNodeWithTag(value, useUnmergedTree = true)
     private fun ComposeUiTest.exists(value: String) =
         onAllNodesWithTag(value, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 }

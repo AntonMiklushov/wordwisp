@@ -114,8 +114,6 @@ class RussianAppTest {
         motionTag("grid").assertIsDisplayed()
     }
 
-    private fun ComposeUiTest.await(tag: String) =
-        waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis = 10_000, useUnmergedTree = true)
 
     private fun ComposeUiTest.letters(prefix: String) = onAllNodes(SemanticsMatcher("tags starting with $prefix") {
         it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
