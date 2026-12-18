@@ -423,6 +423,32 @@ class WeekCardATest {
     @Test fun pickingEarlierCannotReplaceTodaysPuzzle() = switchDuringLoad(5, 2)
     @Test fun pickingTodayCannotReplaceReplayPuzzle() = switchDuringLoad(2, 5)
 
+    // A tap handled between the date broadcast and the next frame must not open a day of last week.
+    @Test fun dateBroadcastBeforeNextFrameCannotOpenLastWeek() = f101Window { prefs ->
+        var date = launchDate.plusDays(13)
+        val host = requireNotNull(activity)
+        val engine = host.assets.readEngine("en")
+        setContent { App(engine, prefs, today = { date }) }
+        waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5000)
+        f101Tap("day:12")
+        val click = motionTag("daily").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        val intent = android.content.Intent(android.content.Intent.ACTION_DATE_CHANGED)
+        val receivers = shadowOf(host.application).getReceiversForIntent(intent)
+        check(receivers.isNotEmpty())
+        prefs.edit().putLong("elapsed:replay:12", 321).commit()
+        runOnUiThread {
+            date = date.plusDays(1)
+            receivers.forEach { it.onReceive(host, intent) }
+            check(click())
+        }
+        waitForIdle()
+        val store = ProgressStore(prefs)
+        waitUntil(timeoutMillis = 10000) { motionTagExists("day:14") || store.activeRoute() != null }
+        assertNull("Stale Sunday tap launched a puzzle", store.activeRoute())
+        assertEquals(321L, prefs.getLong("elapsed:replay:12", 0))
+        motionTag("day:14").assertIsSelected()
+    }
+
     private fun switchDuringLoad(from: Int, to: Int) {
         val gate = PreviewGate()
         f101Window(effectContext = gate) { prefs ->
@@ -518,9 +544,10 @@ class WeekCardATest {
         val modes = listOf("mode:endless", "mode:bloom")
         val tags = listOf("daily-card", "daily-title", "daily-preview", "daily", "difficulty") +
             (0..6).map { "day:$it" } + modes + utilities
-        for (window in weekWindows) {
+        for (window in weekWindows) for (solved in listOf(false, true)) {
             val (w, h, _, lang) = window
             f101Window(window) { prefs ->
+                if (solved) prefs.edit().putString((if (lang == "ru") "ru:" else "") + "result:daily:5:MEDIUM", "[105]").commit()
                 f101App(prefs)
                 fun bounds() = tags.associateWith { tag ->
                     val node = motionTag(tag).fetchSemanticsNode()
@@ -531,7 +558,7 @@ class WeekCardATest {
                     if (day == 3) motionTag("day:3").performTouchInput { click() }
                     motionTag("day:$day").assertIsSelected()
                     val rects = bounds()
-                    val label = "${w}x$h $lang day $day"
+                    val label = "${w}x$h $lang solved=$solved day $day"
                     val moved = tags.filter { before[it] != rects[it] }
                     if (moved.isNotEmpty()) failures += "$label moved $moved"
                     val preview = rects.getValue("daily-preview").height
