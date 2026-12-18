@@ -3,6 +3,7 @@ package com.miklushov.wordwisp.ui
 import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -52,7 +53,7 @@ class F111PendingDefinitionTest {
         assertEquals(listOf("NET"), runOnUiThread { board.submitted.toList() })
     }
 
-    @Test fun resizingTheWindowCancelsPendingCard() = withPendingCard(finalWidth = 342) { _, _ ->
+    @Test fun resizingTheWindowCancelsPendingCard() = withPendingCard(finalWidth = 342) { board, _ ->
         val host = requireNotNull(activity)
         val game = motionTag("pending-board")
         val before = game.fetchSemanticsNode().size
@@ -63,6 +64,7 @@ class F111PendingDefinitionTest {
         repeat(2) { mainClock.advanceTimeByFrame() }
         assertEquals("The board's window width must actually change",
             before.width - 48, game.fetchSemanticsNode().size.width)
+        assertEquals("Resize closes the card silently", emptyList<Beat>(), board.beats)
     }
 
     @Test fun completingTheLevelCancelsPendingCard() = withPendingCard { board, _ ->
@@ -70,6 +72,7 @@ class F111PendingDefinitionTest {
         runOnUiThread { board.progress.value = GameProgress((stone.cells() + tone.cells() + net.cells()).toSet()) }
         repeat(2) { mainClock.advanceTimeByFrame() }
         assertTrue("The level completed while the read was held", runOnUiThread { board.solved })
+        assertEquals("Completion alone sounds", listOf(Beat.Win), board.beats)
     }
 
     @Test fun anotherTapWhileReadingShowsOnlyTheNewWord() = withPendingCard { _, first ->
@@ -94,6 +97,7 @@ class F111PendingDefinitionTest {
     private class Board(initial: GameProgress) {
         val progress = mutableStateOf(initial)
         val submitted = mutableListOf<String>()
+        val beats = mutableListOf<Beat>()
         var solved = false
     }
 
@@ -103,10 +107,12 @@ class F111PendingDefinitionTest {
     ) = f101Window(effectContext = F111ReadGate.ReadJob, finalWidth = finalWidth) {
         val board = Board(GameProgress((stone.cells() + tone.cells()).toSet()))
         setContent {
-            PlayGame(level, Modifier.fillMaxSize().testTag("pending-board"), board.progress,
-                onSolved = { board.solved = true }) { word, _, respond ->
-                board.submitted += word.uppercase()
-                respond(Trace.None)
+            CompositionLocalProvider(LocalFeedback provides { beat, _ -> board.beats.add(beat) }) {
+                PlayGame(level, Modifier.fillMaxSize().testTag("pending-board"), board.progress,
+                    onSolved = { board.solved = true }) { word, _, respond ->
+                    board.submitted += word.uppercase()
+                    respond(Trace.None)
+                }
             }
         }
         waitForIdle()
@@ -118,6 +124,7 @@ class F111PendingDefinitionTest {
             firstCell().performTouchInput { click() }
             awaitPendingRead(gate)
             motionTag("definition").assertDoesNotExist()
+            board.beats.clear()
             action(board, gate)
             if (gate.release.count != 0L) releaseAndCheckAbsent(gate)
         } finally {

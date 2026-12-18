@@ -75,7 +75,7 @@ class F204LifecycleDismissalTest {
             root.performTouchInput { up(1) }
         }
         waitUntil("card dismissed", 5_000) { !motionTagExists("definition") }
-        assertEquals("No control feedback played, so dismissal gives Back after resume",
-            listOf(Beat.Back to 0), F200ClickPlayer.requests.toList())
+        assertEquals("No control feedback played, so dismissal gives Close after resume",
+            listOf(Beat.Close to 0), F200ClickPlayer.requests.toList())
     }
 }

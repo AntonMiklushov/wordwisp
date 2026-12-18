@@ -65,11 +65,11 @@ internal fun Overlay(
         close()
         action()
     }
-    val back = rememberBackCallback(enabled = true) { choose(this) { feedback(Beat.Back, 0) } }
+    val back = rememberBackCallback(enabled = true) { choose(this) { feedback(Beat.Close, 0) } }
     val choose: (() -> Unit) -> Unit = { choose(back, it) }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { this.alpha = alpha() }) {
         Box(Modifier.matchParentSize().background(scrim)
-            .clickable(interactionSource = null, indication = null) { choose { feedback(Beat.Back, 0) } }
+            .clickable(interactionSource = null, indication = null) { choose { feedback(Beat.Close, 0) } }
             .clearAndSetSemantics {})
         content(choose)
     }
@@ -94,9 +94,9 @@ internal fun GameMenuSheet(p: Palette, menu: GameMenuState, home: () -> Unit, re
             .pointerInput(Unit) { detectTapGestures {} }
             .verticalScroll(rememberScrollState()).padding(16.dp)) {
             ActionRow {
-                ActionTile("menu-home", "home", stringResource(R.string.menu_home), p) { choose(home) }
+                ActionTile("menu-home", "home", stringResource(R.string.menu_home), p, beat = Beat.Close) { choose(home) }
                 ActionTile("menu-restart", "restart", stringResource(R.string.menu_restart), p) { choose(restart) }
-                ActionTile("menu-continue", "next", stringResource(R.string.continue_game), p, main = true) { choose {} }
+                ActionTile("menu-continue", "next", stringResource(R.string.continue_game), p, main = true, beat = Beat.Close) { choose {} }
             }
         }
     }

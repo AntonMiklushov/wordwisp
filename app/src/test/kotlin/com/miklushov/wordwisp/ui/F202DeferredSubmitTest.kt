@@ -53,6 +53,6 @@ class F202DeferredSubmitTest {
         waitForIdle()
         motionTag("definition").assertDoesNotExist()
         // The word is the last of its stage, so the new stage chimes too.
-        assertEquals(listOf(Beat.Grid to 0, Beat.Win to 0), F200ClickPlayer.requests.toList())
+        assertEquals(listOf(Beat.Grid to 0, Beat.Stage to 0), F200ClickPlayer.requests.toList())
     }
 }
