@@ -12,13 +12,32 @@ licensed GPL-3.0 like the app.
 
     python3 -B design/definitions/build.py \
       --en-simple simple.jsonl[.gz] --en-wikt english.jsonl[.gz] --oewn english-wordnet-2025-json.zip \
-      --ru russian.jsonl[.gz] --lexicon design/russian/data/lexicon-hybrid.tsv --ldnoobw-ru design/russian/data/ldnoobw-ru
+      --ru russian.jsonl[.gz] --lexicon design/russian/data/lexicon-hybrid.tsv --ldnoobw-ru design/russian/data/ldnoobw-ru \
+      --yo design/russian/data/yo-spellings.tsv
 
 It also reads `tools/data/` (ENABLE, SCOWL, reviewed words, the `grid/` lists that decide which words get no line and
 which are crude, text filters, `inflections.tsv`) and
 `design/russian/{answers,reviewed}.tsv`. The same inputs give the same bytes. The two Russian files under
 `design/russian/data/` are made by `design/russian/` (see its README). The dumps may be the public ones or the slim
 extracts below (entries of words of letters a-z, or of Russian-language entries, with only the sense fields).
+
+## «ё»
+
+With ё on, `ru/definitions.bin` alone would show the card of a word's folded key (нёбо would read as небо).
+`app/src/main/assets/ru/yo-definitions.bin` holds only the lines where that card is wrong, in the same format (`-` is
+no card). The build also reads the engine's `ru/lexicon.bin` (the accepted and the grid words). The true card of a word:
+
+1. A slur has none.
+2. Its own text, only if the folded file has a text (not a link) for its key. The first of: the text `yo.tsv` gives;
+   the folded text, if it was written about this spelling (`R`: the headword it came from; `W`: the only ё-on word of
+   the key); the folded text, if `yo.tsv` says `=`; unless `yo.tsv` says `-`, its own first usable Wiktionary sense.
+3. A link to a lemma of exactly this spelling (OpenCorpora, names left out), 3–8 letters, with the same crude status,
+   neither blocked nor a slur, that has an own text. Of several, the first by folded spelling, then spelling.
+4. Else none.
+
+The build fails if the app's rule on the written lines does not give every word its true card; a `W` key with two
+ё-on words has one with no row and no usable sense; an `=` row changes nothing; a `yo.tsv` row is no ё-on word; or a grid word has
+no card.
 
 ## Size
 
@@ -41,7 +60,8 @@ form (participle, gerund, case form) is never used.
 | English Wiktionary, dump 2026-10-01, extracted 2026-10-30 | https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl (3,431,211,190 B, streamed, not hashed) | slim: 113,661,063, `6ceac41ba7360c36ed3a2c6f7ee0b6a7fc574bd23e3f47c740065fa49defa677` |
 | Russian Wiktionary, dump 2026-11-01, extracted 2026-11-02 | https://kaikki.org/ruwiktionary/raw-wiktextract-data.jsonl.gz (285,783,049 B, `98bebfb8013064d23bc6f0981b64cd097f64e098c9e434ebb97684c9606cc2da`) | slim: 111,671,840, `bc6994b223fefbf0d5a1a4487836e985710d7348c7e9f8b7dee287a1c975bacd` |
 | Open English WordNet 2025 | https://en-word.net/static/english-wordnet-2025-json.zip | 9,986,555, `7d749f6e2c39e6970e4997839dcf6e42fd281f3c2fae0171d2192bae8cfa4b51` |
-| `lexicon-hybrid.tsv` | built by `design/russian/` | `97a0d8169827712be2a468308f2688135f9d83e53e8539f795d9fb16faabaec2` |
+| `lexicon-hybrid.tsv` | built by `design/russian/` | `dd12ed8f9e709b1b62ffbae51c0426cfbc88a9cf64d0cde26a3227bec10280c2` |
+| `yo-spellings.tsv` | built by `design/russian/yo.py` | `1db87f800043222f60ea971de26891ebe9dc3bd41016f57e24f1fd87219814b3` |
 | `ldnoobw-ru` | see `design/russian/README.md` | `2598adabd2b761733d72a68d8ee4fcc1d2c38f2f85b6ff489985c6ce1d93bf75` |
 
 `WNDB_License.txt` comes from https://github.com/globalwordnet/english-wordnet at tag `2025-edition`
