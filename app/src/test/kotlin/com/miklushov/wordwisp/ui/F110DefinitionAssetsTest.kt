@@ -381,29 +381,10 @@ class F110DefinitionAssetsTest {
     }
 
     @Test fun yoLayerReadsBothAssetsOffMain() = f101Window {
-        val layer = definitionClass.declaredMethods.firstOrNull {
-            it.name == "DefinitionLayer" && Engine::class.java in it.parameterTypes
-        } ?: error("Missing DefinitionLayer with Engine")
         val engine = packaged.yoEngine()
         val definitions = Definitions()
         F110DefinitionAssetShadow.opens.clear()
-        setContent {
-            val content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.BoxWithConstraintsScope.() -> Unit = {}
-            val palette = rememberPalette()
-            val composer = androidx.compose.runtime.currentComposer
-            layer.invoke(null, *layer.parameterTypes.map { type ->
-                when (type) {
-                    Definitions::class.java -> definitions
-                    String::class.java -> "ru"
-                    Palette::class.java -> palette
-                    Modifier::class.java -> Modifier.fillMaxSize()
-                    Engine::class.java -> engine
-                    androidx.compose.runtime.Composer::class.java -> composer
-                    Int::class.javaPrimitiveType -> 0
-                    else -> content
-                }
-            }.toTypedArray())
-        }
+        setContent { DefinitionLayer(definitions, "ru", rememberPalette(), Modifier.fillMaxSize(), engine) {} }
         runOnIdle { definitions.show(listOf("небу")) }
         waitForDefinition("небу → небо")
         assertEquals(setOf(FOLDED, YO_CARDS), openedPaths().toSet())

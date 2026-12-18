@@ -876,6 +876,9 @@ internal fun PlayGame(
     // Hints that cost something go to their owner, who replies whether the letter opened and the stage cleared.
     buyHint: ((Cell, (Boolean, Boolean) -> Unit) -> Unit)? = null,
     engine: Engine? = null,
+    // A card opened from the grid is on screen.
+    onGridCard: () -> Unit = {},
+    cardInset: Int = 0, // px at the bottom that a definition card keeps clear
     submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
@@ -977,7 +980,7 @@ internal fun PlayGame(
         }
         val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
         DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg).deaf(menu.mounted || bonusOpen)
-            .onGloballyPositioned { origin = it.positionInWindow() }, engine) {
+            .onGloballyPositioned { origin = it.positionInWindow() }, engine, onGridCard, cardInset) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight
@@ -1093,8 +1096,9 @@ internal fun PlayGame(
                 if (words.isEmpty()) return
                 val shown = words.flatMap { wordCells[it] }
                 // A moving camera carries the cells from here to their resting places.
+                // The wheel is no longer needed once every word is found, so the card may cover it (tutorial's last step).
                 feedback(definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
-                    playBounds, shown.map { bounds(it, currentCamera) }), 0)
+                    playBounds.takeUnless { demoWord != null && found.names.size == total }, shown.map { bounds(it, currentCamera) }), 0)
             }
             Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
                 flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,
@@ -1532,14 +1536,14 @@ internal val appFont = FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold)
 internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = Modifier,
                    bold: Boolean = false, spaced: Boolean = false, fixed: Boolean = false,
                    multiline: Boolean = false, autoSize: TextAutoSize? = null, textAlign: TextAlign = TextAlign.Unspecified,
-                   ink: ColorProducer? = null) {
+                   ink: ColorProducer? = null, maxLines: Int = Int.MAX_VALUE) {
     val style = TextStyle(color = color, fontFamily = appFont, textAlign = textAlign,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
         fontSize = if (fixed) with(LocalDensity.current) { size.dp.toSp() } else size.sp,
         letterSpacing = if (spaced) (size * .1f).sp else 0.sp)
     // Annotated text reports the measured paragraph width for wrapped labels.
     if (fixed || autoSize != null || multiline) BasicText(remember(text) { AnnotatedString(text) }, modifier, style,
-        maxLines = if (multiline) Int.MAX_VALUE else 1, softWrap = multiline, autoSize = autoSize, color = ink)
+        maxLines = if (multiline) maxLines else 1, softWrap = multiline, autoSize = autoSize, color = ink)
     else BasicText(text, modifier, style, maxLines = 1, softWrap = false)
 }
 

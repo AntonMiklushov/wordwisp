@@ -526,8 +526,9 @@ setting and has its own off switch.
   answer. English never asks.
 - On first launch, choosing a language opens a short interactive tutorial
   before Home. A ghost finger demonstrates the first word twice on a
-  three-letter wheel. The player can close the tutorial with the X or
-  find the two crossing words and tap Play. Either action takes them to
+  three-letter wheel. The player can close the tutorial with the X, or
+  find the two crossing words, tap a word in the grid to see its
+  definition and then tap Play. Either action takes them to
   Home and marks the tutorial done. Returning players can open it from
   Settings → How to play. The instructions adapt to tap mode.
 - Settings changes apply immediately.
@@ -641,7 +642,8 @@ small card with the word and a short definition in the board's language; a
 crossing shows each found word through it, never an unfound one. Every listed
 bonus word opens the same card; one without a definition says so. The card leaves the word
 and the wheel visible and closes on any tap, Back, a trace, a solve or the
-menu. The texts are bundled and read only on demand.
+menu. The one exception: on the tutorial's last step, once every word is
+found, the card may cover the wheel. The texts are bundled and read only on demand.
 
 With ё on, a word with ё gets its own card when it has one. Otherwise it
 takes the card of its е spelling only when that text is about this word, or

@@ -7,6 +7,9 @@ import android.os.Parcel
 import android.os.SystemClock
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import androidx.test.core.app.ApplicationProvider
@@ -207,19 +210,27 @@ class F117RestoreTest {
     }
 
     @Test fun freshInstallStartsWithLanguageAndTutorial() = runEmptyComposeUiTest {
-        assertTrue(board.edit().clear().putBoolean("yo", false).commit())
+        // A preset yo=false would skip the Ё question, so a fresh install must store nothing first.
+        assertTrue(board.edit().clear().commit())
         assertTrue(scores.edit().clear().commit())
+        val question = "Буква Ё"
         Robolectric.buildActivity(MainActivity::class.java).setup().use {
             waitForTag("language-picker")
             f101Tap("lang:ru")
+            waitUntil("Ё question", 10_000) { onAllNodesWithText(question, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            assertFalse(board.contains("yo"))
+            onNodeWithText("С буквой Ё", useUnmergedTree = true).performClick()
             waitForTag("tutorial-screen")
             f101Tap("tutorial-close")
             waitForTag("home-screen")
         }
+        assertTrue(board.getBoolean("yo", false))
         Robolectric.buildActivity(MainActivity::class.java).setup().use {
             waitForTag("home-screen")
+            assertTrue(onAllNodesWithText(question, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
             assertEquals("ru", board.getString("game-language", null))
             assertTrue(board.getBoolean("tutorial-done", false))
+            assertTrue(board.getBoolean("yo", false))
         }
     }
 

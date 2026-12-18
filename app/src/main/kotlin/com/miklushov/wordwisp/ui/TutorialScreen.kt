@@ -1,9 +1,6 @@
 package com.miklushov.wordwisp.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -19,8 +16,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -41,38 +41,60 @@ internal fun TutorialScreen(engine: Engine, p: Palette, close: () -> Unit) {
             listOf(Placed(across, 0, 0, 0), down), emptyList(), emptyList(), 0.0, 0, 0)
     }
     val progress = rememberSaveable(level, stateSaver = progressSaver) { mutableStateOf(GameProgress(emptySet())) }
-    val step = 1 + level.words.count { progress.value.revealed.containsAll(it.cells()) }
-    val instruction = when (step) {
-        1 -> if (LocalGameSettings.current.tapMode) R.string.tutorial_tap else R.string.tutorial_slide
-        2 -> R.string.tutorial_next
-        else -> R.string.tutorial_done
-    }
+    var defined by rememberSaveable(level) { mutableStateOf(false) }
+    fun solved() = level.words.count { progress.value.revealed.containsAll(it.cells()) }
+    val step = 1 + solved() + if (defined) 1 else 0
+    val instructions = listOf(
+        if (LocalGameSettings.current.tapMode) R.string.tutorial_tap else R.string.tutorial_slide,
+        R.string.tutorial_next, R.string.tutorial_define, R.string.tutorial_done)
     val textFade = eventMotion(step, .45f, 1f, tween(180))
-    Column(Modifier.fillMaxSize().testTag("tutorial-screen")) {
-        Row(Modifier.widthIn(max = 540.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
-            .padding(start = 20.dp, end = 12.dp, top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(stringResource(instruction), 17, p.ink, Modifier.weight(1f)
-                .testTag("tutorial-step:$step").graphicsLayer { alpha = textFade.value }, multiline = true)
-            val closeLabel = stringResource(R.string.tutorial_close)
-            Box(Modifier.menuClick("tutorial-close", beat = Beat.Close, onClick = close).background(p.surface, CircleShape)
-                .semantics { contentDescription = closeLabel }, contentAlignment = Alignment.Center) {
-                Canvas(Modifier.size(12.dp)) {
-                    val stroke = 2.dp.toPx()
-                    drawLine(p.ink, Offset.Zero, Offset(size.width, size.height), stroke, StrokeCap.Round)
-                    drawLine(p.ink, Offset(0f, size.height), Offset(size.width, 0f), stroke, StrokeCap.Round)
+    val playFade = eventMotion(true.takeIf { step == 4 }, 0f, 1f, tween(180), initial = 0f)
+    // A card closes when the board changes size, so the header and the board keep theirs at every step.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Tall tutorials keep a Play row; short ones let Play lie over the board's bottom edge instead.
+        val reserve = maxHeight >= 560.dp
+        // Play with its padding; a short window's definition card ends above it.
+        var playHeight by remember { mutableIntStateOf(0) }
+        Column(Modifier.fillMaxSize().testTag("tutorial-screen")) {
+            Row(Modifier.widthIn(max = 540.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
+                .padding(start = 20.dp, end = 12.dp, top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    instructions.forEachIndexed { i, text ->
+                        Label(stringResource(text), 17, p.ink, if (i == step - 1)
+                            Modifier.testTag("tutorial-step:$step").graphicsLayer { alpha = textFade.value }
+                        else Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {}, multiline = true)
+                    }
+                }
+                val closeLabel = stringResource(R.string.tutorial_close)
+                Box(Modifier.menuClick("tutorial-close", beat = Beat.Close, onClick = close).background(p.surface, CircleShape)
+                    .semantics { contentDescription = closeLabel }, contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.size(12.dp)) {
+                        val stroke = 2.dp.toPx()
+                        drawLine(p.ink, Offset.Zero, Offset(size.width, size.height), stroke, StrokeCap.Round)
+                        drawLine(p.ink, Offset(0f, size.height), Offset(size.width, 0f), stroke, StrokeCap.Round)
+                    }
                 }
             }
-        }
-        PlayGame(level, Modifier.weight(1f), progress, onSolved = {},
-            demoWord = level.words.first().word.uppercase()) { word, found, respond ->
-            respond(engine.classify(level, word, found))
-        }
-        AnimatedVisibility(step == 3, Modifier.align(Alignment.CenterHorizontally),
-            enter = fadeIn(tween(180)) + expandVertically(tween(180))) {
-            Menu("tutorial-play", stringResource(R.string.play), p, accent = true, multiline = true,
-                modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                alignment = Alignment.Center, onClick = close)
+            // The box keeps the bonus list beside the board, not below it in the column, where it would take the board's height.
+            Box(Modifier.weight(1f)) {
+                PlayGame(level, Modifier, progress, onSolved = {}, demoWord = level.words.first().word.uppercase(),
+                    onGridCard = { if (solved() == level.words.size) defined = true },
+                    cardInset = if (reserve) 0 else playHeight) { word, found, respond ->
+                    respond(engine.classify(level, word, found))
+                }
+            }
+            val playShown = step == 4
+            // Short slot: zero height, and Play is drawn back over the board's bottom edge only when it is shown.
+            Menu(if (playShown) "tutorial-play" else "", stringResource(R.string.play), p, accent = true, multiline = true,
+                enabled = playShown && playFade.value >= 1f, alignment = Alignment.Center, onClick = close,
+                modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 540.dp).fillMaxWidth()
+                    .graphicsLayer { alpha = playFade.value }
+                    .then(if (playShown) Modifier else Modifier.clearAndSetSemantics {})
+                    .then(if (reserve) Modifier else Modifier.layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, 0) { if (playShown) placeable.place(0, -placeable.height) }
+                    }).onSizeChanged { playHeight = it.height }.padding(horizontal = 20.dp, vertical = 12.dp))
         }
     }
 }

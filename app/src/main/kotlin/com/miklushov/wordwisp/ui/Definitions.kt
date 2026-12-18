@@ -138,7 +138,7 @@ internal class Definitions {
 @Composable
 internal fun DefinitionLayer(
     definitions: Definitions, language: String, p: Palette, modifier: Modifier = Modifier, engine: Engine? = null,
-    content: @Composable BoxWithConstraintsScope.() -> Unit,
+    onGridCard: () -> Unit = {}, cardInset: Int = 0, content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     val feedback = rememberFeedback()
     var card by remember { mutableStateOf(Rect.Zero) }
@@ -205,11 +205,13 @@ internal fun DefinitionLayer(
             card = Rect.Zero
             if (read != null) {
                 shown = ask to read.await()
+                // Only a card opened from the grid has cells of its own; a bonus word's has none.
+                if (ask?.word?.isNotEmpty() == true) onGridCard()
                 withContext(FadeDuration) { motion.animateTo(1f, tween(160)) }
             }
         }
         shown?.let { (at, entries) ->
-            Placed(at, { card = it }) {
+            Placed(at, cardInset, { card = it }) {
                 DefinitionCard(entries, p, Modifier.graphicsLayer {
                     alpha = motion.value
                     if (moves) uniformScale(.92f + .08f * motion.value)
@@ -221,10 +223,11 @@ internal fun DefinitionLayer(
 
 /** Puts the card below or above the word, or in the largest free area beside it. */
 @Composable
-private fun Placed(ask: Ask, placed: (Rect) -> Unit, content: @Composable () -> Unit) {
+private fun Placed(ask: Ask, bottomInset: Int, placed: (Rect) -> Unit, content: @Composable () -> Unit) {
     Layout(content, Modifier.fillMaxSize()) { measurables, constraints ->
         val edge = 8.dp.toPx()
-        val window = Rect(edge, edge, constraints.maxWidth - edge, constraints.maxHeight - edge)
+        val window = Rect(edge, edge, constraints.maxWidth - edge,
+            constraints.maxHeight - maxOf(edge, bottomInset.toFloat()))
         val wanted = 324.dp.toPx()
         val enough = 140.dp.toPx() * fontScale
         fun Rect.minus(other: Rect) = if (!overlaps(other)) listOf(this) else listOf(

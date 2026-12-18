@@ -25,8 +25,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 // Tutorial contract: tutorial-screen contains tutorial-close (click target),
-// tutorial-step:1, :2 or :3 (current instructional text or its container), and
-// tutorial-play (step 3 click target). Settings exposes setting:howto.
+// tutorial-step:1 through :4 (current instruction), and tutorial-play after a definition opens.
+// Settings exposes setting:howto.
 // Reused components expose wheel, letter:<slot>, cell:<row>:<column> and submit in tap mode.
 
 @OptIn(ExperimentalTestApi::class)
@@ -34,6 +34,72 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi")
 class F47TutorialOracleTest {
+    @Test fun shortWindowEntersBothWordsInRussian() = shortWindow("ru", "КОТ", "ТОК")
+    @Test fun shortWindowEntersBothWordsInEnglish() = shortWindow("en", "CAT", "ACT")
+    private fun shortWindow(lang: String, a: String, b: String) =
+        f101Window(F101Window(320, 360, 2f, lang), motionScale = 0f) { settings ->
+            check(settings.edit().putBoolean("tapMode", true).commit())
+            f101App(settings)
+            f101Tap("settings")
+            f101Tap("setting:howto")
+            val bounds = { listOf("wheel","cell:0:0","tutorial-close").map { tag(it).fetchSemanticsNode().boundsInRoot } }
+            val initial = bounds()
+            for ((i,word) in listOf(a,b).withIndex()) {
+                assertStep(i+1)
+                for (letter in word) tap("letter:${letters().indexOf(letter.toString())}")
+                tap("submit")
+                assertEquals(initial,bounds())
+            }
+            openSolvedWordDefinition()
+            tag("definition").assertIsDisplayed()
+            assertEquals(initial,bounds())
+            tap("tutorial-close")
+            assertHome()
+        }
+
+    @Test fun statsHeadingDoesNotSplitWords() {
+        for ((lang,label) in listOf("ru" to "Бесконечные уровни", "en" to "Endless levels")) {
+            f101Window(F101Window(320,640,2f,lang)) { settings ->
+                f101App(settings)
+                f101Tap("stats")
+                waitUntilAtLeastOneExists(hasTestTag("stats-empty:endless"), 5000)
+                val node = onNodeWithText(label, useUnmergedTree = true)
+                node.performScrollTo().assertIsDisplayed()
+                val result = mutableListOf<TextLayoutResult>()
+                node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(result) }
+                val layout = result.single()
+                assertFalse(label,layout.hasVisualOverflow)
+                for (i in 1 until layout.lineCount) {
+                    val at = layout.getLineStart(i)
+                    assertTrue("$label split at $at",label[at-1].isWhitespace() || label[at].isWhitespace())
+                }
+            }
+        }
+    }
+
+    @Test fun transparentPlayCannotExitTutorial() = withFreshTutorial {
+        drag("CAT")
+        drag("ACT")
+        mainClock.autoAdvance = false
+        try {
+            tap("cell:0:0")
+            waitUntil(timeoutMillis = 5000L) {
+                mainClock.advanceTimeByFrame()
+                exists("tutorial-play") || exists("tutorial-step:4")
+            }
+            if (exists("tutorial-play")) {
+                val play = tag("tutorial-play").fetchSemanticsNode()
+                val alpha = runOnUiThread { play.computeEffectiveAlpha() }
+                println("Play first alpha $alpha")
+                if (alpha == 0f) {
+                    tag("tutorial-play").performTouchInput { click() }
+                    mainClock.advanceTimeBy(1500)
+                    assertTrue("Transparent Play exited the tutorial", exists("tutorial-screen"))
+                }
+            }
+        } finally { mainClock.autoAdvance = true }
+    }
+
     private val app get() = RuntimeEnvironment.getApplication()
     private val prefs get() = app.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
 
@@ -66,6 +132,7 @@ class F47TutorialOracleTest {
         drag("ACT")
         assertStep(3)
         assertCells("CAT", downColumn = 1, tail = "CT")
+        openSolvedWordDefinition()
         tag("tutorial-play").assertIsDisplayed().assertHasClickAction()
         tap("tutorial-play")
         assertHome()
@@ -88,6 +155,7 @@ class F47TutorialOracleTest {
         drag("ТОК")
         assertStep(3)
         assertCells("КОТ", downColumn = 2, tail = "ОК")
+        openSolvedWordDefinition()
     }
 
     @Test fun existingLanguageOpensHomeAndSettingsCanOpenTutorial() = runEmptyComposeUiTest {
@@ -113,6 +181,7 @@ class F47TutorialOracleTest {
             tap("submit")
             assertStep(index + 2)
         }
+        openSolvedWordDefinition()
     }
 
     @Test fun playIsWithinTheBottom45PercentAt390x844() = checkPlayPosition(390, 844, 24)
@@ -134,6 +203,7 @@ class F47TutorialOracleTest {
         }
         drag("CAT")
         drag("ACT")
+        openSolvedWordDefinition()
         val play = tag("tutorial-play").assertIsDisplayed().fetchSemanticsNode()
         val y = play.positionInWindow.y
         val safeBottom = height - nav
@@ -189,6 +259,9 @@ class F47TutorialOracleTest {
                 assertTutorialTextFits(2)
                 drag(second)
                 assertTutorialTextFits(3)
+                openSolvedWordDefinition()
+                if (tag("definition").isDisplayed()) tap("definition")
+                assertTutorialTextFits(4)
                 onNodeWithTag("tutorial-play").assertTextContains(play)
             }
         } finally {
@@ -269,9 +342,16 @@ class F47TutorialOracleTest {
     private fun ComposeUiTest.assertStep(step: Int) {
         tag("tutorial-step:$step").assertIsDisplayed()
         assertTrue("Step $step must show an instruction", stepText(step).isNotBlank())
-        for (other in (1..3).filter { it != step }) tag("tutorial-step:$other").assertDoesNotExist()
-        if (step == 3) tag("tutorial-play").assertIsDisplayed()
+        for (other in (1..4).filter { it != step }) tag("tutorial-step:$other").assertDoesNotExist()
+        if (step == 4) tag("tutorial-play").assertIsDisplayed()
         else tag("tutorial-play").assertDoesNotExist()
+    }
+
+    private fun ComposeUiTest.openSolvedWordDefinition() {
+        assertStep(3)
+        tap("cell:0:0")
+        waitUntil("solved-word tap reaches the final step", 5_000) { tag("tutorial-step:4").isDisplayed() }
+        assertStep(4)
     }
 
     private fun ComposeUiTest.stepText(step: Int): String {
