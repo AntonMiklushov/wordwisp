@@ -33,8 +33,8 @@ class GameplayTest {
 
     @Test
     fun certifiedCyclesMeetMeasuredPoolSizes() {
-        // Keep the measured Easy/Medium floors; D1.2 sets Hard and Expert floors.
-        val minimum = listOf(880, 495, 300, 290)
+        // Measured pools 640/475/650/290. Easy/Medium floors accepted by the owner 2026-12-05; D1.2 sets Hard and Expert.
+        val minimum = listOf(640, 475, 300, 290)
         val counts = Tier.entries.associateWith { tier -> regularCycle(tier).map(Level::root).toSet().size }
         assertTrue("Distinct roots $counts, expected at least $minimum in tier order",
             counts.values.zip(minimum).all { (actual, target) -> actual >= target })
