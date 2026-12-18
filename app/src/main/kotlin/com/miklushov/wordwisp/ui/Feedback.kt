@@ -2,6 +2,8 @@ package com.miklushov.wordwisp.ui
 
 import android.media.*
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants as Haptic
 import androidx.compose.runtime.*
@@ -10,17 +12,25 @@ import androidx.lifecycle.Lifecycle
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlin.math.*
 import kotlin.random.Random
 
 private const val RATE = 48000
-private const val TICK_FRAMES = RATE * 15 / 1000
 
 internal enum class Beat { Select, Back, Tap, Close, On, Off, Dead, Grid, Bonus, Found, Miss, Shuffle, Hint, Win, Stage, Best, End, Warn }
 
-// Counts requests the lifecycle gate lets through, with sound and haptics on or off, so a gesture can tell whether anything has answered it.
+// Counts requests the lifecycle gate lets through, with sound and haptics on or off.
 internal var feedbackRequests = 0
+
+// Counts a request and opens it on the touch being dispatched, which the caller then settles.
+internal fun request(): Gesture? {
+    feedbackRequests++
+    return gesture?.also { it.register() }
+}
+
+private val mainThread by lazy { Handler(Looper.getMainLooper()) }
 
 internal val LocalFeedback = staticCompositionLocalOf<((Beat, Int) -> Unit)?> { null }
 
@@ -34,28 +44,31 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
     val scope = rememberCoroutineScope()
     val lifecycle = activityLifecycle()
     var sound by remember { mutableStateOf<ClickPlayer?>(null) }
-    DisposableEffect(lifecycle, settings.sound) {
+    val wanted by rememberUpdatedState(settings.sound)
+    // The player outlives the sound switch, so the Off that turns it is not cut short.
+    DisposableEffect(lifecycle) {
         fun close() {
             sound?.close()
             sound = null
         }
-        if (lifecycle == null && settings.sound) sound = ClickPlayer()
+        if (lifecycle == null) sound = ClickPlayer()
         observe(lifecycle, dispose = ::close) { event ->
-            if (event == Lifecycle.Event.ON_START && settings.sound) sound = ClickPlayer()
+            if (event == Lifecycle.Event.ON_START) sound = ClickPlayer()
             if (event == Lifecycle.Event.ON_STOP) {
                 scope.coroutineContext.cancelChildren()
                 close()
             }
         }
     }
-    sound?.let { player ->
+    sound?.takeIf { settings.sound }?.let { player ->
         LaunchedEffect(player) { withContext(Dispatchers.Default) { player.prepare() } }
     }
     return remember(view, lifecycle, scope, settings.haptics) {
         feedback@{ beat, index ->
             if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return@feedback
-            feedbackRequests++
-            sound?.play(beat, index)
+            val touch = request()
+            // With no sound to wait for, the cue counts as given.
+            sound.takeIf { wanted }?.play(beat, index) ?: touch?.settle(true)
             if (!settings.haptics) return@feedback
             val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
             val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY
@@ -84,10 +97,13 @@ private class ClickPlayer {
     private var fallback: AudioTrack? = null
     private val allocated = mutableSetOf<AudioTrack>()
     @Volatile private var closed = false
+    private val warmed = AtomicBoolean()
 
     fun prepare() {
+        // Once: the sound switch asks again each time it turns on.
+        if (!warmed.compareAndSet(false, true)) return
         val tracks = Beat.entries.associateWith { beat ->
-            List(if (beat == Beat.Select || beat == Beat.Back) 8 else 1) { index ->
+            List(if (beat == Beat.Select || beat == Beat.Back || beat == Beat.Shuffle) 8 else 1) { index ->
                 if (closed) null else loadClip(synthesize(beat, index))
             }
         }
@@ -98,27 +114,33 @@ private class ClickPlayer {
 
     fun play(beat: Beat, index: Int) {
         val asked = SystemClock.uptimeMillis()
-        audio.execute { start(beat, index, asked) }
+        val touch = gesture
+        audio.execute {
+            val sounded = start(beat, index, asked)
+            if (touch != null) mainThread.post { touch.settle(sounded) }
+        }
     }
 
     @Synchronized
-    private fun start(beat: Beat, index: Int, asked: Long) {
-        if (closed) return
-        if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
+    // False: a Select dropped as late.
+    private fun start(beat: Beat, index: Int, asked: Long): Boolean {
+        if (closed) return true
+        if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return false
         val clips = bank[beat]
         val track = if (clips != null) clips[index.coerceIn(0, clips.lastIndex)] else {
             fallback?.let(::release)
             // Release may take a Select tick past 100 ms; recheck before synthesis. The first tap can arrive before the asynchronous bank is ready.
-            if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
+            if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return false
             loadClip(synthesize(beat, index.coerceIn(0, 7)), immediate = true).also { fallback = it }
-        } ?: return
+        } ?: return true
         // A late select tick would be noticed, whether the queue or the fallback build delayed it.
-        if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
+        if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return false
         runCatching {
             track.stop()
             track.reloadStaticData()
             track.play()
         }
+        return true
     }
 
     // Releases before returning: nothing may still play or stay allocated after ON_STOP.
