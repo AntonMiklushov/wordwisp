@@ -78,7 +78,7 @@ internal fun TutorialScreen(engine: Engine, p: Palette, close: () -> Unit) {
         }
         val playShown = step == 4
         Menu(if (playShown) "tutorial-play" else "", stringResource(R.string.play), p, accent = true, multiline = true,
-            enabled = playShown, alignment = Alignment.Center, onClick = close,
+            enabled = playShown && playFade.value >= 1f, alignment = Alignment.Center, onClick = close,
             modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 540.dp).fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp).graphicsLayer { alpha = playFade.value }
                 .then(if (playShown) Modifier else Modifier.clearAndSetSemantics {}))
