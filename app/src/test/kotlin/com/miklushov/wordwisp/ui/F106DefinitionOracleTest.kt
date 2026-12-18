@@ -813,6 +813,7 @@ class F106AssetOpenShadow : ShadowArscAssetManager14() {
         if (fileName != "definitions.bin" && !fileName.endsWith("/definitions.bin")) return original()
         val read = AssetRead(fileName)
         opens.add(read)
+        gate?.await(15, java.util.concurrent.TimeUnit.SECONDS)
         val stream = original()
         read.size = stream.available().toLong()
         return object : FilterInputStream(stream) {
@@ -834,6 +835,7 @@ class F106AssetOpenShadow : ShadowArscAssetManager14() {
     }
 
     companion object {
+        @Volatile var gate: java.util.concurrent.CountDownLatch? = null
         internal val opens = ConcurrentLinkedQueue<AssetRead>()
     }
 }

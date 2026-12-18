@@ -49,6 +49,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToLong
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -262,6 +263,41 @@ class BloomTest {
         assertEquals("Crossing 20% cancels picking silently and warns once", listOf(Beat.Warn), session.beats.drop(beforeDrain))
     }
 
+    @Test fun expiryDoesNotWarnOnFadingBoard() = withApp { session ->
+        openBloomForHints()
+        val before = session.beats.size
+        moveClock(session.clock, session.clock.now + 151_000)
+        await("bloom-result")
+        waitForIdle()
+        val beats = session.beats.drop(before)
+        assertTrue("Expected expiry: $beats", Beat.End in beats)
+        assertFalse("Warning after expiry: $beats", Beat.Warn in beats.dropWhile { it != Beat.End })
+    }
+
+    @Test fun rapidCrossingsKeepAllThreeWarningsSpacedBeforeEnd() = withApp { session ->
+        openBloomForHints()
+        val start = session.clock.now
+        val before = session.beats.size
+        mainClock.autoAdvance = false
+        try {
+            // Jump through 20% and 10%, then cross 5% before the second warning.
+            session.clock.now = start + 121_000
+            mainClock.advanceTimeBy(80)
+            assertEquals("First band only", listOf(Beat.Warn), session.beats.drop(before))
+            session.clock.now = start + 136_000
+            mainClock.advanceTimeBy(80)
+            assertTrue("Still alive below 5%", hp() in 0.001..0.05)
+            mainClock.advanceTimeBy(800)
+            assertEquals("One per crossed band", List(3) { Beat.Warn }, session.beats.drop(before))
+            assertTrue("Warnings must be spaced: ${session.warnings}", session.warnings.zipWithNext().all { (a, b) -> b > a })
+        } finally { mainClock.autoAdvance = true }
+        moveClock(session.clock, start + 151_000)
+        await("bloom-result")
+        waitForIdle()
+        assertEquals("No replay at expiry", List(3) { Beat.Warn } + Beat.End,
+            session.beats.drop(before).filter { it == Beat.Warn || it == Beat.End })
+    }
+
     @Test fun lowBandsWarnOnceEachWithoutRepeatingWithinABand() = withApp { session ->
         openBloomForHints()
         val start = session.clock.now
@@ -288,9 +324,15 @@ class BloomTest {
         return (8 until image.width).first { image[it, y] != ink }
     }
 
-    private class Clock(@Volatile var now: Long, @Volatile var date: LocalDate)
+    private class Clock(start: Long, @Volatile var date: LocalDate) {
+        private val time = mutableStateOf(start)
+        var now: Long
+            get() = time.value
+            set(value) { time.value = value }
+    }
     private class Session(
-        val engine: Engine, val clock: Clock, val beats: List<Beat>, val remount: (Long, LocalDate) -> Unit,
+        val engine: Engine, val clock: Clock, val beats: List<Beat>, val warnings: List<Long>,
+        val remount: (Long, LocalDate) -> Unit,
     ) {
         fun restart(now: Long, date: LocalDate = clock.date) = remount(now, date)
     }
@@ -306,13 +348,17 @@ class BloomTest {
             val mounted = mutableStateOf(true)
             val clock = Clock(bloomLaunchDate.noonMillis(), bloomLaunchDate)
             val beats = java.util.concurrent.CopyOnWriteArrayList<Beat>()
-            val record: (Beat, Int) -> Unit = { beat, _ -> beats.add(beat) }
+            val warnings = mutableListOf<Long>()
+            val record: (Beat, Int) -> Unit = { beat, _ ->
+                if (beat == Beat.Warn) warnings.add(mainClock.currentTime)
+                beats.add(beat)
+            }
             setContent {
                 CompositionLocalProvider(LocalFeedback provides record) {
                     if (mounted.value) App(engine = engine, prefs = prefs, today = { clock.date }, now = { clock.now })
                 }
             }
-            test(Session(engine, clock, beats) { next, date ->
+            test(Session(engine, clock, beats, warnings) { next, date ->
                 runOnIdle { mounted.value = false }
                 waitForIdle()
                 runOnIdle { clock.now = next; clock.date = date; mounted.value = true }

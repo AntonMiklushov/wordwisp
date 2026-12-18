@@ -3,6 +3,7 @@ package com.miklushov.wordwisp.ui
 import android.content.Intent
 import android.content.SharedPreferences
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -13,7 +14,9 @@ import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -40,6 +43,91 @@ class F200OneTapOracleTest {
     private val wall = 1796256000000L
 
     @Test fun bloomResultBack() = bloomResult("back") { await("home-screen") }
+
+    @Test fun successfulHintReleasesDismissalCallbackOnDisposal() {
+        lateinit var callback: WeakReference<(Beat, Int) -> Unit>
+        f101Window { prefs ->
+            val store = ProgressStore(prefs)
+            store.rememberLevel(endless, level)
+            store.saveProgress(endless, GameProgress(stone.cells().toSet()), endless, 0)
+            val engine = requireNotNull(activity).assets.readEngine("en")
+            setContent {
+                val feedback = rememberFeedback(GameSettings(sound = true))
+                callback = WeakReference(feedback)
+                CompositionLocalProvider(LocalFeedback provides feedback) { App(engine, prefs, { launchDate }) }
+            }
+            await("wheel")
+            openBoardCard()
+            oneRequest("Hint", Beat.On) { tap("hint") }
+            awaitClosedCard()
+        }
+        // The test window itself can retain composition state until teardown.
+        repeat(5) {
+            System.gc()
+            if (callback.get() == null) return
+        }
+        fail("Disposed page feedback still reachable after successful Hint")
+    }
+
+    @Test fun shuffleDuringMotionAddsOneTapToTheFullRattle() = board {
+        mainClock.autoAdvance = false
+        try {
+            F200ClickPlayer.requests.clear()
+            tap("shuffle")
+            mainClock.advanceTimeBy(80)
+            motionTag("shuffle").assertIsEnabled()
+            tap("shuffle")
+            mainClock.advanceTimeBy(800)
+            val cues = F200ClickPlayer.requests.map { it.first }
+            assertEquals("Full rattle", List(level.wheel.length) { Beat.Shuffle }, cues.filter { it == Beat.Shuffle })
+            assertEquals("Second press during rattle: $cues", listOf(Beat.Tap), cues.filter { it != Beat.Shuffle })
+        } finally { mainClock.autoAdvance = true }
+    }
+
+    @Test
+    @Config(sdk = [35], shadows = [F200ClickPlayer::class, F106AssetOpenShadow::class])
+    fun bonusChipAnswersBeforeBackCancelsLookup() = interruptedLookup(pause = false)
+
+    @Test
+    @Config(sdk = [35], shadows = [F200ClickPlayer::class, F106AssetOpenShadow::class])
+    fun bonusChipAnswersWhileVisibleOnPause() = interruptedLookup(pause = true)
+
+    private fun interruptedLookup(pause: Boolean) = board(listOf("TONE")) {
+        tap("bonus words")
+        await("bonus-word")
+        waitForIdle()
+        val gate = CountDownLatch(1)
+        F106AssetOpenShadow.opens.clear()
+        F106AssetOpenShadow.gate = gate
+        F200ClickPlayer.requests.clear()
+        mainClock.autoAdvance = false
+        try {
+            tap("bonus-word")
+            waitUntil("Lookup started", 5_000) {
+                mainClock.advanceTimeByFrame()
+                F106AssetOpenShadow.opens.isNotEmpty()
+            }
+            if (pause) runOnUiThread {
+                (requireNotNull(activity).lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            } else back()
+            mainClock.advanceTimeBy(320)
+            if (pause) assertEquals("Before stop with lookup pending", listOf(Beat.Tap),
+                F200ClickPlayer.requests.map { it.first })
+        } finally {
+            gate.countDown()
+            F106AssetOpenShadow.gate = null
+            mainClock.autoAdvance = true
+        }
+        waitForIdle()
+        if (pause) {
+            runOnUiThread {
+                (requireNotNull(activity).lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            }
+            waitForIdle()
+        } else motionTag("definition").assertDoesNotExist()
+        val expected = if (pause) listOf(Beat.Tap) else listOf(Beat.Tap, Beat.Close)
+        assertEquals(expected, F200ClickPlayer.requests.map { it.first })
+    }
 
     @Test fun hintCancel() = board {
         tap("hint")

@@ -70,10 +70,53 @@ class F203DismissalFeedbackTest {
 
     @Test
     @Config(shadows = [F194Track::class, F194Builder::class])
-    fun expiredWheelSelectPlaysOnlyDismissalClose() = f101Window { prefs ->
+    fun enablingSoundPlaysOnOnce() = soundToggle(enable = true)
+
+    @Test
+    @Config(shadows = [F194Track::class, F194Builder::class])
+    fun disablingSoundPlaysOffOnceEvenWhenQueued() = soundToggle(enable = false)
+
+    private fun audioQueue() = Class.forName("com.miklushov.wordwisp.ui.FeedbackKt")
+        .getDeclaredMethod("getAudio").apply { isAccessible = true }.invoke(null) as ExecutorService
+
+    private fun soundToggle(enable: Boolean) = f101Window { prefs ->
+        check(prefs.edit().putBoolean("sound", true).putBoolean("tapMode", !enable).commit())
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        setContent { App(engine, prefs, { launchDate }) }
+        tap("settings")
+        waitUntil("Settings", 5_000) { motionTagExists("setting:sound") }
+        val audio = audioQueue()
+        fun drain() { audio.submit {}.get(5, SECONDS) }
+        drain()
+        F194Trace.clips.clear()
+        tap("setting:tapMode")
+        drain()
+        val reference = F194Trace.clips.toList()
+        assertEquals("One reference toggle clip", 1, reference.size)
+        if (enable) tap("setting:sound")
+        drain()
+        F194Trace.clips.clear()
+        val release = CountDownLatch(if (enable) 0 else 1)
+        val blocker = audio.submit { check(release.await(5, SECONDS)) }
+        try { tap("setting:sound") } finally { release.countDown() }
+        blocker.get(5, SECONDS)
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+        drain()
+        assertEquals(if (enable) "One On" else "One queued Off", reference, F194Trace.clips.toList())
+    }
+
+    @Test
+    @Config(shadows = [F194Track::class, F194Builder::class])
+    fun expiredWheelSelectPlaysOnlyDismissalClose() = expired(leave = false)
+
+    @Test
+    @Config(shadows = [F194Track::class, F194Builder::class])
+    fun expiredWheelSelectAfterNavigationLeavesOnlyBackClose() = expired(leave = true)
+
+    private fun expired(leave: Boolean) = f101Window { prefs ->
         openEndless(prefs)
-        val audio = Class.forName("com.miklushov.wordwisp.ui.FeedbackKt")
-            .getDeclaredMethod("getAudio").apply { isAccessible = true }.invoke(null) as ExecutorService
+        val audio = audioQueue()
         fun settledClips(): List<Int> {
             audio.submit {}.get(5, SECONDS)
             waitUntil("card dismissed", 5_000) { !motionTagExists("definition") }
@@ -101,12 +144,17 @@ class F203DismissalFeedbackTest {
         try {
             onRoot().performTouchInput { click(point) }
             letter.assertIsSelected()
+            if (leave) {
+                runOnUiThread { requireNotNull(activity).onBackPressedDispatcher.onBackPressed() }
+                mainClock.advanceTimeBy(1000)
+                motionTag("home-screen").assertIsDisplayed()
+            }
             ShadowSystemClock.advanceBy(Duration.ofMillis(100))
         } finally {
             release.countDown()
         }
         blocker.get(5, SECONDS)
-        assertEquals("Expired Select must leave exactly the ordinary dismissal clip", close, settledClips())
+        assertEquals(if (leave) "Only navigation Close" else "Only dismissal Close", close, settledClips())
     }
 
     @Test
