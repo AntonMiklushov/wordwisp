@@ -25,8 +25,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 // Tutorial contract: tutorial-screen contains tutorial-close (click target),
-// tutorial-step:1, :2 or :3 (current instructional text or its container), and
-// tutorial-play (step 3 click target). Settings exposes setting:howto.
+// tutorial-step:1 through :4 (current instruction), and tutorial-play after a definition opens.
+// Settings exposes setting:howto.
 // Reused components expose wheel, letter:<slot>, cell:<row>:<column> and submit in tap mode.
 
 @OptIn(ExperimentalTestApi::class)
@@ -66,6 +66,7 @@ class F47TutorialOracleTest {
         drag("ACT")
         assertStep(3)
         assertCells("CAT", downColumn = 1, tail = "CT")
+        openSolvedWordDefinition()
         tag("tutorial-play").assertIsDisplayed().assertHasClickAction()
         tap("tutorial-play")
         assertHome()
@@ -88,6 +89,7 @@ class F47TutorialOracleTest {
         drag("ТОК")
         assertStep(3)
         assertCells("КОТ", downColumn = 2, tail = "ОК")
+        openSolvedWordDefinition()
     }
 
     @Test fun existingLanguageOpensHomeAndSettingsCanOpenTutorial() = runEmptyComposeUiTest {
@@ -113,6 +115,7 @@ class F47TutorialOracleTest {
             tap("submit")
             assertStep(index + 2)
         }
+        openSolvedWordDefinition()
     }
 
     @Test fun playIsWithinTheBottom45PercentAt390x844() = checkPlayPosition(390, 844, 24)
@@ -134,6 +137,7 @@ class F47TutorialOracleTest {
         }
         drag("CAT")
         drag("ACT")
+        openSolvedWordDefinition()
         val play = tag("tutorial-play").assertIsDisplayed().fetchSemanticsNode()
         val y = play.positionInWindow.y
         val safeBottom = height - nav
@@ -189,6 +193,9 @@ class F47TutorialOracleTest {
                 assertTutorialTextFits(2)
                 drag(second)
                 assertTutorialTextFits(3)
+                openSolvedWordDefinition()
+                if (tag("definition").isDisplayed()) tap("definition")
+                assertTutorialTextFits(4)
                 onNodeWithTag("tutorial-play").assertTextContains(play)
             }
         } finally {
@@ -269,9 +276,16 @@ class F47TutorialOracleTest {
     private fun ComposeUiTest.assertStep(step: Int) {
         tag("tutorial-step:$step").assertIsDisplayed()
         assertTrue("Step $step must show an instruction", stepText(step).isNotBlank())
-        for (other in (1..3).filter { it != step }) tag("tutorial-step:$other").assertDoesNotExist()
-        if (step == 3) tag("tutorial-play").assertIsDisplayed()
+        for (other in (1..4).filter { it != step }) tag("tutorial-step:$other").assertDoesNotExist()
+        if (step == 4) tag("tutorial-play").assertIsDisplayed()
         else tag("tutorial-play").assertDoesNotExist()
+    }
+
+    private fun ComposeUiTest.openSolvedWordDefinition() {
+        assertStep(3)
+        tap("cell:0:0")
+        waitUntil("solved-word tap reaches the final step", 5_000) { tag("tutorial-step:4").isDisplayed() }
+        assertStep(4)
     }
 
     private fun ComposeUiTest.stepText(step: Int): String {
