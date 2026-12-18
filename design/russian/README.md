@@ -93,6 +93,26 @@ The hybrid TSV has SHA-256
 The answer snapshot has SHA-256
 `c4bfe239637153541a58f3f045709329fbf3db5cf771485ba09055927b1dac15`.
 
+## Ё spellings
+
+The optional ё dictionary keeps the words, ranks and flags above and changes
+only spellings. [yo.py](yo.py), run by `fetch.py`, reads the OpenCorpora
+dictionary again without folding and writes `data/yo-spellings.tsv`, one line
+per folded word whose spelling changes: the folded word, its grid spelling,
+then the other spellings, which are bonus words. Where two noun lemmas share a
+folded word, [yo-homographs.tsv](yo-homographs.tsv) names the grid spelling.
+It uses no new input, only the pinned files and the CC BY-SA data above. The
+input `data/lexicon-hybrid.tsv` must have the SHA-256 above; the output has
+`1db87f800043222f60ea971de26891ebe9dc3bd41016f57e24f1fd87219814b3`.
+
+```sh
+python3 -I design/russian/yo.py
+```
+
+`app/src/main/assets/ru/yo.bin` marks which forms of `ru/lexicon.bin` are
+spelled with ё, and `ru/yo-certified.bin` holds the certificates for that
+dictionary.
+
 The Python and Kotlin ports use v5 effort ordering, full obvious-word
 coverage for onboarding, and Daily wheels spaced by at least 60 days
 across tiers. From 0.7.0 no second implementation reproduces levels,
