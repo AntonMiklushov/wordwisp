@@ -830,7 +830,9 @@ class F122DailyGenerationShadow {
     @Implementation
     protected fun daily(tier: Tier, day: Int): Level {
         started.add(Triple(tier, day, Looper.myLooper() == Looper.getMainLooper()))
-        if (blockDay == null || blockDay == day) check(block?.await(30, TimeUnit.SECONDS) != false) { "Home did not render while Daily generation was blocked" }
+        // A week change, a replay and a cleanup run while blockDay is held; the cases that only render Home keep 5 s.
+        val limit = if (blockDay == null) 5L else 30L
+        if (blockDay == null || blockDay == day) check(block?.await(limit, TimeUnit.SECONDS) != false) { "Home did not render while Daily generation was blocked" }
         return Shadow.directlyOn(engine, Engine::class.java, "daily",
             ClassParameter.from(Tier::class.java, tier), ClassParameter.from(Int::class.javaPrimitiveType!!, day))
     }
