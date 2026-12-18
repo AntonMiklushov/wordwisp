@@ -398,7 +398,8 @@ private fun ModeTile(name: String, label: Int, detail: String?, p: Palette, dark
             inset(0f, 0f, size.width - side, size.height - side) { drawGlyph(name, glyph) }
         })
         Column(Modifier.padding(top = 8.dp)) {
-            Label(stringResource(label), 20, p.ink, bold = true, multiline = true, autoSize = WholeWords(20))
+            // Every mode name is at most two words; a third line would count in the tile's intrinsic height.
+            Label(stringResource(label), 20, p.ink, bold = true, multiline = true, autoSize = WholeWords(20), maxLines = 2)
             Crossfade(detail, animationSpec = tween(145)) {
                 if (it != null) Label(it, 13, p.tileDetail, multiline = true, autoSize = WholeWords(13))
             }
