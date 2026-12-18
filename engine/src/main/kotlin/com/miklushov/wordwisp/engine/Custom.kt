@@ -95,11 +95,11 @@ internal fun customFill(lex: Lexicon, shape: Set<Cell>, seed: Int, chaotic: Bool
     val hard = lex.rules(Tier.HARD, chaotic)
     val keyed = lex.keyed(chaotic)
     fun allowed(id: Int, cap: Int = hard.rank) = lex.classic(id) && lex.answerRank(id) in 1..cap &&
-        (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= hard.scowl)
+        (lex.alphabet.russian || lex.scowl[id] <= hard.scowl)
     val ascending = compareBy<RootOrder> { it.score }.thenBy { it.id }
     val roots = keyed.entries.filter { (key, ids) -> key.length == wheelSize && ids.any { allowed(it, hard.rootRank) } }
         .sortedBy { it.key }.map { (_, ids) ->
-            val id = ids.first { lex.classic(it) && (lex.alphabet != Alphabet.RUSSIAN || lex.answerRank(it) > 0) }
+            val id = ids.first { lex.classic(it) && (!lex.alphabet.russian || lex.answerRank(it) > 0) }
             RootOrder(id, rng.unit())
         }.sortedWith(ascending)
     var ops = 0

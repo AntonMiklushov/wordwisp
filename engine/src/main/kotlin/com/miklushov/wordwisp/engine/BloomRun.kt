@@ -58,7 +58,14 @@ data class BloomRun(
     val tier: Tier = Tier.MEDIUM, val chaotic: Boolean = false,
     /** Cells of this stage opened by hints. */
     val hinted: Set<Cell> = emptySet(),
+    /** Made by an engine with ё as a letter of its own. */
+    val yo: Boolean = false,
 ) {
+    private fun advance(engine: Engine, now: Long): BloomRun {
+        require(engine.yo == yo) { "A Bloom run belongs to another dictionary" }
+        return advance(now)
+    }
+
     /** State at [now]: drains HP and decays flow (time constant 10 s); ends the run when HP hits 0. */
     fun advance(now: Long): BloomRun {
         if (ended != null || now < at || (now == at && hp > 0.0)) return this
@@ -81,7 +88,7 @@ data class BloomRun(
      * Submissions after [ended] change nothing.
      */
     fun submit(engine: Engine, word: String, now: Long): Pair<BloomRun, BloomEvent> {
-        val run = advance(now)
+        val run = advance(engine, now)
         if (run.ended != null) return run to BloomEvent(Trace.None, 0, false)
         val text = engine.normalize(word)
         val trace = engine.classify(stage, text, found)
@@ -115,7 +122,7 @@ data class BloomRun(
      * no word reward. A cell that is open or off the grid, or HP at or below the cost, changes nothing more.
      */
     fun hint(engine: Engine, cell: Cell, now: Long): Pair<BloomRun, BloomEvent> {
-        val run = advance(now)
+        val run = advance(engine, now)
         val cost = BloomRules.hintCost(stage.stage)
         if (run.ended != null || run.hp <= cost || cell in hinted || stage.words.none { cell in it.cells() } ||
             solved.any { cell in stage.words[it].cells() }) return run to BloomEvent(Trace.None, 0, false)
@@ -142,6 +149,6 @@ data class BloomRun(
         fun start(engine: Engine, seed: Long, now: Long, tier: Tier = Tier.MEDIUM): BloomRun = start(engine, seed, now, tier, false)
 
         fun start(engine: Engine, seed: Long, now: Long, tier: Tier, chaotic: Boolean): BloomRun =
-            BloomRun(seed, engine.bloomStart(seed, tier, chaotic), now, 0.5, 0.0, now, 0, emptySet(), emptySet(), 0, "", 0.0, null, tier, chaotic)
+            BloomRun(seed, engine.bloomStart(seed, tier, chaotic), now, 0.5, 0.0, now, 0, emptySet(), emptySet(), 0, "", 0.0, null, tier, chaotic, yo = engine.yo)
     }
 }

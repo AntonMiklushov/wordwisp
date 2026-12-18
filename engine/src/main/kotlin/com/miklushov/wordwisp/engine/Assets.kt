@@ -12,7 +12,7 @@ internal fun DataInputStream.letters(length: Int, alphabet: Alphabet): String =
     if (alphabet == Alphabet.ENGLISH) ascii(length) else CharArray(length) {
         val index = readUnsignedByte()
         require(index < alphabet.size) { "Invalid letter code $index" }
-        alphabet.base + index
+        alphabet.letters[index]
     }.concatToString()
 
 internal const val BONUS_BLOCK_SIZE = 32
@@ -50,6 +50,21 @@ private fun DataOutputStream.u24(n: Int) {
     writeShort(n)
 }
 
+/** Ascending numbers as gaps, seven bits a byte, the lowest first. */
+private fun DataOutputStream.places(places: List<Int>) {
+    var last = -1
+    for (place in places) {
+        require(place > last)
+        var gap = place - last - 1
+        while (gap > 127) {
+            writeByte(gap and 127 or 128)
+            gap = gap ushr 7
+        }
+        writeByte(gap)
+        last = place
+    }
+}
+
 internal data class CertifiedTier(val roots: IntArray, val openingCount: Int, val chaos: IntArray = IntArray(0))
 
 internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<CertifiedTier> {
@@ -83,8 +98,8 @@ internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<CertifiedTier> 
 }
 
 /** Build-time access to the same codecs and generator used by [Engine]. */
-class AssetBuilder(lexicon: ByteArray) {
-    private val lex = Lexicon(lexicon)
+class AssetBuilder(lexicon: ByteArray, yo: ByteArray? = null) {
+    private val lex = Lexicon(lexicon, yo)
 
     fun roots(tier: Tier, chaotic: Boolean = false): List<Int> = roots(lex, tier, chaotic)
     fun probe(tier: Tier, root: Int, chaotic: Boolean = false): RootFit? = probe(lex, tier, root, chaotic)
@@ -119,6 +134,37 @@ class AssetBuilder(lexicon: ByteArray) {
                 }
                 if (russianBonus != null) write(russianBonus)
             }
+        }
+
+        /**
+         * The ё spellings of a Russian lexicon: [spellings] lists, for each changed one of the bonus [forms], its
+         * words with the grid spelling first; [fewer] are the rows that stop being growable.
+         */
+        fun yo(forms: List<String>, spellings: Map<String, List<String>>, fewer: List<Int>): ByteArray = asset("WWYO") {
+            val places = forms.indices.filter { forms[it] in spellings }
+            u24(places.size)
+            places(places)
+            for (place in places) {
+                val form = forms[place]
+                val words = spellings.getValue(form)
+                // The order the reader rebuilds: the е form, then the ё words by the place of their ё.
+                val ordered = words.sortedBy { it.indexOf('ё') }
+                val last = words.first() != ordered.first()
+                require(words.first() == if (last) ordered.last() else ordered.first()) { "No mark for $words" }
+                var mark = if (last) 32 else 0
+                for (word in words) {
+                    mark = mark or if (word == form) 16 else {
+                        val at = word.indexOf('ё')
+                        val nth = form.take(at + 1).count { it == 'е' } - 1
+                        require(nth in 0..3 && word == form.replaceRange(at, at + 1, "ё")) { "No mark for $word" }
+                        1 shl nth
+                    }
+                }
+                writeByte(mark)
+            }
+            require(fewer.size <= 255)
+            writeByte(fewer.size)
+            places(fewer)
         }
 
         fun certified(roots: List<IntArray>, openingCounts: List<Int>? = null, chaos: List<IntArray>? = null): ByteArray = asset("WWCR") {

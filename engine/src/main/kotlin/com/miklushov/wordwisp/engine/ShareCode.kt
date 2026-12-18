@@ -3,6 +3,8 @@ package com.miklushov.wordwisp.engine
 import java.math.BigInteger
 import java.math.BigInteger.ZERO
 
+internal const val RUSSIAN_YO_DICTIONARY_VERSION = 6
+
 object ShareCode {
     private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
     private const val RUSSIAN_PREFIX = "U" // Outside the legacy alphabet.
@@ -15,15 +17,15 @@ object ShareCode {
     private const val RUSSIAN_DICTIONARY_VERSION = 5
 
     fun isCurrent(decoded: Decoded): Boolean =
-        decoded.genVersion == GENERATOR_VERSION && decoded.dictVersion == dictionaryVersion(decoded.language)
+        decoded.genVersion == GENERATOR_VERSION && (decoded.yo || decoded.dictVersion == dictionaryVersion(decoded.language))
 
     private fun dictionaryVersion(language: String) =
         if (language == "ru") RUSSIAN_DICTIONARY_VERSION else DICTIONARY_VERSION
 
     internal fun seedBits(seed: Int): Int = seed and ((1 shl SEED_BITS) - 1)
 
-    fun encode(shape: Set<Cell>, seed: Int, language: String = "en", chaotic: Boolean = false): String =
-        encode(Decoded(shape, seed, GENERATOR_VERSION, dictionaryVersion(language), language, chaotic))
+    fun encode(shape: Set<Cell>, seed: Int, language: String = "en", chaotic: Boolean = false, yo: Boolean = false): String =
+        encode(Decoded(shape, seed, GENERATOR_VERSION, if (yo) RUSSIAN_YO_DICTIONARY_VERSION else dictionaryVersion(language), language, chaotic))
 
     fun encode(decoded: Decoded): String {
         val (shape, seed, genVersion, dictVersion, language, chaotic) = decoded
