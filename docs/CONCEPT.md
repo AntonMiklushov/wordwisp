@@ -624,7 +624,7 @@ Candidate metrics, to be tuned against levels the owner rates:
   scrolls with Home pinned below it.
 - **Settings:** two columns of pastel tiles show tap mode, sound, haptics,
   theme, language and chaos, and their current values, alongside How to play.
-  Settings still has six tiles. In Russian the language tile holds a small
+  In Russian the language tile holds a small
   «Ё» switch: crossed out and grey when off, accent-filled when on. About
   and Licences sit below in smaller tiles, with Home pinned at the bottom.
 - **Store builds:** `fdroid` (F-Droid, GitHub) has chaotic mode. `play`
