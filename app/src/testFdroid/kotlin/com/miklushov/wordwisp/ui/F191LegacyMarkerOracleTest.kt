@@ -76,14 +76,14 @@ class F191LegacyMarkerOracleTest {
         check(prefs.edit().putBoolean("chaos", !case.chaos).commit())
         val store = ProgressStore(prefs, language)
         val expectedChaos = if (started) case.chaos else !case.chaos
-        val actual = runBlocking { store.endless(engine, tier, index) }
+        val actual = runBlocking { store.endless({ engine }, tier, index) }
         fun flag(key: String) = JSONArray(checkNotNull(prefs.getString("${prefix}level:$key", null))).optBoolean(10)
         assertEquals("$language ${case.name} current board mode", expectedChaos, flag(route))
         assertEquals("$language ${case.name} current board", engine.endless(tier, index, salt, expectedChaos), actual)
         assertFalse("Legacy elapsed cleared", prefs.contains("${prefix}elapsed:$route"))
         assertFalse("Legacy progress cleared", prefs.contains("${prefix}progress:$route"))
         if (case.nextSaved) {
-            val nextBoard = runBlocking { store.endless(engine, tier, index + 1) }
+            val nextBoard = runBlocking { store.endless({ engine }, tier, index + 1) }
             assertEquals("Unstarted next board follows switch", !case.chaos, flag(next))
             assertEquals(engine.endless(tier, index + 1, salt, !case.chaos), nextBoard)
         }

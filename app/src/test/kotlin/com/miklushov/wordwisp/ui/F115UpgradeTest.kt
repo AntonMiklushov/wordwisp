@@ -506,7 +506,7 @@ class F115UpgradeTest {
                     continue
                 }
 
-                val shown = runBlocking { store.endless(engine, Tier.MEDIUM, offered) }
+                val shown = runBlocking { store.endless({ engine }, Tier.MEDIUM, offered) }
                 val shownKey = "endless:MEDIUM:$offered"
                 checkState(language, "open", "board", fresh.root, shown.root)
                 checkState(language, "open", "new grid matches", true, shown == fresh)
@@ -515,7 +515,7 @@ class F115UpgradeTest {
                 checkState(language, "open", "result", null, store.result(shownKey))
 
                 // Exercise the next-level writes even when a broken index offered the old board.
-                val level = if (offered == next) shown else runBlocking { store.endless(engine, Tier.MEDIUM, next) }
+                val level = if (offered == next) shown else runBlocking { store.endless({ engine }, Tier.MEDIUM, next) }
                 store.rememberLevel(key, level, key)
                 if (action == NextAction.HALF_PLAYED) {
                     val progress = GameProgress(level.words.first().cells().toSet())
@@ -528,7 +528,7 @@ class F115UpgradeTest {
                     assertEquals(9L, result.seconds)
                     store.advance(Tier.MEDIUM, next, key)
                     val following = "endless:MEDIUM:${next + 1}"
-                    val followingLevel = runBlocking { store.endless(engine, Tier.MEDIUM, next + 1) }
+                    val followingLevel = runBlocking { store.endless({ engine }, Tier.MEDIUM, next + 1) }
                     store.rememberLevel(following, followingLevel, following)
                 }
             }
@@ -731,7 +731,7 @@ class F115UpgradeTest {
         }
         checkRead(null)
         if (route.startsWith("endless:")) {
-            val level = runBlocking { store.endless(engine, Tier.MEDIUM, lastIndex(language)) }
+            val level = runBlocking { store.endless({ engine }, Tier.MEDIUM, lastIndex(language)) }
             if (level != fresh) failures += "$label generated ${level.root}, expected ${fresh.root}"
         } else store.rememberLevel(route, fresh)
         checkRead(fresh)

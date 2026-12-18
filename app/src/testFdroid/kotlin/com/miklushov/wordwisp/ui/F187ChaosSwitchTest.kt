@@ -40,7 +40,7 @@ class F187ChaosSwitchTest {
         val shape = (0..4).flatMap { listOf(Cell(2, it), Cell(it, 2)) }.toSet()
         val runs = stores.mapValues { (language, saved) ->
             val engine = requireNotNull(activity).assets.readEngine(language)
-            val level = runBlocking { saved.endless(engine, Tier.HARD, 0) }
+            val level = runBlocking { saved.endless({ engine }, Tier.HARD, 0) }
             saved.saveProgress(route, GameProgress(level.words.first().cells().toSet()), route, 713)
             val fill = (engine.custom(shape, 1, true) as CustomResult.Filled).level
             val code = ShareCode.encode(shape, 1, language, true)

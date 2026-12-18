@@ -51,7 +51,7 @@ class F32PlayerTest {
     @Test fun staleStoredDailyIsCyrillic() = staleDaily(active = false)
 
     @Test fun stalePrefetchedEndlessEasyIsCyrillic() = russianApp(seed = { store ->
-        runBlocking { store.endless(assets.readEngine("en"), Tier.EASY, 1) }
+        runBlocking { store.endless({ assets.readEngine("en") }, Tier.EASY, 1) }
         store.advance(Tier.EASY, 0, "endless:EASY:0")
     }) {
         open(f101Route("tier:EASY"))

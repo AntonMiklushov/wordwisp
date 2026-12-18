@@ -168,4 +168,8 @@
     <string name="home_level">уровень %1$d</string>
     <string name="difficulty">Сложность</string>
     <string name="open_cell">%1$s, открыть букву</string>
+    <string name="yo_title">Буква Ё</string>
+    <string name="yo_question">Играть с Ё как отдельной буквой? Тогда «ёлка» пишется только через Ё. Ежедневные головоломки всегда без Ё. Можно поменять в настройках.</string>
+    <string name="yo_on">С буквой Ё</string>
+    <string name="yo_off">Без Ё</string>
 </resources>

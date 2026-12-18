@@ -120,8 +120,8 @@ internal fun CustomScreen(
         codeError = null
         scope.launch {
             try {
-                val language = imported?.language ?: engine.language
-                val source = if (language == engine.language) engine else EngineAssets.load(context, language).await().getOrNull()
+                val dictionary = imported?.let { if (it.yo) "ru-yo" else it.language } ?: store?.newDictionary() ?: engine.language
+                val source = if (dictionary == engine.language) engine else EngineAssets.load(context, dictionary).await().getOrNull()
                 if (source == null) {
                     codeError = resources.getString(R.string.custom_dictionary_unavailable)
                     return@launch
@@ -130,7 +130,7 @@ internal fun CustomScreen(
                     if (imported?.chaotic ?: chaos) source.custom(cells, seed, true) else source.custom(cells, seed)
                 }) {
                     is CustomResult.Filled -> {
-                        val canonical = imported?.let { ShareCode.encode(it) } ?: ShareCode.encode(cells, seed, language, chaos)
+                        val canonical = imported?.let { ShareCode.encode(it) } ?: ShareCode.encode(cells, seed, source.language, chaos, yo = source.yo)
                         if (previewFill && imported == null) {
                             val preview = result.level to canonical
                             filled = preview

@@ -73,18 +73,22 @@ internal object EngineAssets {
     private val applications = WeakHashMap<Context, MutableMap<String, Deferred<Result<Engine>>>>()
 
     @Synchronized
-    fun load(context: Context, language: String): Deferred<Result<Engine>> {
+    fun load(context: Context, dictionary: String): Deferred<Result<Engine>> {
         val app = context.applicationContext
         return applications.getOrPut(app) { mutableMapOf() }
-            .getOrPut(language) { scope.async { runCatching { app.assets.readEngine(language) } } }
+            .getOrPut(dictionary) { scope.async { runCatching { app.assets.readEngine(dictionary) } } }
     }
 }
 
-internal fun AssetManager.readEngine(language: String): Engine {
+/** A dictionary is "en", "ru" or "ru-yo": Russian with ё as a letter of its own. */
+internal fun AssetManager.readEngine(dictionary: String): Engine {
+    val yo = dictionary == "ru-yo"
+    val language = if (yo) "ru" else dictionary
     // Open the language's files directly: never fall back to another language.
     val directory = if (language == "en") "" else "$language/"
     fun read(name: String) = open("$directory$name.bin").use { it.readBytes() }
-    return Engine(read("lexicon"), read("certified")).also { check(it.language == language) }
+    return Engine(read("lexicon"), read(if (yo) "yo-certified" else "certified"), if (yo) read("yo") else null)
+        .also { check(it.language == language && it.yo == yo) }
 }
 
 internal const val LANGUAGE_KEY = "game-language"
@@ -92,6 +96,7 @@ private const val DIFFICULTY_KEY = "difficulty"
 internal const val PROGRESS_PREFS = "wordwisp"
 internal const val ENDLESS_SALT_KEY = "endless-salt"
 private const val CHAOS_KEY = "chaos"
+private const val YO_KEY = "yo"
 private const val SESSION_GENERATION = "session-generation"
 private const val GENERATOR_KEY = "generator"
 
@@ -208,7 +213,7 @@ private suspend fun <T> boardLoad(name: String, block: suspend () -> T): T {
 private val bloomCheckpoints = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 internal class ProgressStore(
-    private val prefs: SharedPreferences, language: String = "en", private val bloomPrefs: SharedPreferences = prefs,
+    private val prefs: SharedPreferences, private val language: String = "en", private val bloomPrefs: SharedPreferences = prefs,
     private val session: Long? = null,
 ) {
     val isRussian = language == "ru"
@@ -349,6 +354,16 @@ internal class ProgressStore(
     /** Chaotic mode: the chaos words may appear on Endless, Custom and Bloom boards. */
     fun chaos() = BuildConfig.CHAOS && prefs.getBoolean(CHAOS_KEY, false)
 
+    /** Whether ё is a letter of its own: null until a Russian player answers; English never asks. */
+    fun yo(): Boolean? = if (!isRussian) false else if (prefs.contains(YO_KEY)) prefs.getBoolean(YO_KEY, false) else null
+    private fun yoOn() = yo() == true
+    // One value for the device, like the other settings.
+    fun saveYo(on: Boolean) = prefs.edit().putBoolean(YO_KEY, on).apply()
+    /** The dictionary of a board made now. */
+    fun newDictionary() = if (yoOn()) "ru-yo" else language
+    /** The dictionary of a board already made. */
+    fun dictionaryOf(key: String, level: Level) = if (savedYo(key) == true) "ru-yo" else level.language
+
     fun difficulty() = Tier.entries.firstOrNull { it.name == prefs.getString(DIFFICULTY_KEY, null) } ?: Tier.MEDIUM
 
     // One value for the device: both languages share it.
@@ -396,7 +411,7 @@ internal class ProgressStore(
 
     private fun String.matchesAlphabet(): Boolean {
         val alphabet = if (isRussian) 'а'..'я' else 'a'..'z'
-        return all { it.lowercaseChar() in alphabet }
+        return all { it.lowercaseChar().let { c -> c in alphabet || (isRussian && c == 'ё') } }
     }
 
     // A failed first start can leave boards of another generator: they count as absent.
@@ -415,32 +430,39 @@ internal class ProgressStore(
         prefs.contains("${languagePrefix}progress:$key") || prefs.contains("${languagePrefix}elapsed:$key") ||
             prefs.contains("${languagePrefix}result:$key")
 
-    private fun savedChaotic(key: String) = read("level:$key") { JSONArray(it).optBoolean(CHAOTIC_FIELD) }
+    private fun savedFlag(key: String, field: Int) = read("level:$key") { JSONArray(it).optBoolean(field) }
+    private fun savedChaotic(key: String) = savedFlag(key, CHAOTIC_FIELD)
+    fun savedYo(key: String) = savedFlag(key, YO_FIELD)
     // The last board shown of a tier: unlike progress and time, it outlives a cold start.
     private fun shownKey(key: String) = prefKey("shown:" + key.substringBeforeLast(':'))
     // An Endless draft never shown nor played, made under the other switch, is made again by endless().
     internal fun stale(key: String) = key.startsWith("endless:") && prefs.getString(shownKey(key), null) != key &&
-        !hasStarted(prefix, key) && savedChaotic(key) == !chaos()
+        !hasStarted(prefix, key) && (savedChaotic(key) == !chaos() || savedYo(key) == !yoOn())
     fun level(key: String) = savedLevel(key)?.takeIf { it.belongs(key) }
-    suspend fun endless(engine: Engine, tier: Tier, index: Int): Level {
+    suspend fun endless(engines: suspend (String) -> Engine, tier: Tier, index: Int): Level {
         val key = "endless:${tier.name}:$index"
         val chaotic = chaos()
+        val dictionary = newDictionary()
         // The salt comes first: making it drops unsalted drafts. A draft made under the other switch is made again.
         val before = {
             endlessSalt()
             if (stale(key)) prefs.edit().remove(prefKey("level:$key")).apply()
         }
-        return board(key, before = before, chaotic = chaotic) { engine.endless(tier, index, endlessSalt(), chaotic) }
+        return board(key, before = before, chaotic = chaotic, yo = dictionary == "ru-yo") {
+            engines(dictionary).endless(tier, index, endlessSalt(), chaotic)
+        }
     }
     /** A Daily is made once, stored under [key] and kept: what was seen never changes. */
     suspend fun daily(engine: Engine, tier: Tier, day: Int, key: String) = board(key) { engine.daily(tier, day) }
     // Locked and released off the caller's thread: a caller that is never resumed must not keep the lock.
-    private suspend fun board(key: String, before: () -> Unit = {}, chaotic: Boolean = false, make: () -> Level): Level =
+    private suspend fun board(
+        key: String, before: () -> Unit = {}, chaotic: Boolean = false, yo: Boolean = false, make: suspend () -> Level,
+    ): Level =
         withContext(Dispatchers.Default) {
             boardLoad(prefKey(key)) {
                 withContext(NonCancellable) {
                     before()
-                    level(key) ?: make().also { rememberLevel(key, it, chaotic = chaotic) }
+                    level(key) ?: make().also { rememberLevel(key, it, chaotic = chaotic, yo = yo) }
                 }
             }
         }
@@ -454,12 +476,15 @@ internal class ProgressStore(
     fun openBoard(route: String) = inSession { prefs.edit().putString(prefKey("active-board"), route).apply() }
     fun closeBoard() = inSession { prefs.edit().remove(prefKey("active-board")).apply() }
 
-    fun rememberLevel(key: String, level: Level, route: String? = null, chaotic: Boolean = false) = inSession {
+    fun rememberLevel(
+        key: String, level: Level, route: String? = null, chaotic: Boolean = false, yo: Boolean = false,
+    ) = inSession {
         prefs.edit().apply {
             val stored = savedLevel(key)
             val marked = chaotic || key.startsWith("custom:") && chaoticCode(key.substringAfterLast(':'))
             if (stored?.belongs(key) != true) {
-                putString(prefKey("level:$key"), level.encode(marked))
+                val yoMarked = yo || key.startsWith("custom:") && yoCode(key.substringAfterLast(':'))
+                putString(prefKey("level:$key"), level.encode(marked, yoMarked))
                 // A replaced foreign board takes its progress and result with it; a solved Daily keeps both.
                 if (stored != null && !(key.startsWith("daily:") && result(key) != null)) remove(prefKey("progress:$key")).remove(prefKey("elapsed:$key")).remove(prefKey("result:$key"))
             }
@@ -776,19 +801,26 @@ internal fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1),
     getJSONArray(4).cells(), getJSONArray(5).ints(), getDouble(6), getInt(7), getInt(8))
 // A board made in chaotic mode carries one more field; every other board is encoded as before.
 private const val CHAOTIC_FIELD = 10
-internal fun Level.encode(chaotic: Boolean = false) = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),
-    JSONArray(autoFound), difficulty, step, ops, GEN_VERSION, *(if (chaotic) arrayOf(true) else emptyArray())).toString()
+// A board with ё carries the chaos field, set or not, and one more.
+private const val YO_FIELD = 11
+internal fun Level.encode(chaotic: Boolean = false, yo: Boolean = false) = json(tier.name, wheel, root, words.packWords(), reveal.packCells(),
+    JSONArray(autoFound), difficulty, step, ops, GEN_VERSION,
+    *(if (yo) arrayOf(chaotic, true) else if (chaotic) arrayOf(true) else emptyArray())).toString()
 
 /** The one gate for saved chaotic data: a build without chaos neither shows nor resumes it. */
 internal fun allowedChaos(chaotic: Boolean) = BuildConfig.CHAOS || !chaotic
 
 internal fun chaoticCode(code: String) = runCatching { ShareCode.decode(code).chaotic }.getOrDefault(false)
 
+private fun yoCode(code: String) = runCatching { ShareCode.decode(code).yo }.getOrDefault(false)
+
 private fun BloomSave.pack() = with(run) {
+    val hints = JSONArray(hinted.map { json(it.r, it.c) })
     json(seed, stage.pack(), startedAt, hp, flow, at, score, JSONArray(found), JSONArray(solved),
         words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest, tier.name,
         // Bloom cells can be negative, so they are stored as pairs.
-        *(if (chaotic || hinted.isNotEmpty()) arrayOf(chaotic, JSONArray(hinted.map { json(it.r, it.c) })) else emptyArray()))
+        *(if (yo) arrayOf(chaotic, hints, true)
+            else if (chaotic || hinted.isNotEmpty()) arrayOf(chaotic, hints) else emptyArray()))
 }
 
 private fun JSONArray.bloomSave(): BloomSave {
@@ -797,7 +829,8 @@ private fun JSONArray.bloomSave(): BloomSave {
         getInt(9), getString(10), getDouble(11), if (isNull(12)) null else getLong(12),
         // A save without a tier is from 0.6.5 or the first 0.7 builds: Medium.
         if (length() > 18) Tier.valueOf(getString(18)) else Tier.MEDIUM, optBoolean(19),
-        optJSONArray(20)?.items { getJSONArray(it).run { Cell(getInt(0), getInt(1)) } }.orEmpty().toSet())
+        optJSONArray(20)?.items { getJSONArray(it).run { Cell(getInt(0), getInt(1)) } }.orEmpty().toSet(),
+        yo = optBoolean(21))
     val stage = run.stage
     require(stage.stage > 0 && BloomRules.drainPerSecond(stage.stage, run.tier).isFinite() && stage.wheel.isWord(4))
     require(stage.words.size in 1..80 && stage.words.all {
