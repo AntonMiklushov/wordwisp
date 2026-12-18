@@ -132,7 +132,9 @@ class F158OverlayTest {
     // With animations removed, Play again must still fade the result over several frames.
     @Test fun playAgainFadesTheResultWithAnimationsRemoved() = replay(0f)
 
-    private fun replay(scale: Float) = f101Window(motionScale = scale) { prefs ->
+    @Test fun backDuringReplayFadeMustNotDiscardTheFreshRun() = replay(1f, backDuringFade = true)
+
+    private fun replay(scale: Float, backDuringFade: Boolean = false) = f101Window(motionScale = scale) { prefs ->
         val store = ProgressStore(prefs)
         val engine = requireNotNull(activity).assets.readEngine("en")
         val ended = BloomRun.start(engine, originalSeed, stamp.wall).advance(stamp.wall + 300_000)
@@ -154,6 +156,19 @@ class F158OverlayTest {
             val first = alpha()
             waitUntil("Fresh run saved", 10_000) {
                 runBlocking { store.bloom() }?.run?.seed?.let { it != originalSeed } == true
+            }
+            if (backDuringFade) {
+                repeat(20) {
+                    mainClock.advanceTimeByFrame()
+                    val opacity = alpha()
+                    if (opacity > 0f && opacity < 1f) {
+                        runOnUiThread { requireNotNull(activity).onBackPressedDispatcher.onBackPressed() }
+                        mainClock.advanceTimeBy(800)
+                        motionTag("wheel").assertExists("Back at alpha=$opacity lost the fresh board, home=${motionTagExists("home-screen")}, saved=${runBlocking { store.bloom() }?.run?.seed}")
+                        return@f101Window
+                    }
+                }
+                fail("No intermediate fade frame")
             }
             val frames = listOf(first) + List(20) {
                 mainClock.advanceTimeByFrame()
