@@ -216,6 +216,7 @@ class RussianTest {
         val assets = repo.resolve("app/src/main/assets")
         val files = assets.resolve("ru").walkTopDown().filter(File::isFile).toList()
         assertTrue("No shipped assets under app/src/main/assets/ru", files.isNotEmpty())
+        assertTrue("ru/yo-definitions.bin", assets.resolve("ru/yo-definitions.bin") in files)
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->
             zip.setLevel(Deflater.BEST_COMPRESSION)

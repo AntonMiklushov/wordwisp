@@ -22,7 +22,7 @@ class F40BloomAssetsTest {
     private val indexedBonus = "негр"
 
     @Test fun yoAssetsShipTogether() {
-        for (name in listOf("yo.bin", "yo-certified.bin")) {
+        for (name in listOf("yo.bin", "yo-certified.bin", "yo-definitions.bin")) {
             assertTrue(name, project.resolve("$assets/ru/$name").isFile)
         }
     }
