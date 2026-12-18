@@ -97,7 +97,7 @@ class F152BloomScoreOracleTest {
     private fun storedLanguageWins(language: String, oppositeScoreKey: String) = runEmptyComposeUiTest {
         val app = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
-        check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language).commit())
+        check(prefs.edit().clear().putBoolean("yo", false).currentTestInstall().putString(LANGUAGE_KEY, language).commit())
         check(app.bloomPreferences(prefs).edit().clear().putString(oppositeScoreKey, "[]").commit())
         ActivityScenario.launch(MainActivity::class.java).use {
             await("home-screen")

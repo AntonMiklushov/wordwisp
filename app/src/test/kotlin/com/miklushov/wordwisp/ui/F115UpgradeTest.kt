@@ -226,7 +226,7 @@ class F115UpgradeTest {
         if (wallTimeMillis() < day) assertTrue(SystemClock.setCurrentTimeMillis(day))
         assertEquals(dailyDate(2), java.time.Instant.ofEpochMilli(wallTimeMillis()).atZone(ZoneId.systemDefault()).toLocalDate())
         assertTrue(scores.edit().clear().commit())
-        assertTrue(board.edit().clear().putString("game-language", "ru").putBoolean("tutorial-done", true)
+        assertTrue(board.edit().clear().putBoolean("yo", false).putString("game-language", "ru").putBoolean("tutorial-done", true)
             .putBoolean("sound", false).putBoolean("haptics", false).putLong("endless-salt", 104)
             .putInt("ru:index:MEDIUM", lastIndex("ru")).commit())
         val engine = engines.getValue("ru").value
@@ -742,7 +742,7 @@ class F115UpgradeTest {
         selected: String = "ru", active: String = "bloom",
     ) {
         assertTrue(scores.edit().clear().commit())
-        val editor = board.edit().clear().putString("game-language", selected)
+        val editor = board.edit().clear().putBoolean("yo", false).putString("game-language", selected)
             .putString("${prefix(selected)}active-board", active).putLong("endless-salt", 104)
             .putBoolean("tapMode", true).putBoolean("sound", false).putBoolean("haptics", false).putString("theme", "dark")
             .putString("ru:bloom-run", old.getJSONObject("prefs").getString("ru:bloom-run"))

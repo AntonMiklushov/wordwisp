@@ -106,7 +106,7 @@ class F125DailyTest {
     }
 
     private fun prepare(day: Int) {
-        check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("tutorial-done", true)
+        check(prefs.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, "en").putBoolean("tutorial-done", true)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
         ProgressStore(prefs).saveDifficulty(Tier.EASY)
         val noon = dailyDate(day).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()

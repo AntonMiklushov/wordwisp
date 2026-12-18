@@ -258,7 +258,7 @@ class F131CustomShareOracleTest {
 
     private fun preferences(host: Context, language: String) =
         host.getSharedPreferences("f131-$language", Context.MODE_PRIVATE).also {
-            assertTrue(it.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language)
+            assertTrue(it.edit().clear().putBoolean("yo", false).currentTestInstall().putString(LANGUAGE_KEY, language)
                 .putBoolean("sound", false).putBoolean("haptics", true).commit())
         }
 

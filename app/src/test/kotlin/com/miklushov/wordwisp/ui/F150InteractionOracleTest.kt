@@ -86,7 +86,7 @@ class F150InteractionOracleTest {
     @Test fun inferredLanguageReplacesAnInvalidStoredLanguageOnRestore() = runEmptyComposeUiTest {
         val app = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putString(LANGUAGE_KEY, "xx").commit())
+        check(prefs.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, "xx").commit())
         check(app.bloomPreferences(prefs).edit().clear().putString("ru:bloom-top", "[]").commit())
         restoreActivityWithSeededRoute().use {
             waitUntilAtLeastOneExists(hasTestTag("home-screen"), 10_000)

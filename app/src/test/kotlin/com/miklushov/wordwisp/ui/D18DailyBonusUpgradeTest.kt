@@ -183,7 +183,7 @@ class D18DailyBonusUpgradeTest {
     private fun prefix(language: String) = if (language == "ru") "ru:" else ""
 
     private fun reset(language: String, today: Int) {
-        assertTrue(prefs.edit().clear().putString(LANGUAGE_KEY, language)
+        assertTrue(prefs.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, language)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
         val noon = dailyDate(today).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         assertTrue(SystemClock.setCurrentTimeMillis(noon))

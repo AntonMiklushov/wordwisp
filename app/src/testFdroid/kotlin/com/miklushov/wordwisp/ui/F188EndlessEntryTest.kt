@@ -47,7 +47,7 @@ class F188EndlessEntryTest {
             val route = "endless:${tier.name}:$index"
             val prefix = if (language == "en") "" else "$language:"
             val prefs = app.getSharedPreferences("f188-endless", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().currentTestInstall()
+            check(prefs.edit().clear().putBoolean("yo", false).currentTestInstall()
                 .putString(LANGUAGE_KEY, language).putLong(ENDLESS_SALT_KEY, salt)
                 .putInt("${prefix}index:${tier.name}", index).putBoolean("chaos", cachedChaos)
                 .putBoolean("tutorial-done", true).putBoolean("tapMode", true)

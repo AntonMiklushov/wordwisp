@@ -44,7 +44,7 @@ class F190ColdStartTest {
         val prefix = if (language == "en") "" else "$language:"
         val prefs = app.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
         check(app.bloomPreferences(prefs).edit().clear().commit())
-        check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language)
+        check(prefs.edit().clear().putBoolean("yo", false).currentTestInstall().putString(LANGUAGE_KEY, language)
             .putLong(ENDLESS_SALT_KEY, 777L).putInt("${prefix}index:MEDIUM", index).putBoolean("chaos", chaos)
             .putBoolean("tutorial-done", true).putBoolean("sound", false).putBoolean("haptics", false).commit())
         val store = ProgressStore(prefs, language)

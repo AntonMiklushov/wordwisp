@@ -132,7 +132,7 @@ class F180ChaosPersistenceTest {
     }
 
     private fun preferences(): SharedPreferences = context.getSharedPreferences("f180", Context.MODE_PRIVATE).also {
-        check(it.edit().clear().currentTestInstall().putString("game-language", "en")
+        check(it.edit().clear().putBoolean("yo", false).currentTestInstall().putString("game-language", "en")
             .putBoolean("tutorial-done", true).putBoolean("sound", false).putBoolean("haptics", false).commit())
         ProgressStore(it).saveSettings(GameSettings(chaos = true, sound = false, haptics = false))
     }

@@ -354,7 +354,7 @@ class F122DailyOracleTest {
     }
 
     private fun prepare(day: Int, tier: Tier, language: String = "en") {
-        check(prefs.edit().clear().putString(LANGUAGE_KEY, language).putBoolean("tutorial-done", true)
+        check(prefs.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, language).putBoolean("tutorial-done", true)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
         ProgressStore(prefs, language).saveDifficulty(tier)
         setDate(day)

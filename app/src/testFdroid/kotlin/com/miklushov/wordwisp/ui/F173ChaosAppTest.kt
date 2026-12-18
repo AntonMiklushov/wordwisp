@@ -346,7 +346,7 @@ class F173ChaosAppTest {
     private fun preferences(language: String, name: String = "f173") =
         app.getSharedPreferences(name, Context.MODE_PRIVATE).also {
             if (name == PROGRESS_PREFS) check(app.bloomPreferences(it).edit().clear().commit())
-            check(it.edit().clear().currentTestInstall().putString("game-language", language)
+            check(it.edit().clear().putBoolean("yo", false).currentTestInstall().putString("game-language", language)
                 .putLong("endless-salt", salt).putBoolean("tutorial-done", true)
                 .putBoolean("sound", false).putBoolean("haptics", false).commit())
         }

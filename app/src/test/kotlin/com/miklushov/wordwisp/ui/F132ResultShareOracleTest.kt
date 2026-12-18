@@ -86,7 +86,7 @@ class F132ResultShareOracleTest {
         runAndroidComposeUiTest<ComponentActivity> {
             val activity = requireNotNull(activity)
             val prefs = activity.getSharedPreferences("f132", Context.MODE_PRIVATE)
-            assertTrue(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language)
+            assertTrue(prefs.edit().clear().putBoolean("yo", false).currentTestInstall().putString(LANGUAGE_KEY, language)
                 .putBoolean("sound", false).commit())
             val engine = activity.assets.readEngine(language)
             val shape = (0..3).flatMap { listOf(Cell(0, it), Cell(it, 0)) }.toSet()

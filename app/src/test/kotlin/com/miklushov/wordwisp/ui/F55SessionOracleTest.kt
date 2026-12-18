@@ -60,7 +60,7 @@ class F55SessionOracleTest {
 
     @Before fun freshInstall() {
         SystemClock.setCurrentTimeMillis(today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
-        check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("tutorial-done", true)
+        check(prefs.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, "en").putBoolean("tutorial-done", true)
             .putLong(ENDLESS_SALT_KEY, 55).putBoolean("sound", false).putBoolean("haptics", false).commit())
         check(bloomPrefs.edit().clear().commit())
         F55AudioTrackShadow.plays.clear()

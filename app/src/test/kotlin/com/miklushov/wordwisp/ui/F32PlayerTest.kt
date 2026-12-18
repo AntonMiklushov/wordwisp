@@ -111,7 +111,7 @@ class F32PlayerTest {
 
     private fun russianApp(seed: (ProgressStore) -> Unit, test: AndroidComposeUiTest<MainActivity>.() -> Unit) =
         app(seed = { prefs, bloomPrefs ->
-            check(prefs.edit().putString(LANGUAGE_KEY, "ru").commit())
+            check(prefs.edit().putBoolean("yo", false).putString(LANGUAGE_KEY, "ru").commit())
             seed(ProgressStore(prefs, "ru", bloomPrefs))
         }, test = test)
 
@@ -122,7 +122,7 @@ class F32PlayerTest {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getSharedPreferences("wordwisp", Context.MODE_PRIVATE)
         val bloomPrefs = context.getSharedPreferences("wordwisp-bloom", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putBoolean("sound", false).putBoolean("haptics", false).commit())
+        check(prefs.edit().clear().putBoolean("yo", false).putBoolean("sound", false).putBoolean("haptics", false).commit())
         check(bloomPrefs.edit().clear().commit())
         val launch = LocalDate.of(2026, 11, 30).atTime(12, 0).atZone(ZoneId.systemDefault())
         SystemClock.setCurrentTimeMillis(launch.toInstant().toEpochMilli())

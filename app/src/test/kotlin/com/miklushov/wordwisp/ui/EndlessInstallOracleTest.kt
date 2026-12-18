@@ -220,7 +220,7 @@ class EndlessInstallOracleTest {
     private fun Level.releasePayload(): String = JSONArray(encode()).apply { remove(9) }.toString()
 
     private fun clearInstall() {
-        check(prefs.edit().clear().commit())
+        check(prefs.edit().clear().putBoolean("yo", false).commit())
         check(app.getSharedPreferences("wordwisp-bloom", Context.MODE_PRIVATE).edit().clear().commit())
         SystemClock.setCurrentTimeMillis(launchDate.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
     }

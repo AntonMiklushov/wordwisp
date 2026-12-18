@@ -142,7 +142,7 @@ class F146BackOracleTest {
 
     private fun preparePrefs() =
         RuntimeEnvironment.getApplication().getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE).also {
-            check(it.edit().clear().putString(LANGUAGE_KEY, "en").putLong(ENDLESS_SALT_KEY, 1)
+            check(it.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, "en").putLong(ENDLESS_SALT_KEY, 1)
                 .putBoolean("sound", false).putBoolean("haptics", false).commit())
         }
 
