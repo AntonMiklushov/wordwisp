@@ -69,7 +69,11 @@ class F34QuestionTest {
         var generation by mutableIntStateOf(0)
         restoration.setContent { mounted.watch(); key(generation) { Session(prefs) { time.longValue } } }
         if (picker) f101Tap("lang:ru")
-        if (start == "settings") { f101Tap("settings"); f101Tap("setting:language") }
+        if (start == "settings") {
+            waitUntil("Home saved Daily", 5000) { prefs.contains("level:daily:0:MEDIUM") }
+            f101Tap("settings")
+            f101Tap("setting:language")
+        }
         fun question() {
             onNodeWithText(title, useUnmergedTree = true).assertExists()
             onNodeWithText("Играть с Ё как отдельной буквой? Тогда «ёлка» пишется только через Ё. Ежедневные головоломки всегда без Ё. Можно поменять в настройках.", useUnmergedTree = true).assertExists()
