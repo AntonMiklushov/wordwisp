@@ -254,12 +254,9 @@ private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List
             stringResource(R.string.continue_game) + stringResource(R.string.play))
             .maxOf { measurer.measure(it, pillStyle).size.width } +
             with(LocalDensity.current) { 24.dp.roundToPx() }
-        // The pill never narrows below the widest whole label, so picking a day does not move its edge.
-        val whole = with(LocalDensity.current) {
-            ((times + "59:59").map { stringResource(R.string.solved_time, it) } +
-                stringResource(R.string.continue_game) + stringResource(R.string.play))
-                .maxOf { measurer.measure(it, pillStyle).size.width.toDp() } + 24.dp
-        }
+        // Every status the pill can show; stacked invisibly, they hold its width and height for all of them.
+        val statuses = (times + "59:59").map { stringResource(R.string.solved_time, it) } +
+            stringResource(R.string.continue_game) + stringResource(R.string.play)
         val description = stringResource(R.string.daily,
             stringResource(R.string.daily_title, day + 1, weekday(day))) + ", " + status
         // Narrower than the text above it: seven 48 dp days fit one row from 411 dp on.
@@ -269,10 +266,12 @@ private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List
             val beside = !oneRow && with(LocalDensity.current) { widest <= room.roundToPx() }
             val pill: @Composable (Modifier) -> Unit = { modifier ->
                 val limit = if (beside) room else maxWidth
-                Box(modifier.padding(end = 6.dp).widthIn(min = minOf(whole, limit), max = limit)
+                Box(modifier.padding(end = 6.dp).widthIn(max = limit)
                     .menuClick("daily", onClick = play).background(ink, CircleShape)
                     .semantics { contentDescription = description }.padding(horizontal = 12.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center) {
+                    for (text in statuses) Label(text, 14, surface, Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {},
+                        bold = true, multiline = true, autoSize = WholeWords(14), textAlign = TextAlign.Center)
                     Crossfade(status, animationSpec = tween(145)) { text ->
                         Label(text, 14, surface, bold = true, multiline = true, autoSize = WholeWords(14),
                             textAlign = TextAlign.Center)
