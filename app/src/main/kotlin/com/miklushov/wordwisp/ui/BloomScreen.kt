@@ -271,7 +271,7 @@ internal fun BloomScreen(
             if (canHint()) queue.trySend(Input(clock(), pick = pick)) else pick.reply(false, false)
         }
         val exited = { restarted = true; leaving.value = null }
-        BloomContent(::engineOf, state, leaving, points, hpChange, store, menu, exiting(), restarted, exited, dismiss, ::restart, ::canHint, ::hint) { word, reply ->
+        BloomContent(::engineOf, state, leaving, points, hpChange, store, menu, exiting(), ::exiting, restarted, exited, dismiss, ::restart, ::canHint, ::hint) { word, reply ->
             if (exiting()) reply((leaving.value ?: checkNotNull(state.value)).run.stage.stage, Trace.None)
             else queue.trySend(Input(clock(), word, reply, touch = gesture))
         }
@@ -282,7 +282,7 @@ internal fun BloomScreen(
 @Composable
 private fun BloomContent(
     engineOf: (BloomRun) -> Engine, runState: State<BloomSave?>, leaving: State<BloomSave?>, points: State<Points>, hpChange: State<HpChange?>,
-    store: ProgressStore, menu: GameMenuState, exiting: Boolean, restarted: Boolean, onExited: () -> Unit,
+    store: ProgressStore, menu: GameMenuState, exiting: Boolean, exitingNow: () -> Boolean, restarted: Boolean, onExited: () -> Unit,
     dismiss: () -> Unit, again: () -> Unit,
     canHint: () -> Boolean, hint: (Pick) -> Unit,
     submit: (String, (Int, Trace) -> Unit) -> Unit,
@@ -349,9 +349,12 @@ private fun BloomContent(
             }
         }
     } else {
+        // Read live: `exiting` is a composition snapshot and lags a Back in the tap's own turn.
         BackHandler {
-            feedback(Beat.Close, 0)
-            dismiss()
+            if (!exitingNow()) {
+                feedback(Beat.Close, 0)
+                dismiss()
+            }
         }
         val words = pluralStringResource(R.plurals.words, run.words, run.words)
         val stage = stringResource(R.string.bloom_stage, run.stage.stage)
