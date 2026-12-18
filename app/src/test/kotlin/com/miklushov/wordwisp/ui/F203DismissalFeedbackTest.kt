@@ -70,17 +70,26 @@ class F203DismissalFeedbackTest {
 
     @Test
     @Config(shadows = [F194Track::class, F194Builder::class])
-    fun expiredWheelSelectLeavesDismissalBackAudible() = f101Window { prefs ->
+    fun expiredWheelSelectPlaysOnlyDismissalClose() = f101Window { prefs ->
         openEndless(prefs)
         val audio = Class.forName("com.miklushov.wordwisp.ui.FeedbackKt")
             .getDeclaredMethod("getAudio").apply { isAccessible = true }.invoke(null) as ExecutorService
+        fun settledClips(): List<Int> {
+            audio.submit {}.get(5, SECONDS)
+            waitUntil("card dismissed", 5_000) { !motionTagExists("definition") }
+            mainClock.advanceTimeBy(500)
+            waitForIdle()
+            audio.submit {}.get(5, SECONDS)
+            return F194Trace.clips.toList()
+        }
         audio.submit {}.get(5, SECONDS)
         F194Trace.clips.clear()
         val empty = Offset(8f, 8f)
         outsideCard(empty)
         onRoot().performTouchInput { click(empty) }
         waitUntil("fixture plays Close on an ordinary empty-space dismissal", 5_000) { F194Trace.clips.isNotEmpty() }
-        assertEquals("Ordinary dismissal plays once", 1, F194Trace.clips.size)
+        val close = settledClips()
+        assertEquals("Ordinary dismissal plays once", 1, close.size)
         openCard("cell:0:0")
         audio.submit {}.get(5, SECONDS)
         F194Trace.clips.clear()
@@ -97,14 +106,12 @@ class F203DismissalFeedbackTest {
             release.countDown()
         }
         blocker.get(5, SECONDS)
-        audio.submit {}.get(5, SECONDS)
-        waitUntil("card dismissed", 5_000) { !motionTagExists("definition") }
-        assertEquals("No dismissal fallback after Select expires", emptyList<Int>(), F194Trace.clips.toList())
+        assertEquals("Expired Select must leave exactly the ordinary dismissal clip", close, settledClips())
     }
 
     @Test
     @Config(shadows = [F200ClickPlayer::class])
-    fun rejectedBloomSubmitStillGivesDismissalBack() = f101Window { prefs ->
+    fun rejectedBloomSubmitRequestsOnlyDismissalClose() = f101Window { prefs ->
         val engine = requireNotNull(activity).assets.readEngine("en")
         val start = BloomRun.start(engine, 0, wall)
         val (run, _) = start.submit(engine, start.stage.words[0].word, wall)
@@ -142,7 +149,10 @@ class F203DismissalFeedbackTest {
         F200ClickPlayer.requests.clear()
         onRoot().performTouchInput { click(submit) }
         waitUntil("rejected confirmation makes Bloom unavailable", 5_000) { motionTagExists("bloom-unavailable") }
-        assertEquals("Rejected submit closes the card silently", emptyList<Beat>(), beats())
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+        motionTag("definition").assertDoesNotExist()
+        assertEquals("Rejected submit must leave exactly one dismissal", listOf(Beat.Close), beats())
     }
 
     @Test
