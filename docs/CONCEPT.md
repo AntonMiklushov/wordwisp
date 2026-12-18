@@ -508,8 +508,9 @@ setting and has its own off switch.
   confirmation dialogs.
 - On first launch, choosing a language opens a short interactive tutorial
   before Home. A ghost finger demonstrates the first word twice on a
-  three-letter wheel. The player can close the tutorial with the X or
-  find the two crossing words and tap Play. Either action takes them to
+  three-letter wheel. The player can close the tutorial with the X, or
+  find the two crossing words, tap a word in the grid to see its
+  definition and then tap Play. Either action takes them to
   Home and marks the tutorial done. Returning players can open it from
   Settings → How to play. The instructions adapt to tap mode.
 - Settings changes apply immediately.
