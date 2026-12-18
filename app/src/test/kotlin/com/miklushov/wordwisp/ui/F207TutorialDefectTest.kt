@@ -1,5 +1,7 @@
 package com.miklushov.wordwisp.ui
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -125,5 +127,167 @@ class F207TutorialDefectTest {
 
     private fun ComposeUiTest.awaitCard() {
         waitUntil("definition opens", 5_000) { motionTag("definition").isDisplayed() }
+    }
+
+    private enum class Fault { Overlap, Reading, Row, Transition, Exit }
+
+    // Reuse the same UI walk across the five assertions in this Robolectric sandbox.
+    private companion object {
+        var results: Map<Fault, List<String>>? = null
+    }
+
+    @Test fun playNeverOverlapsEitherDefinitionOrTheirCrossing() = verify(Fault.Overlap)
+    @Test fun definitionHeadingFirstAndLastLinesAreReadable() = verify(Fault.Reading)
+    @Test fun onlyTallWindowsReserveThePlayRow() = verify(Fault.Row)
+    @Test fun boardKeepsItsSizeAndCardSurvivesPlayFade() = verify(Fault.Transition)
+    @Test fun wholePlayLabelAndTouchExitFitTheWindow() = verify(Fault.Exit)
+
+    private fun verify(fault: Fault) {
+        val failures = (results ?: inspectWindows().also { results = it }).getValue(fault)
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    private fun inspectWindows(): Map<Fault, List<String>> {
+        val failures = Fault.entries.associateWith { mutableListOf<String>() }
+        val windows = listOf(780 to 360, 844 to 390, 640 to 360, 320 to 480, 360 to 480,
+            320 to 400, 320 to 360, 360 to 559, 360 to 560)
+        for ((w, h) in windows) for (font in listOf(1f, 2f)) for (lang in listOf("en", "ru")) {
+            val id = "$lang-${w}x$h-${(100 * font).toInt()}"
+            fun record(fault: Fault, detail: String, check: () -> Unit) {
+                try {
+                    check()
+                } catch (e: AssertionError) {
+                    failures.getValue(fault) += "$id $detail ${e.message?.lineSequence()?.firstOrNull()}"
+                }
+            }
+            try {
+                tutorial(lang, w, h, font) {
+                    val screen = motionTag("tutorial-screen").fetchSemanticsNode().boundsInRoot
+                    val initial = board(screen)
+                    fun step(i: Int) {
+                        motionTag("tutorial-step:$i").assertIsDisplayed()
+                        val area = board(screen)
+                        record(Fault.Transition, "step $i") { assertEquals(initial.size, area.size) }
+                        record(Fault.Row, "step $i") {
+                            if (h < 560) assertEquals(screen.bottom, area.bottom, 0f)
+                            else if (i < 4) assertTrue("missing row", area.bottom < screen.bottom)
+                            else assertTrue("Play outside row", area.bottom <=
+                                motionTag("tutorial-play").fetchSemanticsNode().boundsInRoot.top)
+                        }
+                    }
+                    step(1)
+                    // F47 covers the deferred Russian input failure before step 2.
+                    if (id == "ru-320x360-200") return@tutorial
+                    val russian = lang == "ru"
+                    submit(if (russian) "КОТ" else "CAT")
+                    step(2)
+                    submit(if (russian) "ТОК" else "ACT")
+                    step(3)
+                    val column = if (russian) 2 else 1
+                    val cells = listOf("0:0", "1:$column", "0:$column")
+                    for (cell in cells) {
+                        if (cell == "0:0") record(Fault.Transition, "fade") { openThroughFade() }
+                        else touch("cell:$cell")
+                        awaitCard()
+                        waitForIdle()
+                        step(4)
+                        val play = motionTag("tutorial-play").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
+                        val card = motionTag("definition").fetchSemanticsNode().boundsInRoot
+                        record(Fault.Overlap, cell) {
+                            assertFalse("$card overlaps ${play.boundsInRoot}", card.overlaps(play.boundsInRoot))
+                        }
+                        record(Fault.Reading, cell) {
+                            assertReadable(card.intersect(screen), play.boundsInRoot, if (cell == cells.last()) 2 else 1)
+                        }
+                        if (cell != cells.last()) {
+                            motionTag("definition").performSemanticsAction(SemanticsActions.Dismiss) { assertTrue(it()) }
+                            waitForIdle()
+                        }
+                    }
+                    record(Fault.Exit, "label") {
+                        val play = motionTag("tutorial-play").assertTextContains(if (russian) "Играть" else "Play")
+                            .fetchSemanticsNode()
+                        assertEquals(play.size.width.toFloat(), play.boundsInWindow.width, 1f)
+                        assertEquals(play.size.height.toFloat(), play.boundsInWindow.height, 1f)
+                        assertWholeWords("tutorial-play")
+                    }
+                    record(Fault.Exit, "tap") {
+                        touch("tutorial-play")
+                        motionTag("tutorial-screen").assertDoesNotExist()
+                        motionTag("home-screen").assertIsDisplayed()
+                    }
+                }
+            } catch (e: Throwable) {
+                if (e !is AssertionError && e !is Exception) throw e
+                failures.values.forEach { it += "$id incomplete walk: ${e.toString().lineSequence().first()}" }
+            }
+        }
+        return failures
+    }
+
+    private fun ComposeUiTest.board(screen: Rect): Rect {
+        val wheel = motionTag("wheel").fetchSemanticsNode()
+        return runOnUiThread {
+            generateSequence(wheel.layoutInfo) { it.parentInfo }
+                .map { it.coordinates.boundsInRoot() }
+                .filter { it.width == screen.width && it.height < screen.height }
+                .maxBy { it.height }
+        }
+    }
+
+    private fun ComposeUiTest.openThroughFade() {
+        mainClock.autoAdvance = false
+        try {
+            motionTag("cell:0:0").performTouchInput { click() }
+            waitUntil(timeoutMillis = 5_000) {
+                mainClock.advanceTimeByFrame()
+                motionTag("tutorial-play").isDisplayed()
+            }
+            val card = motionTag("definition").fetchSemanticsNode().id
+            waitUntil(timeoutMillis = 5_000) {
+                assertEquals(card, motionTag("definition").assertIsDisplayed().fetchSemanticsNode().id)
+                val play = motionTag("tutorial-play").fetchSemanticsNode()
+                val visible = runOnUiThread { play.computeEffectiveAlpha() >= 1f }
+                if (!visible) mainClock.advanceTimeByFrame()
+                visible
+            }
+        } finally {
+            mainClock.autoAdvance = true
+        }
+    }
+
+    private fun ComposeUiTest.assertReadable(card: Rect, play: Rect, entries: Int) {
+        val scroll = onNode(hasAnyAncestor(hasTestTag("definition")) and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange), useUnmergedTree = true)
+        fun range() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val hidden = mutableListOf<String>()
+        fun line(tag: String, last: Boolean = false, whole: Boolean = false) {
+            val nodes = onAllNodesWithTag(tag, useUnmergedTree = true).assertCountEquals(entries)
+            val node = nodes[if (last) entries - 1 else 0]
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val text = layouts.single()
+            assertFalse("$tag overflow", text.hasVisualOverflow)
+            val origin = node.fetchSemanticsNode().positionInRoot
+            val end = text.lineCount - 1
+            for (i in (if (last) end else 0)..(if (last || whole) end else 0)) {
+                val bounds = Rect(text.getLineLeft(i), text.getLineTop(i),
+                    text.getLineRight(i), text.getLineBottom(i)).translate(origin)
+                val name = "$tag line $i"
+                if (bounds != bounds.intersect(card)) hidden += "$name outside card"
+                if (bounds.overlaps(play)) hidden += "$name under Play"
+            }
+        }
+        assertEquals(0f, range().value(), 0f)
+        line("definition-word", whole = true)
+        line("definition-text")
+        val max = range().maxValue()
+        if (max > 0) {
+            scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, max) }
+            waitForIdle()
+            assertEquals(max, range().value(), 1f)
+        }
+        line("definition-text", last = true)
+        assertTrue(hidden.toString(), hidden.isEmpty())
     }
 }
