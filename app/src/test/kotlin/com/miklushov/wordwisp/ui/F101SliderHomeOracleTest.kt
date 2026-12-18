@@ -420,6 +420,31 @@ internal class WeekClickShadow {
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WeekCardATest {
+    @Test fun pickingADayMovesNothingForShortAndLongSolveTimes() {
+        val errors=mutableListOf<String>()
+        for(seconds in listOf(3599,65432)) for(lang in listOf("en","ru")) for(width in listOf(320,360,411)) for(scale in listOf(2f,1f)) {
+            val window=F101Window(width,780,scale,lang)
+            f101Window(window) { prefs ->
+                prefs.edit().putString((if(lang=="ru") "ru:" else "")+"result:daily:5:MEDIUM","[$seconds]").commit()
+                f101App(prefs)
+                val tags=listOf("daily-card","daily-title","daily-preview","daily","difficulty","mode:endless","mode:bloom","settings","day:0")
+                fun positions()=tags.associateWith { motionTag(it).fetchSemanticsNode().let { it.positionInRoot to it.size } }
+                val initial=positions()
+                for(day in listOf(5,2,0,1,3,4)) {
+                    if(day!=5) motionTag("day:"+day).performClick()
+                    waitForIdle()
+                    val now=positions()
+                    for(tag in tags) if(initial[tag]!=now[tag]) errors.add("$seconds s $window day $day $tag "+initial[tag]+" -> "+now[tag])
+                }
+                for(day in listOf(5,2)) {
+                    motionTag("day:"+day).performClick()
+                    for(tag in listOf("daily","daily-title")) try { f101Target(tag,slider=tag!="daily") }
+                    catch(e:AssertionError){ errors.add("$seconds s $window day $day "+e.message) }
+                }
+            }
+        }
+        assertTrue(errors.distinct().take(20).joinToString("\n"),errors.isEmpty())
+    }
     @Test fun pickingEarlierCannotReplaceTodaysPuzzle() = switchDuringLoad(5, 2)
     @Test fun pickingTodayCannotReplaceReplayPuzzle() = switchDuringLoad(2, 5)
 
