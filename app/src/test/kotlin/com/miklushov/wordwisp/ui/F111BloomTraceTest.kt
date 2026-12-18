@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import android.content.SharedPreferences
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableLongStateOf
@@ -44,37 +45,352 @@ import kotlinx.coroutines.runBlocking
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(shadows = [BloomSubmitShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
 class F111BloomTraceTest {
-    @Test fun queuedHintKeepsItsHpFeedbackWhileStartOverIsSaving() = queuedHintThenStartOver()
+    @Test fun twoScoresBeforeOneFrameDoNotLoseTheFirstAward() = scorePair(together = true)
 
-    @Test fun queuedHintShowsItsChargeWhenStartOverFinishesBetweenFrames() = queuedHintThenStartOver(instantRestart = true)
+    @Test fun equalScoresOnSeparateFramesRestartThePointsFloat() = scorePair(together = false)
 
-    private fun queuedHintThenStartOver(instantRestart: Boolean = false) = f101Window { prefs ->
+    private fun scoringWords(engine: Engine, start: Long, together: Boolean): Triple<BloomRun, String, String> {
+        val boards = (0L..64L).asSequence().flatMap { seed ->
+            generateSequence(BloomRun.start(engine, seed, start, com.miklushov.wordwisp.engine.Tier.EXPERT)) { board ->
+                board.stage.words.fold(board) { current, slot ->
+                    if (current.stage == board.stage) current.submit(engine, slot.word, start).first else current
+                }
+            }.take(if (together) 7 else 1)
+        }
+        return boards.firstNotNullOf { board ->
+            board.stage.words.firstNotNullOfOrNull outer@{ a ->
+                if ((engine.wordRank(a.word) >= 10_000) != together) return@outer null
+                val (next, one) = board.submit(engine, a.word, start)
+                if (one.cleared || one.points == 0) return@outer null
+                board.stage.words.firstOrNull { b ->
+                    val two = next.submit(engine, b.word, start).second
+                    engine.wordRank(b.word) < 10_000 && !two.cleared && two.points > 0 &&
+                        (together || one.points == two.points)
+                }?.let { Triple(board, a.word, it.word) }
+            }
+        }
+    }
+
+    @Test fun theFirstCommonWordAfterRestartCannotInheritRareStyling() = f101Window { prefs ->
         val engine = requireNotNull(activity).assets.readEngine("en")
         val start = 1_800_000_000_000L
-        val stamp = Stamp(start, start, 1)
-        val run = BloomRun.start(engine, start, start)
-        val restartSave = BloomSubmitShadow.Gate("")
-        val delayed = object : android.content.SharedPreferences by prefs {
-            override fun edit(): android.content.SharedPreferences.Editor {
+        val (run, rare) = scoringWords(engine, start, together = true)
+        val store = ProgressStore(prefs)
+        runBlocking { store.saveBloom(BloomSave(run, Stamp(start, start, 1)), false, null) }
+        setContent {
+            BloomScreen(engine, store, { start }, { start }, { 1 }, home = {}, dismiss = {}, tier = run.tier)
+        }
+        waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000, useUnmergedTree = true)
+        val old = motionTag("hp").fetchSemanticsNode().id
+        motionTrace(rare)
+        waitUntilAtLeastOneExists(hasText("✦ Rare", substring = true), 5_000, useUnmergedTree = true)
+        f101Tap("game-menu")
+        f101Tap("menu-restart")
+        waitUntil("The new board is displayed", 5_000) { motionTag("hp").fetchSemanticsNode().id != old }
+        waitForIdle()
+        val fresh = runBlocking { checkNotNull(store.bloom()).run }
+        val common = fresh.stage.words.first { engine.wordRank(it.word) < 10_000 }.word
+        val amount = fresh.submit(engine, common, start).second.points
+        motionTrace(common)
+        waitUntilAtLeastOneExists(hasText("+$amount", substring = true), 5_000, useUnmergedTree = true)
+        onNodeWithText("+$amount", substring = true, useUnmergedTree = true).assertTextEquals("+$amount")
+    }
+
+    private fun scorePair(together: Boolean) = f101Window { prefs ->
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        val start = 1_800_000_000_000L
+        val (run, first, second) = scoringWords(engine, start, together)
+        val after = run.submit(engine, first, start).first
+        val sum = after.submit(engine, second, start).first.score - run.score
+        val store = ProgressStore(prefs)
+        runBlocking { store.saveBloom(BloomSave(run, Stamp(start, start, 1)), false, null) }
+        val beats = CopyOnWriteArrayList<Beat>()
+        setContent {
+            CompositionLocalProvider(LocalFeedback provides { beat, _ -> beats.add(beat) }) {
+                BloomScreen(engine, store, { start }, { start }, { 1 }, home = {}, dismiss = {}, tier = run.tier)
+            }
+        }
+        waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000, useUnmergedTree = true)
+        val gate = BloomSubmitShadow.Gate(first)
+        BloomSubmitShadow.gate = gate
+        fun awaitScores(count: Int) = waitUntil("The words score on this board", 5_000) {
+            runOnUiThread { mainClock.scheduler.runCurrent() }
+            beats.count { it == Beat.Grid } == count
+        }
+        try {
+            motionTrace(first)
+            waitUntil("The first word holds the queue", 5_000) { gate.entered.count == 0L }
+            mainClock.autoAdvance = false
+            if (together) motionTrace(second)
+            gate.release.countDown()
+            if (!together) {
+                awaitScores(1)
+                val float = onNodeWithText("+${after.score - run.score}", useUnmergedTree = true)
+                mainClock.advanceTimeBy(48)
+                val firstInk = float.inkContrast()
+                mainClock.advanceTimeBy(320)
+                val faded = float.inkContrast()
+                motionTrace(second)
+                awaitScores(2)
+                mainClock.advanceTimeBy(48)
+                val secondInk = float.inkContrast()
+                assertTrue("Equal scores must each start near full opacity: $firstInk, $faded, $secondInk",
+                    firstInk > .15f && faded < firstInk * .6f && secondInk >= firstInk * .9f)
+                return@f101Window
+            }
+            awaitScores(2)
+            repeat(12) {
+                mainClock.advanceTimeByFrame()
+                val floats = onAllNodes(hasText("+", substring = true), useUnmergedTree = true)
+                    .fetchSemanticsNodes().flatMap(::f101Labels).filterNot { it.endsWith("%") }
+                assertEquals("One frame must float both awards including the first word’s rarity",
+                    listOf("+$sum ✦ Rare"), floats)
+            }
+        } finally {
+            mainClock.autoAdvance = true
+            gate.release.countDown()
+            BloomSubmitShadow.gate = null
+        }
+    }
+
+    private fun delayedWrite(prefs: SharedPreferences, gate: BloomSubmitShadow.Gate, record: Boolean = true): SharedPreferences {
+        return object : SharedPreferences by prefs {
+            override fun edit(): SharedPreferences.Editor {
                 val real = prefs.edit()
-                return object : android.content.SharedPreferences.Editor by real {
+                return object : SharedPreferences.Editor by real {
+                    private var writesRun = false
                     private var recordsRun = false
-                    override fun remove(key: String): android.content.SharedPreferences.Editor = apply { real.remove(key) }
-                    override fun putString(key: String, value: String?): android.content.SharedPreferences.Editor = apply {
+                    override fun remove(key: String): SharedPreferences.Editor = apply { real.remove(key) }
+                    override fun putString(key: String, value: String?): SharedPreferences.Editor = apply {
                         if (key == "bloom-top") recordsRun = true
+                        if (key == "bloom-run") writesRun = true
                         real.putString(key, value)
                     }
                     override fun commit(): Boolean {
-                        if (recordsRun) {
-                            restartSave.entered.countDown()
-                            check(restartSave.release.await(15, TimeUnit.SECONDS)) { "The test did not release Start over" }
+                        if (recordsRun == record && (record || writesRun)) {
+                            gate.entered.countDown()
+                            check(gate.release.await(15, TimeUnit.SECONDS)) { "The test did not release the Bloom write" }
                         }
                         return real.commit()
                     }
                 }
             }
         }
-        val store = ProgressStore(prefs, bloomPrefs = delayed)
+    }
+
+    private fun gatedBoard(
+        scale: Float = 1f, expired: Boolean = false, result: Boolean = false, record: Boolean = false,
+        checkBoard: ComposeUiTest.(BloomRun, ProgressStore, List<Beat>, BloomSubmitShadow.Gate, AtomicLong) -> Unit,
+    ) = f101Window(motionScale = scale) { prefs ->
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        val start = 1_800_000_000_000L
+        val time = AtomicLong(start)
+        val initial = BloomRun.start(engine, start, start)
+        val run = if (result) {
+            val scored = initial.submit(engine, initial.stage.words.first().word, start).first
+            time.addAndGet(scored.msUntilEmpty())
+            scored.advance(time.get())
+        } else initial
+        val stamp = Stamp(time.get(), time.get(), 1)
+        runBlocking { ProgressStore(prefs).saveBloom(BloomSave(run, stamp), result, null) }
+        val gate = BloomSubmitShadow.Gate("")
+        val store = ProgressStore(delayedWrite(prefs, gate, record))
+        val beats = CopyOnWriteArrayList<Beat>()
+        try {
+            setContent {
+                CompositionLocalProvider(LocalFeedback provides { beat, _ -> beats.add(beat) }) {
+                    BloomScreen(engine, store, time::get, time::get, { 1 }, home = {}, dismiss = {})
+                }
+            }
+            waitUntilAtLeastOneExists(hasTestTag(if (result) "bloom-again" else "wheel"), 5_000, useUnmergedTree = true)
+            waitForIdle()
+            if (expired) {
+                f101Tap("game-menu")
+                time.addAndGet(run.msUntilEmpty() + 1)
+                mainClock.advanceTimeBy(500)
+                waitUntil("The menu covers an expired board", 5_000) {
+                    motionTag("hp").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current == 0f
+                }
+            }
+            checkBoard(run, store, beats, gate, time)
+        } finally {
+            gate.release.countDown()
+            mainClock.autoAdvance = true
+        }
+    }
+
+    private fun ComposeUiTest.awaitWrite(gate: BloomSubmitShadow.Gate) {
+        waitUntil("The write reached disk", 5_000) {
+            runOnUiThread { mainClock.scheduler.runCurrent() }
+            gate.entered.count == 0L
+        }
+    }
+
+    private fun ComposeUiTest.finishRestart(gate: BloomSubmitShadow.Gate, store: ProgressStore, run: BloomRun): Long {
+        mainClock.autoAdvance = false
+        gate.release.countDown()
+        waitUntil("The fresh seed is durable before the next frame", 5_000) {
+            runOnUiThread { mainClock.scheduler.runCurrent() }
+            runBlocking { store.bloom() }?.run?.let { it.seed != run.seed && it.ended == null } == true
+        }
+        runOnUiThread { mainClock.scheduler.runCurrent() }
+        return runBlocking { checkNotNull(store.bloom()).run.seed }
+    }
+
+    @Test fun startOverDoesNotCutDirectlyToTheFreshBoard() = restartFade()
+
+    @Test fun removingAnimationsDoesNotSkipTheStartOverFade() = restartFade(scale = 0f)
+
+    @Test fun expiryUnderTheMenuDoesNotReplaceStartOverWithARunEnd() = restartFade(expired = true)
+
+    private fun restartFade(scale: Float = 1f, expired: Boolean = false) = gatedBoard(scale, expired) { run, store, beats, gate, _ ->
+        val old = motionTag("hp").fetchSemanticsNode().id
+        if (!expired) f101Tap("game-menu")
+        f101Tap("menu-restart")
+        awaitWrite(gate)
+        motionTag("menu-restart").assertDoesNotExist()
+        assertEquals(old, motionTag("hp").fetchSemanticsNode().id)
+        finishRestart(gate, store, run)
+        val ids = mutableListOf<Int>()
+        val contrast = mutableListOf<Float>()
+        repeat(36) {
+            mainClock.advanceTimeByFrame()
+            motionTag("bloom-result").assertDoesNotExist()
+            ids += motionTag("hp").fetchSemanticsNode().id
+            if (ids.last() == old) contrast += motionTag("stage").inkContrast()
+        }
+        assertTrue("Start over must not announce a result: $beats", Beat.Win !in beats && Beat.Miss !in beats)
+        assertTrue("Only the old HUD then one fresh HUD may appear: $ids",
+            ids.last() != old && ids.dropWhile { it == old }.all { it == ids.last() })
+        assertTrue("Old stage ink must fade across several frames after save: $contrast",
+            contrast.distinct().size >= 4 && contrast.last() < contrast.first() * .3f)
+    }
+
+    private fun SemanticsNodeInteraction.inkContrast(): Float {
+        val pixels = captureToImage().toPixelMap()
+        // Only the left half of a points label is clear of the growing score.
+        var light = 0f
+        var dark = 1f
+        for (y in 0 until pixels.height) for (x in 0 until pixels.width / 2) {
+            val green = pixels[x, y].green
+            light = maxOf(light, green)
+            dark = minOf(dark, green)
+        }
+        return light - dark
+    }
+
+    private fun ComposeUiTest.startOver(gate: BloomSubmitShadow.Gate): Int {
+        val old = motionTag("hp").fetchSemanticsNode().id
+        f101Tap("game-menu")
+        f101Tap("menu-restart")
+        awaitWrite(gate)
+        return old
+    }
+
+    @Test fun hintsStayDisabledUntilTheFreshBoardAppears() = gatedBoard { run, store, _, gate, _ ->
+        val old = startOver(gate)
+        motionTag("hint").assertIsNotEnabled()
+        finishRestart(gate, store, run)
+        repeat(36) { frame ->
+            mainClock.advanceTimeByFrame()
+            val exiting = motionTag("hp").fetchSemanticsNode().id == old
+            if (frame == 3) {
+                val enabled = isEnabled().matches(motionTag("hint").fetchSemanticsNode())
+                assertTrue("Hints must stay disabled during exit: old=$exiting, enabled=$enabled", exiting && !enabled)
+            }
+            if (exiting) motionTag("hint").assertIsNotEnabled() else motionTag("hint").assertIsEnabled()
+        }
+    }
+
+    @Test fun aTraceOnTheOutgoingBoardCannotScoreOnTheFreshRun() = gatedBoard { run, store, beats, gate, _ ->
+        val old = startOver(gate)
+        finishRestart(gate, store, run)
+        mainClock.advanceTimeBy(64)
+        val outgoing = motionTag("hp").fetchSemanticsNode().id == old
+        val word = if (outgoing) run.stage.words.first().word else
+            runBlocking { checkNotNull(store.bloom()).run.stage.words.first().word }
+        motionTrace(word)
+        mainClock.advanceTimeByFrame()
+        val immediate = beats.count { it == Beat.Miss }
+        waitUntil("The traced word has a verdict", 5_000) {
+            runOnUiThread { mainClock.scheduler.runCurrent() }
+            Beat.Miss in beats || Beat.Grid in beats
+        }
+        mainClock.advanceTimeBy(600)
+        val score = runBlocking { store.bloom() }?.run?.score
+        assertTrue("An exit trace needs an immediate Miss on the old board: old=$outgoing, beats=$beats, score=$score",
+            outgoing && immediate == 1 && score == 0)
+    }
+
+    @Test fun aSecondStartOverDuringExitCannotSaveAnotherSeed() = gatedBoard { run, store, _, gate, _ ->
+        val old = startOver(gate)
+        f101Tap("game-menu")
+        val seed = finishRestart(gate, store, run)
+        val ids = mutableListOf<Int>()
+        repeat(45) { frame ->
+            mainClock.advanceTimeByFrame()
+            ids += motionTag("hp").fetchSemanticsNode().id
+            if (frame == 3) motionTag("menu-restart").performClick()
+        }
+        val saved = runBlocking { store.bloom() }?.run?.seed
+        assertTrue("A second Start over must not interrupt the exit or replace seed $seed: saved=$saved, HUDs=$ids",
+            ids[3] == old && ids.last() != old && ids.dropWhile { it == old }.all { it == ids.last() } &&
+                saved == seed && store.bloomScores().size == 1)
+    }
+
+    @Test fun playAgainDoesNotReplayTheWinOrDelayTheNewBoard() = gatedBoard(result = true) { run, store, beats, gate, _ ->
+        assertEquals(1, beats.count { it == Beat.Win })
+        f101Tap("bloom-again")
+        awaitWrite(gate)
+        val outgoing = onAllNodesWithTag("hp", useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()?.id
+        finishRestart(gate, store, run)
+        repeat(20) { frame ->
+            mainClock.advanceTimeByFrame()
+            motionTag("bloom-result").assertDoesNotExist()
+            if (frame >= 1) assertTrue("Play again must enter the new board within two frames",
+                motionTag("hp").fetchSemanticsNode().id != outgoing)
+        }
+        assertEquals("Play again must not replay the personal best", 1, beats.count { it == Beat.Win })
+    }
+
+    @Test fun traceBehindExpiryGetsItsOwnMissAndShakeBeforeTheResult() = gatedBoard(record = true) { run, store, beats, gate, time ->
+        mainClock.autoAdvance = false
+        time.addAndGet(run.msUntilEmpty() + 1)
+        mainClock.advanceTimeBy(500)
+        awaitWrite(gate)
+        val word = run.stage.words.first().word
+        motionTrace(word)
+        gate.release.countDown()
+        waitUntil("The expiry tick has committed", 5_000) {
+            runOnUiThread { mainClock.scheduler.runCurrent() }
+            runBlocking { store.bloom() }?.run?.ended != null
+        }
+        val centers = mutableListOf<Float>()
+        repeat(10) {
+            mainClock.advanceTimeByFrame()
+            motionTag("wheel").assertExists()
+            onAllNodes(hasText(word.uppercase()), useUnmergedTree = true).fetchSemanticsNodes()
+                .singleOrNull()?.let { centers += it.boundsInRoot.center.x }
+        }
+        val misses = beats.count { it == Beat.Miss }
+        assertTrue("Expiry and the queued trace need separate Miss beats and a shaking word: misses=$misses, x=$centers",
+            misses == 2 && centers.size >= 3 && centers.max() - centers.min() > 2f)
+    }
+
+    @Test fun queuedHintKeepsItsHpFeedbackWhileStartOverIsSaving() = queuedHintThenStartOver()
+
+    @Test fun queuedHintShowsItsChargeWhenStartOverFinishesBetweenFrames() = queuedHintThenStartOver(instantRestart = true)
+
+    @Test fun theFreshHudCannotInheritPointsOrHpFromQueuedInputs() =
+        queuedHintThenStartOver(instantRestart = true, score = true)
+
+    private fun queuedHintThenStartOver(instantRestart: Boolean = false, score: Boolean = false) = f101Window { prefs ->
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        val start = 1_800_000_000_000L
+        val stamp = Stamp(start, start, 1)
+        val run = BloomRun.start(engine, start, start)
+        val restartSave = BloomSubmitShadow.Gate("")
+        val store = ProgressStore(prefs, bloomPrefs = delayedWrite(prefs, restartSave))
         runBlocking { store.saveBloom(BloomSave(run, stamp), false, confirmed = null) }
         val beats = CopyOnWriteArrayList<Beat>()
         setContent {
@@ -91,13 +407,16 @@ class F111BloomTraceTest {
             val ink = pixels[8, y]
             return (8 until pixels.width).first { pixels[it, y] != ink }
         }
-        val miss = run.stage.wheel.take(2)
-        val heldTrace = BloomSubmitShadow.Gate(miss)
+        val slot = if (score) run.stage.words.first { word ->
+            run.stage.words.any { other -> other.cells().any { it !in word.cells() } }
+        } else null
+        val heldTrace = BloomSubmitShadow.Gate(slot?.word ?: run.stage.wheel.take(2))
         BloomSubmitShadow.gate = heldTrace
         try {
-            motionTrace(miss)
+            motionTrace(heldTrace.word)
             waitUntil("The trace holds the queue", 5_000) { heldTrace.entered.count == 0L }
-            val cell = f101Letters().entries.first { it.value.isEmpty() }.key
+            val occupied = slot?.cells().orEmpty().map { "cell:${it.r}:${it.c}" }
+            val cell = f101Letters().entries.first { it.value.isEmpty() && it.key !in occupied }.key
             f101Tap("hint")
             f101Tap(cell)
             f101Tap("game-menu")
@@ -109,13 +428,24 @@ class F111BloomTraceTest {
                 runOnUiThread { mainClock.scheduler.runCurrent() }
                 Beat.Hint in beats && restartSave.entered.count == 0L
             }
-            if (instantRestart) {
-                restartSave.release.countDown()
-                waitUntil("Start over saved before the next display frame", 5_000) {
-                    runOnUiThread { mainClock.scheduler.runCurrent() }
-                    runBlocking { store.bloom() }?.run?.seed == start + 1
+            val old = motionTag("hp").fetchSemanticsNode().id
+            if (instantRestart) assertEquals(start + 1, finishRestart(restartSave, store, run))
+            if (score) {
+                assertTrue(Beat.Grid in beats)
+                repeat(36) {
+                    mainClock.advanceTimeByFrame()
+                    val bar = motionTag("hp").fetchSemanticsNode()
+                    if (bar.id != old) {
+                        val labels = onAllNodes(hasText("%", substring = true) or hasText("+", substring = true),
+                            useUnmergedTree = true).fetchSemanticsNodes().flatMap(::f101Labels)
+                            .filter { it.startsWith("+") || it.startsWith("−") }
+                        assertTrue("No old HP or points on the first fresh frame: $labels", labels.isEmpty())
+                        val hp = bar.config[SemanticsProperties.ProgressBarRangeInfo].current
+                        assertEquals("The first fresh bar starts at its own HP", bar.size.width * hp, fillWidth().toFloat(), 3f)
+                        return@f101Window
+                    }
                 }
-                runOnUiThread { mainClock.scheduler.runCurrent() }
+                throw AssertionError("The queued awards must give way to a fresh HUD")
             }
             val charge = "−" + NumberFormat.getPercentInstance(requireNotNull(activity)
                 .resources.configuration.locales[0]).format(.1875)
