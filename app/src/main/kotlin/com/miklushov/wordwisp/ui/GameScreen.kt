@@ -1059,8 +1059,9 @@ internal fun PlayGame(
                 if (words.isEmpty()) return
                 val shown = words.flatMap { wordCells[it] }
                 // A moving camera carries the cells from here to their resting places.
+                // The wheel is no longer needed once every word is found, so the card may cover it (tutorial's last step).
                 feedback(definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
-                    playBounds, shown.map { bounds(it, currentCamera) }), 0)
+                    playBounds.takeUnless { demoWord != null && found.names.size == total }, shown.map { bounds(it, currentCamera) }), 0)
             }
             Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
                 flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,

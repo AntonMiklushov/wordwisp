@@ -627,7 +627,8 @@ small card with the word and a short definition in the board's language; a
 crossing shows each found word through it, never an unfound one. Every listed
 bonus word opens the same card; one without a definition says so. The card leaves the word
 and the wheel visible and closes on any tap, Back, a trace, a solve or the
-menu. The texts are bundled and read only on demand.
+menu. The one exception: on the tutorial's last step, once every word is
+found, the card may cover the wheel. The texts are bundled and read only on demand.
 
 ## Accessibility
 
