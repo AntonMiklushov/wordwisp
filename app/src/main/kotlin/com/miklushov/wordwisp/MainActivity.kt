@@ -133,10 +133,12 @@ internal data class GameProgress(
     }
 }
 
+private val keepsHint = Regex("progress:(daily|replay):.+")
+
 // Only the chosen Daily letter survives a restart. The player cannot buy another
 // choice by resetting the board, closing the process or reopening it in the archive.
 private fun SharedPreferences.Editor.resetDraft(name: String, previous: Any?) {
-    val saved = if (name.removePrefix("ru:").startsWith("progress:daily:") && previous is String)
+    val saved = if (keepsHint.matches(name.removePrefix("ru:")) && previous is String)
         runCatching { GameProgress.decode(previous) }.getOrNull() else null
     if (saved == null || saved.hinted.isEmpty()) remove(name)
     else putString(name, GameProgress(saved.hinted, saved.hinted).encode())
@@ -153,7 +155,7 @@ internal fun weekdayTier(day: Int) = weekdayTiers[day % 7]
 internal fun dailyId(day: Int, tier: Tier) = if (tier == weekdayTier(day)) "$day" else "$day:${tier.name}"
 
 private val boardRoute = Tier.entries.joinToString("|", "(", ")") { it.name }.let { tier ->
-    Regex("home|tutorial|bloom|custom|archive|stats|settings|about|notices|(daily|preview|archive):\\d{1,9}(:$tier)?|endless:$tier:\\d{1,9}|custom:.+")
+    Regex("home|tutorial|bloom|custom|archive|stats|settings|about|notices|(daily|preview|replay|archive):\\d{1,9}(:$tier)?|endless:$tier:\\d{1,9}|custom:.+")
 }
 
 internal data class DailyStats(val played: Int, val completed: Int)
@@ -433,7 +435,22 @@ internal class ProgressStore(
         return board(key, before = before, chaotic = chaotic) { engine.endless(tier, index, endlessSalt(), chaotic) }
     }
     /** A Daily is made once, stored under [key] and kept: what was seen never changes. */
-    suspend fun daily(engine: Engine, tier: Tier, day: Int, key: String) = board(key) { engine.daily(tier, day) }
+    // A replay starts from the stored Daily, which it only reads.
+    suspend fun daily(engine: Engine, tier: Tier, day: Int, key: String) = board(key) {
+        key.takeIf { it.startsWith("replay:") }?.let { level("daily:" + it.removePrefix("replay:")) } ?: engine.daily(tier, day)
+    }
+
+    /** Opening a replay: replays outside this week go, and a finished one starts over. The only place that removes them. */
+    fun openReplay(key: String, today: Int) = inSession {
+        val week = today - today % 7..today
+        val edit = prefs.edit()
+        for (name in prefs.all.keys) {
+            val day = replayKey.matchEntire(name)?.groupValues?.get(1)?.toInt()
+            if (day != null && day !in week) edit.remove(name)
+        }
+        if (result(key) != null) for (field in listOf("progress", "elapsed", "result")) edit.remove(prefKey("$field:$key"))
+        edit.apply()
+    }
     // Locked and released off the caller's thread: a caller that is never resumed must not keep the lock.
     private suspend fun board(key: String, before: () -> Unit = {}, chaotic: Boolean = false, make: () -> Level): Level =
         withContext(Dispatchers.Default) {
@@ -754,6 +771,9 @@ private fun SharedPreferences.Editor.commitOrRestore(
     return false
 }
 
+private val replayKey = Tier.entries.joinToString("|") { it.name }.let { tiers ->
+    Regex("(?:ru:)?(?:level|progress|elapsed|result):replay:(\\d{1,9})(?::(?:$tiers))?")
+}
 private val dailyResult = Regex("""result:daily:((\d+)(?::[A-Z]+)?)""")
 
 private fun <T> JSONArray.items(read: JSONArray.(Int) -> T) = List(length()) { read(it) }
@@ -771,7 +791,9 @@ private fun json(vararg values: Any?) = JSONArray(values.asList())
 // The version is the last field of an encoded level; 0.6.5 wrote none.
 private fun JSONArray.currentVersion() = optInt(9) == GEN_VERSION
 // From 0.7.0 (generator 2) a stored Daily is the player's puzzle for good, whatever generator comes later.
-private fun JSONArray.keptFor(key: String) = currentVersion() || (key.startsWith("daily:") && optInt(9) >= 2)
+// Its replay too: a regenerated one would give a second hint.
+private fun JSONArray.keptFor(key: String) =
+    currentVersion() || ((key.startsWith("daily:") || key.startsWith("replay:")) && optInt(9) >= 2)
 internal fun JSONArray.level() = Level(Tier.valueOf(getString(0)), getString(1), getString(2), getJSONArray(3).placedWords(),
     getJSONArray(4).cells(), getJSONArray(5).ints(), getDouble(6), getInt(7), getInt(8))
 // A board made in chaotic mode carries one more field; every other board is encoded as before.

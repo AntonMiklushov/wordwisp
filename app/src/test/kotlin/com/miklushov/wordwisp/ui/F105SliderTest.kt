@@ -31,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class F105SliderTest {
-    @Test fun aFastDragTicksEachCrossedStopBeforeRelease() = f101Window {
+    @Test fun aFastDragTicksOnlyTheLandingStopBeforeRelease() = f101Window {
         val ticks = mutableListOf<Int>()
         setContent {
             CompositionLocalProvider(LocalFeedback provides { beat, index ->
@@ -48,8 +48,8 @@ class F105SliderTest {
         }
         val crossed = runOnIdle { ticks.toList() }
         slider.performTouchInput { up() }
-        assertEquals("A drag spanning the full track requests a tick for each crossed stop",
-            listOf(1, 2, 3), crossed)
+        assertEquals("A drag spanning the full track requests only the landing stop",
+            listOf(3), crossed)
     }
 
     @Test

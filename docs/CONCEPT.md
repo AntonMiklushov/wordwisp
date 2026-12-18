@@ -74,6 +74,11 @@ Controls besides tracing:
 - The archive lists past days at the chosen difficulty and marks days solved
   only at another one. Archive solves count in Played, Completed, and solve
   times.
+- Home offers every day of the current week from Monday through today, also on
+  a first launch. Today is the counted Daily; an earlier day is a replay: the
+  same puzzle (the stored one, else generated), with its own hint and progress.
+  It changes no count, time, calendar or archive state, and says so. Playing a
+  finished replay starts it over; replays of other weeks are removed then.
 - Results of 0.6.5 belong to the difficulty their weekday had then (Monday
   and Tuesday Easy, Wednesday and Thursday Medium, Friday and Saturday Hard,
   Sunday Expert) and open as finished.
@@ -561,7 +566,10 @@ Candidate metrics, to be tuned against levels the owner rates:
 ## Screens
 
 - **Home:** the W mark of drops, the daily card (number,
-  weekday, silhouette, week), two equal tiles for Endless (level of the
+  weekday, silhouette, a picker of this week's days, Play; an earlier day's
+  weekday line says it is not counted, and the title and silhouette start the
+  shown day too; in portrait the silhouette takes the height left, so the
+  bottom row stays on screen), two equal tiles for Endless (level of the
   chosen tier) and Bloom (best score), the difficulty slider, and a row of
   round buttons: Custom grid, Archive, Stats, Settings. Wide windows put the
   Daily in the left column. The slider is one saved value for both
