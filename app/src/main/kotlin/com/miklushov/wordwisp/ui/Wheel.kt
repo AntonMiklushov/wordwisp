@@ -312,7 +312,7 @@ internal fun PlayArea(
                 for ((trail, link) in chain) {
                     val discReach = link.reach.value.coerceIn(0f, 1f)
                     val slots = trail.slots
-                    val positions = if (trail.letters == letters) drawnCenters else List(link.pitches) { position(it.toFloat() / link.pitches) }
+                    val positions = link.places ?: if (trail.letters == letters) drawnCenters else List(link.pitches) { position(it.toFloat() / link.pitches) }
                     val target = positions[slots.last()]
                     val parent = trail.parent
                     val previous = discs[parent]
@@ -457,6 +457,7 @@ internal fun PlayArea(
                 clearTrace()
                 dismissed = null
                 shuffling = true
+                for (link in trails.values + retaken.map { it.second }) link.places = link.places ?: drawnCenters
                 order = next
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     // The first tick is the press's answer, so it is sent within the press.
@@ -735,6 +736,8 @@ private class TrailLink(val pitches: Int) {
     var radiusAtSlot = 0f
     var releasedLinks = 0
     var waitUntil = 0f
+    // Where the slots were drawn when Shuffle renamed them; the released discs retract there.
+    var places: List<Offset>? = null
 }
 
 // The offset is from the tip, so the released tail travels with it.
