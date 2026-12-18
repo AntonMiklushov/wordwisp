@@ -3,8 +3,6 @@ package com.miklushov.wordwisp.ui
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,7 +21,6 @@ import com.miklushov.wordwisp.dailyId
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.readEngine
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,23 +34,30 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "en-rUS-w320dp-h900dp-port-notnight-mdpi")
 class F129DailyTest {
-    @Test fun todayDotKeepsItsRingAndShowsASolveInAnotherTier() = runAndroidComposeUiTest<ComponentActivity> {
-        showHome(solvedSeconds = 25, priorSolve = true)
-        mainClock.advanceTimeBy(300)
-        val pixels = onRoot().captureToImage().toPixelMap()
-        val dots = motionTag("week").fetchSemanticsNode().children
-        val earlierBounds = dots[1].boundsInRoot
-        val today = dots[2]
-        val todayBounds = today.boundsInRoot
-        val state = today.config[SemanticsProperties.StateDescription]
-        val ring = pixels.contrastAt(todayBounds, 0f)
-        val earlierRing = pixels.contrastAt(earlierBounds, 0f)
-        val fill = pixels.contrastAt(todayBounds, .75f)
-        val earlierFill = pixels.contrastAt(earlierBounds, .75f)
-        assertTrue("Today's ring should remain visible: ring=$ring, earlier=$earlierRing", ring > earlierRing + .1f)
-        assertTrue("Hard solved, Medium selected: today's state='$state', fill=$fill, solved fill=$earlierFill",
-            state.contains(RuntimeEnvironment.getApplication().getString(R.string.solved_state), ignoreCase = true) &&
-                earlierFill > .1f && fill >= earlierFill * .75f)
+    @Test fun todayDotKeepsItsRingAndShowsASolveInAnotherTier() {
+        for (theme in listOf("light", "dark")) runAndroidComposeUiTest<ComponentActivity> {
+            showHome(solvedSeconds = 25, priorSolve = true, theme = theme)
+            mainClock.advanceTimeBy(300)
+            val pixels = onRoot().captureToImage().toPixelMap()
+            val days = (7..9).map { motionTag("day:$it").fetchSemanticsNode() }
+            val state = days.last().config[SemanticsProperties.StateDescription]
+            assertTrue("$theme Hard solved, Medium selected: $state",
+                state.contains(RuntimeEnvironment.getApplication().getString(R.string.solved_state), ignoreCase = true))
+            // At mdpi sample the outline against its gap, and each mark against its own fill.
+            fun contrast(day: Int, x: Int, y: Int, backgroundX: Int): Float {
+                val bounds = days[day].boundsInRoot
+                val left = bounds.left.toInt()
+                val row = bounds.top.toInt() + y
+                val a = pixels[left + x, row]
+                val b = pixels[left + backgroundX, row]
+                return abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue)
+            }
+            val rings = days.indices.map { contrast(it, 2, 24, 4) }
+            val dots = days.indices.map { contrast(it, 24, 37, 17) }
+            assertTrue("$theme today needs a distinct outline: $rings", rings[2] > maxOf(rings[0], rings[1]) + .1f)
+            assertTrue("$theme missed, solved and solved today marks: $dots",
+                dots[1] > dots[0] + .1f && dots[2] >= dots[1] * .75f)
+        }
     }
 
     @Test fun longSolveTimeKeepsTheCardAndSliderStillAt320Dp() = runAndroidComposeUiTest<ComponentActivity> {
@@ -73,7 +77,7 @@ class F129DailyTest {
             beforeCard == afterCard && beforeSlider == afterSlider)
     }
 
-    private fun AndroidComposeUiTest<ComponentActivity>.showHome(solvedSeconds: Int, priorSolve: Boolean = false, fontScale: Float = 1f) {
+    private fun AndroidComposeUiTest<ComponentActivity>.showHome(solvedSeconds: Int, priorSolve: Boolean = false, fontScale: Float = 1f, theme: String = "light") {
         val app = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences("f129-home", Context.MODE_PRIVATE)
         val day = 9
@@ -82,7 +86,7 @@ class F129DailyTest {
         if (priorSolve) editor.putString("result:daily:${dailyId(day - 1, Tier.EASY)}", "[24,1]")
         check(editor.commit())
         val store = ProgressStore(prefs)
-        store.saveSettings(GameSettings(theme = "light", sound = false, haptics = false))
+        store.saveSettings(GameSettings(theme = theme, sound = false, haptics = false))
         store.saveDifficulty(Tier.MEDIUM)
         val engine = app.assets.readEngine("en")
         for (tier in listOf(Tier.MEDIUM, Tier.HARD)) {
@@ -94,13 +98,5 @@ class F129DailyTest {
             }
         }
         waitForIdle()
-    }
-
-    private fun PixelMap.contrastAt(dot: Rect, fraction: Float): Float {
-        val left = dot.left.roundToInt()
-        val top = dot.top.roundToInt()
-        val background = this[left, top]
-        val pixel = this[left + (fraction * dot.width).toInt(), top + (dot.height / 2).toInt()]
-        return abs(pixel.red - background.red) + abs(pixel.green - background.green) + abs(pixel.blue - background.blue)
     }
 }
