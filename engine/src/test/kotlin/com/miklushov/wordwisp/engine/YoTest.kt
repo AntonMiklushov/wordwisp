@@ -62,4 +62,23 @@ class YoTest {
             assertEquals(boards(yoEngine()), boards(yoEngine()))
         }
     }
+
+    @Test fun corruptMarkCannotSilentlyDeleteAWord() {
+        val bytes = asset("ru/yo.bin")
+        assertTrue(yoEngine().accepts("аистёнка"))
+        bytes[20836] = 0 // First mark, no spelling left
+        val bad = runCatching { Engine(asset("ru/lexicon.bin"), asset("ru/yo-certified.bin"), bytes) }.getOrNull()
+        if (bad != null) fail("Loaded zero mark, accepts аистёнка = " + bad.accepts("аистёнка"))
+    }
+
+    @Test fun truncatedYoCertificateCannotDropChaos() {
+        val bytes = asset("ru/yo-certified.bin")
+        val input = readAsset(bytes, "WWCR")
+        repeat(4) { input.skipBytes(3 * input.readUnsignedShort()) }
+        val prefix = bytes.copyOf(bytes.size - input.available() + 4)
+        assertTrue(prefix.size < bytes.size)
+        assertThrows("Loaded ${prefix.size} of ${bytes.size} bytes", Exception::class.java) {
+            Engine(asset("ru/lexicon.bin"), prefix, asset("ru/yo.bin"))
+        }
+    }
 }
