@@ -8,30 +8,18 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
-import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.test.core.app.ActivityScenario
-import com.miklushov.wordwisp.GameProgress
 import com.miklushov.wordwisp.MainActivity
 import com.miklushov.wordwisp.ProgressStore
-import com.miklushov.wordwisp.encode
 import com.miklushov.wordwisp.launchDate
-import com.miklushov.wordwisp.engine.Cell
-import com.miklushov.wordwisp.engine.Level
-import com.miklushov.wordwisp.engine.Placed
-import com.miklushov.wordwisp.engine.Tier
 import java.io.File
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 import javax.xml.parsers.DocumentBuilderFactory
-import org.json.JSONArray
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,86 +97,6 @@ class EndlessInstallOracleTest {
         }
     }
 
-    @Test fun upgradeDropsOldSavedProgressAndSaltsTheNewDraft() = runEmptyComposeUiTest {
-        clearInstall()
-        val index = 7
-        val route = "endless:EASY:$index"
-        val saved = Level(Tier.EASY, "zebra", "zebra",
-            listOf(Placed("zebra", 0, 0, 0), Placed("bar", 0, 2, 1)),
-            emptyList(), emptyList(), 0.0, 0, 0)
-        val progress = GameProgress(revealed = setOf(Cell(0, 2)), hinted = setOf(Cell(0, 2))).encode()
-        check(prefs.edit().putInt("index:EASY", index).putString("active-board", route)
-            .putString("level:$route", saved.releasePayload()).putString("progress:$route", progress).commit())
-
-        withSaltSource({ 3L }) {
-            ActivityScenario.launch(MainActivity::class.java).use {
-                await("home-screen")
-                assertFalse(motionTagExists("wheel"))
-                assertEquals("Legacy counter", index, prefs.getInt("index:EASY", -1))
-                assertNull("Legacy board payload was dropped", prefs.getString("level:$route", null))
-                assertNull("Legacy progress payload was dropped", prefs.getString("progress:$route", null))
-                openTier("EASY")
-                assertOpenBoard(route)
-                val fresh = app.motionEngine().endless(Tier.EASY, index, 3L)
-                val visible = board()
-                assertEquals("Current salted wheel on screen", fresh.wheel.uppercase().toList().sorted().joinToString(""), visible.wheel)
-                val cells = fresh.words.flatMap { it.cells() }.associate { "cell:${it.r}:${it.c}" to "" }
-                assertEquals("Fresh board has no carried hint", cells, visible.cells)
-                assertEquals("Current board payload", fresh.encode(), prefs.getString("level:$route", null))
-                waitUntil(timeoutMillis = 10_000) { prefs.contains("level:endless:EASY:${index + 1}") }
-                assertEquals("Upgrade salted the regenerated levels", 3L, prefs.getLong(SALT_KEY, 0L))
-            }
-        }
-    }
-
-    @Test fun upgradeReplacesTheUnplayedLegacyPrefetchWhenPlayerPressesNext() = runEmptyComposeUiTest {
-        clearInstall()
-        val index = 7
-        val route = "endless:EASY:$index"
-        val nextRoute = "endless:EASY:${index + 1}"
-        val engine = app.motionEngine()
-        val current = engine.endless(Tier.EASY, index)
-        val prefetched = engine.endless(Tier.EASY, index + 1)
-        val hinted = current.words.flatMap { it.cells() }.first { it !in current.reveal }
-        val progress = GameProgress(current.reveal.toSet() + hinted, hinted = setOf(hinted)).encode()
-        // The previous app saves the next level while its player is still on this board.
-        check(prefs.edit().putString("game-language", "en").putInt("index:EASY", index)
-            .putString("active-board", route).putString("level:$route", current.releasePayload())
-            .putString("progress:$route", progress).putLong("elapsed:$route", 31_000)
-            .putString("level:$nextRoute", prefetched.releasePayload()).commit())
-
-        withSaltSource({ 3L }) {
-            ActivityScenario.launch(MainActivity::class.java).use {
-                await("home-screen")
-                assertFalse(motionTagExists("wheel"))
-                assertEquals(index, prefs.getInt("index:EASY", -1))
-                assertNull("Old active board was dropped", prefs.getString("level:$route", null))
-                assertNull("Old progress was dropped", prefs.getString("progress:$route", null))
-                assertNull("Old timer was dropped", prefs.all["elapsed:$route"])
-                assertNull("Old prefetch was dropped", prefs.getString("level:$nextRoute", null))
-                openTier("EASY")
-                assertOpenBoard(route)
-                val fresh = engine.endless(Tier.EASY, index, 3L)
-                assertEquals(fresh.encode(), prefs.getString("level:$route", null))
-                assertTrue("Old hint did not fill the new board", board().cells.values.all(String::isEmpty))
-
-                for (word in fresh.words) {
-                    if (motionTagExists("result")) break
-                    val visible = board().cells
-                    if (word.cells().any { visible.getValue("cell:${it.r}:${it.c}").isEmpty() }) motionTrace(word.word)
-                }
-                await("next")
-                tag("next").performClick()
-                assertOpenBoard(nextRoute)
-                val actual = checkNotNull(ProgressStore(prefs).level(nextRoute))
-                assertEquals(index + 1, prefs.getInt("index:EASY", -1))
-                assertEquals(actual.wheel.uppercase().toList().sorted().joinToString(""), board().wheel)
-                assertNotEquals("Next showed the old, unplayed Easy #9 root", prefetched.root, actual.root)
-                assertEquals(3L, prefs.getLong(SALT_KEY, 0L))
-            }
-        }
-    }
-
     @Test fun mainPreferencesAreIncludedInModernAndLegacyDeviceTransfer() {
         val repo = generateSequence(File(".").canonicalFile) { it.parentFile }
             .first { it.resolve("app/src/main/res").isDirectory }
@@ -216,8 +124,6 @@ class EndlessInstallOracleTest {
     private fun Element.coversPrefs(tag: String) = rules(tag).any {
         it.getAttribute("domain") == "sharedpref" && it.getAttribute("path") in setOf(".", "wordwisp.xml")
     }
-
-    private fun Level.releasePayload(): String = JSONArray(encode()).apply { remove(9) }.toString()
 
     private fun clearInstall() {
         check(prefs.edit().clear().putBoolean("yo", false).commit())

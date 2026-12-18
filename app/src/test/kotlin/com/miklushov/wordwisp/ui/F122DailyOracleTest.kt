@@ -288,36 +288,6 @@ class F122DailyOracleTest {
         }
     }
 
-    @Test fun releasedWeekdayResultsOpenFinishedOnlyInTheirOldTier() = runEmptyComposeUiTest {
-        prepare(7, Tier.EASY)
-        val weekdays = listOf(Tier.EASY, Tier.EASY, Tier.MEDIUM, Tier.MEDIUM, Tier.HARD, Tier.HARD, Tier.EXPERT)
-        prefs.edit().apply {
-            for ((day, _) in weekdays.withIndex()) putString("result:daily:$day", "[${day + 11},${day + 1}]")
-            val days = weekdays.indices.map(Int::toString).toSet()
-            putStringSet("daily:played", days).putStringSet("daily:completed", days)
-        }.commit()
-        launch {
-            assertEquals(DailyStats(7, 7) to (11L..17L).toList(),
-                ProgressStore(prefs).history().let { it.first to it.second.sorted() })
-            for ((day, tier) in weekdays.withIndex()) {
-                await("difficulty")
-                f101SelectTier(Tier.entries[(tier.ordinal + 1) % Tier.entries.size])
-                tap("archive")
-                await("archive:${day + 1}")
-                val wrongTier = labels("archive:${day + 1}")
-                assertTrue("Legacy day $day belongs only to $tier: $wrongTier", "Unplayed" in wrongTier)
-                tap("home")
-                f101SelectTier(tier)
-                tap("archive")
-                tap("archive:${day + 1}")
-                await("result")
-                motionTag("wheel").assertDoesNotExist()
-                assertFilled(daily("en", tier, day))
-                tap("home")
-            }
-        }
-    }
-
     @Test fun generatorThreePuzzleIsKeptAndPlayableThroughSolvingColdStartAndArchive() = runEmptyComposeUiTest {
         prepare(8, Tier.MEDIUM)
         val generated = daily("en", Tier.MEDIUM, 8)

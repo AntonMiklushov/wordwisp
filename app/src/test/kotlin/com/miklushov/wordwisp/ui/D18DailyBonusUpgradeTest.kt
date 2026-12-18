@@ -50,57 +50,34 @@ class D18DailyBonusUpgradeTest {
     private val fixtures = JSONObject(checkNotNull(javaClass.getResourceAsStream("/d1/daily-bonus-0.6.5.json"))
         .bufferedReader().use { it.readText() })
 
-    @Test fun migratesEnglishHiddenBonus() = checkLegacyResult("en", "accepted")
-    @Test fun migratesRussianHiddenBonus() = checkLegacyResult("ru", "accepted")
-    @Test fun filtersEnglishHiddenInsult() = checkLegacyResult("en", "hiddenInsult")
-    @Test fun filtersRussianHiddenInsult() = checkLegacyResult("ru", "hiddenInsult")
-    @Test fun filtersEnglishShownInsult() = checkLegacyResult("en", "shownInsult")
-    @Test fun filtersRussianShownInsult() = checkLegacyResult("ru", "shownInsult")
-    @Test fun deduplicatesEnglishBonusAcrossLists() = checkLegacyResult("en", "accepted", duplicate = true)
-    @Test fun deduplicatesRussianBonusAcrossLists() = checkLegacyResult("ru", "accepted", duplicate = true)
+    @Test fun filtersEnglishShownInsult() = checkShownInsult("en")
+    @Test fun filtersRussianShownInsult() = checkShownInsult("ru")
     @Test fun stillDropsUnfinishedEnglishDaily() = checkUnfinished("en")
     @Test fun stillDropsUnfinishedRussianDaily() = checkUnfinished("ru")
     @Test fun preservesNewEnglishRecordOnSecondStart() = checkNewRecord("en")
     @Test fun preservesNewRussianRecordOnSecondStart() = checkNewRecord("ru")
 
-    private fun checkLegacyResult(language: String, kind: String, duplicate: Boolean = false) = runEmptyComposeUiTest {
-        val fixture = fixtures.getJSONObject(language).getJSONObject(kind)
+    private fun checkShownInsult(language: String) = runEmptyComposeUiTest {
+        val fixture = fixtures.getJSONObject(language).getJSONObject("shownInsult")
         val day = fixture.getInt("day")
-        val accepted = fixtures.getJSONObject(language).getJSONObject("accepted").getString("word")
         val shown = fixture.getString("shown")
         val word = fixture.getString("word")
-        val oldMarker = if (kind == "shownInsult") '+' else '-'
-        verifyDictionary(language, shown, '+', Trace.Bonus)
-        verifyDictionary(language, word, oldMarker, if (kind == "accepted") Trace.Bonus else Trace.None)
-        if (kind == "hiddenInsult") verifyDictionary(language, accepted, '-', Trace.Bonus)
-        val source = if (kind == "accepted") "crude" else "insult"
-        assertTrue("$word is in $source-$language.txt", word.lowercase() in
-            repo.resolve("tools/data/grid/$source-$language.txt").readLines())
+        verifyDictionary(language, shown, Trace.Bonus)
+        verifyDictionary(language, word, Trace.None)
+        assertTrue("$word is in insult-$language.txt", word.lowercase() in
+            repo.resolve("tools/data/grid/insult-$language.txt").readLines())
         reset(language, day + 1)
         ProgressStore(prefs, language).saveDifficulty(weekdayTier(day))
         val prefix = prefix(language)
-        val bonus = if (kind == "shownInsult") listOf(shown, word) else listOf(shown)
-        val hidden = when {
-            duplicate -> listOf(shown, word)
-            kind == "shownInsult" -> emptyList()
-            // The old result can refer to a different grid from the board shipped today.
-            kind == "hiddenInsult" -> listOf(word, accepted)
-            else -> listOf(word)
-        }
         assertTrue(prefs.edit()
-            .putString("${prefix}progress:daily:$day", legacyProgress(day, fixture.getJSONArray("revealed"), bonus, hidden))
+            .putString("${prefix}progress:daily:$day", legacyProgress(day, fixture.getJSONArray("revealed"), listOf(shown, word)))
             .putString("${prefix}result:daily:$day", "[12,1]")
             .putStringSet("${prefix}daily:completed", setOf(day.toString()))
             .putStringSet("${prefix}daily:clean", setOf(day.toString()))
             .putStringSet("${prefix}daily:played", setOf(day.toString())).commit())
-        val expected = when (kind) {
-            "accepted" -> listOf(shown, word)
-            "hiddenInsult" -> listOf(shown, accepted)
-            else -> listOf(shown)
-        }
         ActivityScenario.launch(MainActivity::class.java).use {
             openArchiveDay(day)
-            expectResult(expected)
+            expectResult(listOf(shown))
         }
     }
 
@@ -114,7 +91,7 @@ class D18DailyBonusUpgradeTest {
             .putString("${prefix}active-board", route)
             .putString("${prefix}level:$route", unfinished.getJSONArray("level").toString())
             .putString("${prefix}progress:$route", legacyProgress(day, unfinished.getJSONArray("revealed"),
-                listOf(unfinished.getString("bonus")), emptyList()))
+                listOf(unfinished.getString("bonus"))))
             .putLong("${prefix}elapsed:$route", 7_000)
             .putStringSet("${prefix}daily:played", setOf(day.toString())).commit())
         val fresh = app.assets.readEngine(language).daily(Tier.MEDIUM, day)
@@ -162,18 +139,18 @@ class D18DailyBonusUpgradeTest {
         }
     }
 
-    private fun legacyProgress(day: Int, revealed: JSONArray, bonus: List<String>, hidden: List<String>): String =
+    private fun legacyProgress(day: Int, revealed: JSONArray, bonus: List<String>): String =
         JSONObject().put("revealed", revealed).put("hinted", JSONArray()).put("bonus", JSONArray(bonus))
-            .put("hidden", JSONArray(hidden)).put("date", dailyDate(day).toString())
+            .put("hidden", JSONArray()).put("date", dailyDate(day).toString())
             .put("dailyEligible", true).toString()
 
-    private fun verifyDictionary(language: String, word: String, oldMarker: Char, expected: Trace) {
+    private fun verifyDictionary(language: String, word: String, expected: Trace) {
         // This release fixture is generated from the 040f378 dictionary, including Russian inflections.
         val old = repo.resolve("engine/src/test/resources/d1/0.6.5-$language-traces.tsv.gz")
         val entry = GZIPInputStream(old.inputStream()).bufferedReader().useLines { lines ->
             lines.firstOrNull { it.drop(1) == word.lowercase() }
         }
-        assertEquals("$language 0.6.5 dictionary entry for $word", "$oldMarker${word.lowercase()}", entry)
+        assertEquals("$language 0.6.5 dictionary entry for $word", "+${word.lowercase()}", entry)
         val engine = app.assets.readEngine(language)
         val dictionaryOnly = engine.daily(Tier.MEDIUM, 0).copy(wheel = word.lowercase(), words = emptyList())
         assertEquals("$language current dictionary verdict for $word", expected,

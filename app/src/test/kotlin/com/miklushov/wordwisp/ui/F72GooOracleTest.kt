@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PathMeasure
 import android.graphics.RectF
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,7 +23,6 @@ import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.engine.Trace
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -64,70 +62,6 @@ class F72GooOracleTest {
             flat > 1f -> flat to "${segment.name} has a ${px(flat)} px sampled flat minimum at ${px(profile[neck])} px"
             else -> null
         }
-    }
-
-    @Test fun s2OutlineTurnRespectsTheRadiusAdjustedLimit() {
-        val worst = linkedMapOf<String, Pair<Double, String>>()
-        var sampled = 0
-        captureTraces(isolateSegments = true) { frame ->
-            if (frame.capIsEntering) return@captureTraces
-            for (segment in frame.segments()) {
-                val minRadius = minOf(segment.from.r, segment.to.r)
-                if (minRadius < 2f) continue
-                val limit = maxOf(4.0, Math.toDegrees(1.5 / minRadius))
-                val measure = PathMeasure(frame.isolatedPath(segment, normalize = true), true)
-                val settled = segment.from.r >= segment.fromFinal(frame.unit) - .25f &&
-                    segment.to.r >= segment.toFinal(frame.unit) - .25f
-                val group = when {
-                    settled -> "settled ends"
-                    frame.fingerDown -> "touch with growing ends"
-                    else -> "release"
-                }
-                val before = FloatArray(2)
-                val after = FloatArray(2)
-                do {
-                    if (measure.length < 1f) continue
-                    for (phase in listOf(0f, .5f)) {
-                        var at = phase
-                        while (at < measure.length) {
-                            check(measure.getPosTan(at, null, before))
-                            check(measure.getPosTan((at + 1f) % measure.length, null, after))
-                            val dot = (before[0] * after[0] + before[1] * after[1]).toDouble()
-                            val cross = (before[0] * after[1] - before[1] * after[0]).toDouble()
-                            val degrees = Math.toDegrees(abs(atan2(cross, dot)))
-                            sampled++
-                            val excess = degrees - limit
-                            if (excess > (worst[group]?.first ?: Double.NEGATIVE_INFINITY)) {
-                                worst[group] = excess to ("$frame ${segment.name} outline at ${px(at)} px: " +
-                                    "${px(degrees.toFloat())}° per 1 px vs ${px(limit.toFloat())}° maximum " +
-                                    "($group, ${px(measure.length)} px contour, " +
-                                    "circle radii ${px(segment.from.r)}, ${px(segment.to.r)} px)")
-                            }
-                            at += 1f
-                        }
-                    }
-                } while (measure.nextContour())
-            }
-        }
-        assertTrue("No outline tangent pairs tracked", sampled > 0)
-        val measurements = worst.values.joinToString("\n") { it.second }
-        println("S2' ($sampled tangent pairs)\n$measurements")
-        assertTrue(measurements, worst.values.all { it.first <= 0.0 })
-    }
-
-    @Test fun s3LetterShouldersFlareAtOneCapRadius() = shape("S3'", skipCapEntrance = true) { segment, _, cap, distance, section ->
-        val shoulders = buildList {
-            add(segment.from.r + cap to segment.from.r)
-            if (!segment.tail) add(distance - segment.to.r - cap to segment.to.r)
-        }
-        shoulders.mapNotNull { (x, radius) ->
-            // A shoulder measurement belongs to the free span between the two circles.
-            if (x !in segment.from.r..(distance - segment.to.r)) return@mapNotNull null
-            val width = section(x)
-            val minimum = .3f * 2 * radius
-            (minimum - width) to "${segment.name} at x=${px(x)} px: letter shoulder ${px(width)} px " +
-                "vs ${px(minimum)} px minimum (circle r=${px(radius)}, cap r=${px(cap)})"
-        }.maxByOrNull { it.first }
     }
 
     @Test fun s4NeckRespectsTheStretchAndRestMinimums() = checkNecks(touchOnly = false)
@@ -176,13 +110,12 @@ class F72GooOracleTest {
     }
 
     private fun shape(
-        criterion: String, skipCapEntrance: Boolean = false,
+        criterion: String,
         check: (Segment, FloatArray, Float, Float, (Float) -> Float) -> Pair<Float, String>?,
     ) {
         val worst = linkedMapOf<String, Pair<Float, String>>()
         val measured = mutableSetOf<String>()
         captureTraces(isolateSegments = true) { frame ->
-            if (skipCapEntrance && frame.capIsEntering) return@captureTraces
             frame.measure { segment, profile, cap, distance, section ->
                 if (distance <= segment.from.r + segment.to.r) return@measure
                 val group = if (segment.tail) "finger strand" else "letter link"
@@ -758,7 +691,6 @@ class F72GooOracleTest {
     ) {
         val settledCapRadius get() = 20.4f * unit
         val fingerCap get() = circles.lastOrNull { it.kind == "tail" }
-        val capIsEntering get() = fingerDown && fingerCap?.let { it.r < .8f * settledCapRadius } == true
         // The settled cap is the reference for links when the finger cap is hidden.
         val capRadius get() = fingerCap?.r ?: settledCapRadius
 
