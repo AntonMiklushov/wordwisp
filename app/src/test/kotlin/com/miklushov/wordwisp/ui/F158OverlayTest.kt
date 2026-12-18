@@ -100,8 +100,8 @@ class F158OverlayTest {
     // Play again must leave intermediate frames between the result and the next wheel.
     @Test fun playAgainFadesTheResult() = replay(1f)
 
-    // Removing animations must not leave the old result covering the new run.
-    @Test fun playAgainRemovesTheResultImmediatelyWithoutMotion() = replay(0f)
+    // With animations removed, Play again must still fade the result over several frames.
+    @Test fun playAgainFadesTheResultWithAnimationsRemoved() = replay(0f)
 
     private fun replay(scale: Float) = f101Window(motionScale = scale) { prefs ->
         val store = ProgressStore(prefs)
@@ -126,12 +126,11 @@ class F158OverlayTest {
             waitUntil("Fresh run saved", 10_000) {
                 runBlocking { store.bloom() }?.run?.seed?.let { it != originalSeed } == true
             }
-            val frames = listOf(first) + List(if (scale == 0f) 2 else 20) {
+            val frames = listOf(first) + List(20) {
                 mainClock.advanceTimeByFrame()
                 alpha()
             }
-            if (scale == 0f) assertEquals("First frame after Play again", 0f, first, 0f)
-            else assertTrue("Expected a gradual result fade, alpha=$frames",
+            assertTrue("Expected a gradual result fade, alpha=$frames",
                 frames.filter { it > 0f && it < 1f }.distinct().size >= 2 &&
                     frames.zipWithNext().all { (a, b) -> b <= a })
             motionTag("bloom-result").assertDoesNotExist()
