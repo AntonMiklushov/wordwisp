@@ -599,7 +599,7 @@ internal class ProgressStore(
 
     /** Ends [visible] outside the screen that leaves, which the caller cannot wait for. */
     fun endBloomLater(clock: () -> Stamp, visible: BloomSave) {
-        bloomCheckpoints.launch { endBloom(clock, visible, onlyIfSaved = true) }
+        bloomCheckpoints.launch { endBloom(clock, visible) }
     }
 
     fun leaveBloom(visible: BloomSave) {
@@ -655,26 +655,26 @@ internal class ProgressStore(
         }
     }
 
-    suspend fun endBloom(
-        clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true, onlyIfSaved: Boolean = false,
-    ) {
+    /** Ends the newest run of [visible]'s seed, shown or saved; false when its score could not be written. */
+    suspend fun endBloom(clock: () -> Stamp, visible: BloomSave? = null, abandon: Boolean = true): Boolean =
         withContext(Dispatchers.IO) {
             bloomWrites.withLock {
                 inSession {
-                    val current = visible ?: savedBloom() ?: return@inSession
-                    if (current.run.ended != null) return@inSession
-                    // A run is recorded once: not again when an earlier end of it has already left the saved run.
-                    if (onlyIfSaved && savedBloom()?.run?.let { it.seed == current.run.seed && it.ended == null } != true)
-                        return@inSession
+                    // A run is recorded once: only while the saved run is still live and, for a board, the same one.
+                    val saved = savedBloom()?.takeIf {
+                        it.run.ended == null && (visible == null || it.run.seed == visible.run.seed)
+                    } ?: return@inSession true
+                    // A word can be on disk before the board shows it, so a tie goes to the saved run.
+                    val current = visible?.takeIf { it.run.at > saved.run.at } ?: saved
+                    if (current.run.ended != null) return@inSession true
                     val stamp = clock()
                     val run = current.run.advance(current.time(stamp))
-                    if (run.ended == null && !abandon) return@inSession
+                    if (run.ended == null && !abandon) return@inSession true
                     val ended = if (run.ended != null) run else run.copy(hp = 0.0, ended = run.at)
-                    writeBloom(current.update(ended, stamp), record = true, consume = abandon)
-                }
+                    writeBloom(current.update(ended, stamp), record = true, consume = abandon) != null
+                } != false
             }
         }
-    }
 
     private fun closeBloom(edit: SharedPreferences.Editor, clock: () -> Stamp, read: (String) -> String?) {
         edit.dropBloom()

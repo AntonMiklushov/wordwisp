@@ -189,6 +189,61 @@ class F152BloomScoreOracleTest {
         }
     }
 
+
+    @Test fun recreationDuringAWordCommitMustNotLoseItsPointsOnQueuedStartOver() = runEmptyComposeUiTest {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("f152-recreate", Context.MODE_PRIVATE)
+        check(prefs.edit().clear().commit())
+        val committed = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val delayed = object : SharedPreferences by prefs {
+            override fun edit(): SharedPreferences.Editor {
+                val real = prefs.edit()
+                return object : SharedPreferences.Editor by real {
+                    override fun putString(key: String, value: String?) = apply { real.putString(key, value) }
+                    override fun commit(): Boolean {
+                        val ok = real.commit()
+                        if (ok && prefs.contains("bloom-confirmed")) {
+                            committed.countDown()
+                            check(release.await(15, TimeUnit.SECONDS))
+                        }
+                        return ok
+                    }
+                }
+            }
+        }
+        val store = ProgressStore(prefs, bloomPrefs = delayed)
+        val engine = app.assets.readEngine("en")
+        seed(store, engine)
+        val run = runBlocking { requireNotNull(store.bloom()).run }
+        val word = run.stage.words.first().word
+        val expected = run.submit(engine, word, stamp.wall).first.score
+        check(expected > run.score)
+        ActivityScenario.launch(ComponentActivity::class.java).use { activity ->
+            fun mount() = activity.onActivity { host ->
+                host.setContent {
+                    BloomScreen(engine, store, { stamp.wall }, { stamp.mono }, { stamp.boot }, home = {}, dismiss = {})
+                }
+            }
+            mount()
+            await("wheel")
+            try {
+                motionTrace(word)
+                waitUntil("Word is on disk", 5_000) { committed.count == 0L }
+                f101Tap("game-menu")
+                f101Tap("menu-restart")
+                waitUntil("Menu closed", 5_000) { !motionTagExists("menu-continue") }
+                activity.recreate()
+            } finally {
+                release.countDown()
+            }
+            waitUntil("Restart recorded the run", 5_000) { prefs.contains("bloom-top") }
+            mount()
+            await("wheel")
+            assertScores(store, listOf(expected))
+        }
+    }
+
     private fun ordinary(
         expected: List<Int> = listOf(175),
         action: ComposeUiTest.(ActivityScenario<ComponentActivity>, ProgressStore) -> Unit,
