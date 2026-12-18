@@ -427,15 +427,7 @@ class WeekCardATest {
             f101Window(window) { prefs ->
                 prefs.edit().putString((if(lang=="ru") "ru:" else "")+"result:daily:5:MEDIUM","[$seconds]").commit()
                 f101App(prefs)
-                val tags=listOf("daily-card","daily-title","daily-preview","daily","difficulty","mode:endless","mode:bloom","settings","day:0")
-                fun positions()=tags.associateWith { motionTag(it).fetchSemanticsNode().let { it.positionInRoot to it.size } }
-                val initial=positions()
-                for(day in listOf(5,2,0,1,3,4)) {
-                    if(day!=5) motionTag("day:"+day).performClick()
-                    waitForIdle()
-                    val now=positions()
-                    for(tag in tags) if(initial[tag]!=now[tag]) errors.add("$seconds s $window day $day $tag "+initial[tag]+" -> "+now[tag])
-                }
+                checkPicks(listOf(5,2,0,1,3,4), window, errors, seconds)
                 for(day in listOf(5,2)) {
                     motionTag("day:"+day).performClick()
                     for(tag in listOf("daily","daily-title")) try { f101Target(tag,slider=tag!="daily") }
@@ -443,8 +435,65 @@ class WeekCardATest {
                 }
             }
         }
-        assertTrue(errors.distinct().take(20).joinToString("\n"),errors.isEmpty())
+        assertTrue(errors.joinToString("\n"), errors.isEmpty())
     }
+
+    @Test fun changingDailyDigitsNeverMovesHomeOrCutsTheNumber() {
+        val errors = mutableListOf<String>()
+        for (lang in listOf("en", "ru")) for (width in listOf(320, 360, 411)) for (scale in listOf(1f, 2f)) {
+            val window = F101Window(width, 780, scale, lang)
+            f101Window(window) { prefs ->
+                val engine = requireNotNull(activity).assets.readEngine(lang)
+                val today = mutableIntStateOf(13)
+                setContent {
+                    val index = today.intValue
+                    key(index) { App(engine, prefs, today = { launchDate.plusDays(index.toLong()) }) }
+                }
+                for (sunday in listOf(14, 21, 105, 1001)) {
+                    val last = sunday - 1
+                    runOnIdle { today.intValue = last }
+                    waitUntilAtLeastOneExists(hasTestTag("day:$last"), 5000)
+                    checkPicks(listOf(last) + (last - 6 until last), window, errors)
+                }
+            }
+        }
+        assertTrue(errors.joinToString("\n"), errors.isEmpty())
+    }
+
+    private fun ComposeUiTest.checkPicks(days: List<Int>, window: F101Window, errors: MutableList<String>, seconds: Int? = null) {
+        val tags = listOf("daily-card", "daily-title", "daily-preview", "daily", "difficulty",
+            "mode:endless", "mode:bloom", "settings", "day:${days.min()}")
+        fun positions() = tags.associateWith { motionTag(it).fetchSemanticsNode().let { it.positionInRoot to it.size } }
+        val initial = positions()
+        for (day in days) {
+            if (day != days.first()) motionTag("day:$day").performClick()
+            waitForIdle()
+            val now = positions()
+            val case = "$window ${seconds?.let { "$it s " }.orEmpty()}#${days.first()+1} -> #${day+1}"
+            for (tag in tags) if (initial[tag] != now[tag]) errors += "$case $tag ${initial[tag]} -> ${now[tag]}"
+            if (seconds != null) continue
+
+            val expected = (if (window.language == "ru") "Дейлик №" else "Daily #") + (day + 1)
+            val number = onAllNodes(hasAnyAncestor(hasTestTag("daily-title")) and hasText(expected), useUnmergedTree = true)
+            val nodes = number.fetchSemanticsNodes()
+            val layouts = mutableListOf<TextLayoutResult>()
+            if (nodes.size == 1) number[0].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.singleOrNull()
+            if (layout == null) {
+                errors += "$case daily-title expected one '$expected', got ${layouts.size} layouts"
+                continue
+            }
+            val visible = nodes.single().boundsInRoot.intersect(motionTag("daily-card").fetchSemanticsNode().boundsInRoot)
+            val x = nodes.single().positionInRoot.x
+            val left = x + layout.getLineLeft(0)
+            val right = x + layout.getLineRight(0)
+            if (layout.lineCount != 1 || layout.hasVisualOverflow || layout.isLineEllipsized(0) ||
+                layout.getLineEnd(0) != expected.length || left < visible.left - 1f || right > visible.right + 1f)
+                errors += "$case daily-title expected '$expected' whole on one line in $visible, got " +
+                    "${layout.lineCount} lines [$left,$right] end=${layout.getLineEnd(0)} overflow=${layout.hasVisualOverflow} ellipsis=${layout.isLineEllipsized(0)}"
+        }
+    }
+
     @Test fun pickingEarlierCannotReplaceTodaysPuzzle() = switchDuringLoad(5, 2)
     @Test fun pickingTodayCannotReplaceReplayPuzzle() = switchDuringLoad(2, 5)
 
