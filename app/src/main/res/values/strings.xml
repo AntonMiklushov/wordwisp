@@ -14,7 +14,7 @@
     <string name="daily_title">#%1$d · %2$s</string>
     <string name="tier_level">%1$s #%2$d</string>
     <string name="level_number">#%1$d</string>
-    <string name="endless">Endless</string>
+    <string name="endless">Endless levels</string>
     <string name="bloom">Bloom</string>
     <string name="custom_grid">Custom grid</string>
     <string name="archive">Archive</string>
@@ -25,6 +25,7 @@
     <string name="tutorial_slide">Slide across the letters to make a word.</string>
     <string name="tutorial_tap">Tap the letters in order, then tap the word.</string>
     <string name="tutorial_next">Words fill the grid. Find the other one.</string>
+    <string name="tutorial_define">Tap a word in the grid to see what it means.</string>
     <string name="tutorial_done">That’s it! Extra words count as bonus.</string>
     <string name="easy">Easy</string>
     <string name="medium">Medium</string>
@@ -50,7 +51,7 @@
     <string name="stats_calendar">Last five weeks</string>
     <string name="stats_time">Solve times · min</string>
     <string name="stats_empty_time">Solve a Daily to fill this in.</string>
-    <string name="stats_empty_endless">Finish an Endless level to fill this in.</string>
+    <string name="stats_empty_endless">Finish a level to fill this in.</string>
     <string name="stats_empty_bloom">Play Bloom to record a score.</string>
     <string name="stats_bloom_best">Best score</string>
     <string name="stats_unavailable">Unavailable</string>

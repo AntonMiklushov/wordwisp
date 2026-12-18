@@ -127,7 +127,7 @@ internal class Definitions {
  */
 @Composable
 internal fun DefinitionLayer(
-    definitions: Definitions, language: String, p: Palette, modifier: Modifier = Modifier,
+    definitions: Definitions, language: String, p: Palette, modifier: Modifier = Modifier, onGridCard: () -> Unit = {},
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     val feedback = rememberFeedback()
@@ -196,6 +196,8 @@ internal fun DefinitionLayer(
             card = Rect.Zero
             if (read != null) {
                 shown = ask to read.await()
+                // Only a card opened from the grid has cells of its own; a bonus word's has none.
+                if (ask?.word?.isNotEmpty() == true) onGridCard()
                 withContext(FadeDuration) { motion.animateTo(1f, tween(160)) }
             }
         }

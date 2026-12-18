@@ -9,7 +9,7 @@
     <string name="daily_title">№%1$d · %2$s</string>
     <string name="tier_level">%1$s №%2$d</string>
     <string name="level_number">№%1$d</string>
-    <string name="endless">Бесконечная игра</string>
+    <string name="endless">Бесконечные уровни</string>
     <string name="bloom">Расцвет</string>
     <string name="custom_grid">Своя сетка</string>
     <string name="archive">Архив</string>
@@ -20,6 +20,7 @@
     <string name="tutorial_slide">Проведите по буквам, чтобы собрать слово.</string>
     <string name="tutorial_tap">Нажмите буквы по порядку, затем нажмите на слово.</string>
     <string name="tutorial_next">Слова заполняют сетку. Найдите второе.</string>
+    <string name="tutorial_define">Нажмите на слово в сетке, чтобы узнать его значение.</string>
     <string name="tutorial_done">Готово! Другие слова идут в бонус.</string>
     <string name="easy">Лёгкий</string>
     <string name="medium">Средний</string>
