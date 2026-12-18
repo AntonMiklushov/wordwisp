@@ -111,7 +111,7 @@ class StoreShotsTest(private val locale: String) {
     ) = shot("phoneScreenshots/$name.png", "w450dp-h800dp-port-notnight-384dpi", 1080, 1920) { engine, write ->
         val prefs = requireNotNull(activity).getSharedPreferences("store-shot", Context.MODE_PRIVATE)
         check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language)
-            .putBoolean("tutorial-done", true).putLong(ENDLESS_SALT_KEY, 7)
+            .putBoolean("yo", false).putBoolean("tutorial-done", true).putLong(ENDLESS_SALT_KEY, 7)
             .putInt("${prefix}index:MEDIUM", 23)
             .putString("${prefix}bloom-top", """[[2140,"2026-12-09"],[1685,"2026-12-06"],[1210,"2026-12-03"],[760,"2026-12-01"]]""")
             .commit())
@@ -196,7 +196,7 @@ class StoreShotsTest(private val locale: String) {
     private fun bloomRun(engine: Engine): BloomRun {
         for (seed in 1L..2_000L) {
             var run = BloomRun.start(engine, seed, wall - 200_000)
-            fun ordinary() = run.stage.words.all { it.word != "мат" && engine.wordRank(it.word) in 1..if (language == "ru") 12_000 else 6_000 }
+            fun ordinary() = run.stage.words.all { it.word !in setOf("мат", "раб") && engine.wordRank(it.word) in 1..if (language == "ru") 12_000 else 6_000 }
             fun submit(word: String) { run = run.submit(engine, word, run.at + 4_000).first }
             while (run.stage.stage < 5 && run.ended == null) {
                 val stage = run.stage
