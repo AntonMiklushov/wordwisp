@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlin.math.*
 import kotlin.random.Random
@@ -21,22 +22,23 @@ private const val TICK_FRAMES = RATE * 15 / 1000
 
 internal enum class Beat { Select, Back, Tap, Close, On, Off, Dead, Grid, Bonus, Found, Miss, Shuffle, Hint, Win, Stage, Best, End, Warn }
 
-/** What one request owes the ear: if it turns out silent, the card dismissal it answered for sounds instead. */
-internal class Answer {
-    private var missed = false
-    private var fallback: (() -> Unit)? = null
-    fun miss() {
-        missed = true
-        fallback?.invoke()
-        fallback = null
-    }
-    fun orElse(cue: () -> Unit) { if (missed) cue() else fallback = cue }
-}
-
 // Counts requests the lifecycle gate lets through, with sound and haptics on or off.
 internal var feedbackRequests = 0
 // The latest of them, so a gesture can tell whether anything has answered it.
 internal var lastAnswer: Answer? = null
+
+/** One request's claim to have answered a press. A dismissal with no other audible cue plays Close. */
+internal class Answer {
+    var closedCard = false
+    var silent = false
+        private set
+
+    // It will not sound. True when the dismissal's Close is now due: not once anything else, a navigation too, has been asked for.
+    fun lose(): Boolean {
+        silent = true
+        return closedCard && lastAnswer === this
+    }
+}
 
 internal fun request(): Answer {
     feedbackRequests++
@@ -57,28 +59,30 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
     val scope = rememberCoroutineScope()
     val lifecycle = activityLifecycle()
     var sound by remember { mutableStateOf<ClickPlayer?>(null) }
-    DisposableEffect(lifecycle, settings.sound) {
+    val wanted by rememberUpdatedState(settings.sound)
+    // The player outlives the sound switch, so the Off that turns it is not cut short.
+    DisposableEffect(lifecycle) {
         fun close() {
             sound?.close()
             sound = null
         }
-        if (lifecycle == null && settings.sound) sound = ClickPlayer()
+        if (lifecycle == null) sound = ClickPlayer()
         observe(lifecycle, dispose = ::close) { event ->
-            if (event == Lifecycle.Event.ON_START && settings.sound) sound = ClickPlayer()
+            if (event == Lifecycle.Event.ON_START) sound = ClickPlayer()
             if (event == Lifecycle.Event.ON_STOP) {
                 scope.coroutineContext.cancelChildren()
                 close()
             }
         }
     }
-    sound?.let { player ->
+    sound?.takeIf { settings.sound }?.let { player ->
         LaunchedEffect(player) { withContext(Dispatchers.Default) { player.prepare() } }
     }
     return remember(view, lifecycle, scope, settings.haptics) {
         feedback@{ beat, index ->
             if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return@feedback
             request()
-            sound?.play(beat, index)
+            if (wanted) sound?.play(beat, index)
             if (!settings.haptics) return@feedback
             val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
             val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY
@@ -107,8 +111,11 @@ private class ClickPlayer {
     private var fallback: AudioTrack? = null
     private val allocated = mutableSetOf<AudioTrack>()
     @Volatile private var closed = false
+    private val warmed = AtomicBoolean()
 
     fun prepare() {
+        // Once: the sound switch asks again each time it turns on.
+        if (!warmed.compareAndSet(false, true)) return
         val tracks = Beat.entries.associateWith { beat ->
             List(if (beat == Beat.Select || beat == Beat.Back) 8 else 1) { index ->
                 if (closed) null else loadClip(synthesize(beat, index))
@@ -122,7 +129,9 @@ private class ClickPlayer {
     fun play(beat: Beat, index: Int) {
         val asked = SystemClock.uptimeMillis()
         val answer = lastAnswer
-        audio.execute { if (!start(beat, index, asked) && answer != null) mainThread.post(answer::miss) }
+        audio.execute {
+            if (!start(beat, index, asked) && answer != null) mainThread.post { if (answer.lose()) play(Beat.Close, 0) }
+        }
     }
 
     @Synchronized

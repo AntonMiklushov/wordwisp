@@ -69,6 +69,13 @@ internal fun SettingsScreen(
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val width = maxWidth
         val dark = settings.dark()
+        // Turning sound on is heard only once it is on, so its cue follows the change.
+        val feedback = rememberFeedback()
+        var soundSwitched by remember { mutableStateOf(false) }
+        LaunchedEffect(settings.sound) {
+            if (soundSwitched && settings.sound) feedback(Beat.On, 0)
+            soundSwitched = false
+        }
         val titleSize = 16
         val words = listOf(R.string.tap_mode, R.string.sound, R.string.haptics, R.string.theme, R.string.game_language,
             R.string.chaos_mode).map { stringResource(it) to titleSize } +
@@ -87,6 +94,7 @@ internal fun SettingsScreen(
                 update(settings.copy(tapMode = !settings.tapMode))
             },
             Setting("sound", R.string.sound, settings.sound) {
+                soundSwitched = true
                 update(settings.copy(sound = !settings.sound))
             },
             Setting("haptics", R.string.haptics, settings.haptics) {
@@ -125,7 +133,11 @@ internal fun SettingsScreen(
                 PageTile(modifier.then(tileHeight).then(semantics).alpha(if (control.enabled) 1f else .6f),
                     "setting:${control.tag}", control.tag, background, glyph, padding = settingsTilePadding, iconSize = 28,
                     enabled = control.enabled,
-                    beat = when (on) { null -> Beat.Tap; true -> Beat.Off; false -> if (control.tag == "chaos") Beat.Tap else Beat.On },
+                    beat = when (on) {
+                        null -> Beat.Tap
+                        true -> Beat.Off
+                        false -> when (control.tag) { "chaos" -> Beat.Tap; "sound" -> null; else -> Beat.On }
+                    },
                     onClick = control.onClick) {
                     Label(stringResource(control.label), titleSize, p.ink, bold = true, multiline = true)
                     if (value != null) Box(Modifier.clearAndSetSemantics {}) {
@@ -278,7 +290,7 @@ private fun PageTileRows(count: Int, columns: Int, tile: @Composable (Int, Modif
 private fun PageTile(
     modifier: Modifier, tag: String, icon: String, fill: Color,
     glyph: Color, padding: Int, iconSize: Int, mark: Color? = null, enabled: Boolean = true,
-    beat: Beat = Beat.Tap, onClick: () -> Unit,
+    beat: Beat? = Beat.Tap, onClick: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier.menuClick(tag, enabled, beat, onClick).background(fill, homeTileShape).drawBehind {

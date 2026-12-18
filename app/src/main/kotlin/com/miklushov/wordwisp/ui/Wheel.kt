@@ -165,10 +165,6 @@ internal fun PlayArea(
         }
     }
 
-    // Submits whose verdict, and so whose beat, has not arrived; a board that leaves first never gives it.
-    val owed = remember { mutableSetOf<Answer>() }
-    DisposableEffect(Unit) { onDispose { owed.forEach(Answer::miss) } }
-
     fun deselect() {
         if (reducedMotion) ghostTrace(listOf(selection.last()))
         selection = selection.dropLast(1)
@@ -233,9 +229,8 @@ internal fun PlayArea(
                     }
                 }
                 // The word's beat may come after the release (Bloom, the win); it counts for this gesture.
-                val answer = request().also { owed += it }
+                request()
                 currentSubmit(traced, starts) { verdict ->
-                    owed -= answer
                     word.shake = verdict == Trace.None
                     if (currentTapMode && !word.shake && dismissed === word) dismissed = null
                     if (verdict == Trace.Bonus) bonusFlights.add(BonusFlight(traced, starts))
@@ -452,7 +447,9 @@ internal fun PlayArea(
             }
 
             fun changeOrder() {
-                if (!currentAcceptsInput() || shuffling || finger != null || letters.all { it == letters.first() }) return
+                // The running rattle goes on; the press still answers.
+                if (shuffling) return currentFeedback(Beat.Tap, 0)
+                if (!currentAcceptsInput() || finger != null || letters.all { it == letters.first() }) return
                 val next = ArrayList(order.shuffled())
                 if (next.indices.all { letters[next[it]] == letters[order[it]] })
                     java.util.Collections.swap(next, 0, next.indexOfFirst { letters[it] != letters[next[0]] })

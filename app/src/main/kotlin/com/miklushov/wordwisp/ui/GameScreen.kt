@@ -489,7 +489,7 @@ private fun PuzzleScreen(
                         Modifier.fillMaxWidth().testTag("result-bonus")
                             .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
                         scroll = !scrollBody, wordTag = "result-bonus-word") {
-                        definitions.show(listOf(it), bonus = true)?.let { beat -> feedback(beat, 0) }
+                        definitions.show(listOf(it), cue = { beat -> feedback(beat, 0) })
                     }
                     // A short window keeps the bonus words in sight; the grid is a scroll away.
                     if (!roomy) solvedGrid()
@@ -1112,7 +1112,7 @@ internal fun PlayGame(
         }
         if (bonusOpen) Overlay({ showBonus = false }) { choose ->
             BonusWords(progress.bonus, p, define = {
-                choose { definitions.show(listOf(it), keep = playBounds, bonus = true)?.let { beat -> feedback(beat, 0) } }
+                choose { definitions.show(listOf(it), keep = playBounds, cue = { beat -> feedback(beat, 0) }) }
             }, modifier = Modifier.align(Alignment.Center).widthIn(min = 160.dp, max = 340.dp).heightIn(max = maxHeight * .7f)
                 .graphicsLayer {
                     alpha = bonusShown.value

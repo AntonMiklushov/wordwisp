@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
 import com.miklushov.wordwisp.R
 import java.util.zip.GZIPInputStream
 import kotlin.math.roundToInt
@@ -81,9 +82,7 @@ private fun View.accessibilityFocus(): Int? {
 }
 
 // Bounds are in the layer's pixels; `word` is what the card must leave visible, `from` where it still is at the tap.
-private data class Ask(
-    val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>, val bonus: Boolean,
-)
+private data class Ask(val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>)
 
 internal class Definitions {
     private var ask by mutableStateOf<Any?>(null)
@@ -92,22 +91,33 @@ internal class Definitions {
     internal var dropped: Any? = null
     /**
      * Opens the card of [words], or closes it when it is the one open; returns the sound of that press.
-     * Null for a [bonus] word that opens: its cue, Tap or Dead, waits for the lookup.
+     * Null when a bonus word opens with its [cue]: Tap or Dead, which [answer] gives after the lookup.
      */
     fun show(
         words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null, from: List<Rect> = word,
-        bonus: Boolean = false,
+        cue: ((Beat) -> Unit)? = null,
     ): Beat? {
+        answer()
         val same = ((ask ?: dropped) as Ask?)?.words == words
         dropped = null
-        ask = if (same) null else Ask(words, word, keep, from, bonus)
+        ask = if (same) null else Ask(words, word, keep, from)
         if (same) return Beat.Close
-        if (!bonus) return Beat.Tap
+        if (cue == null) return Beat.Tap
+        owed = cue
         // The press counts as answered while the lookup runs.
         request()
         return null
     }
-    fun close() { ask = null }
+    private var owed: ((Beat) -> Unit)? = null
+    /** The one cue a bonus word's press still owes: the lookup's, or Tap when anything cuts the lookup short. */
+    fun answer(beat: Beat = Beat.Tap) {
+        owed?.invoke(beat)
+        owed = null
+    }
+    fun close() {
+        answer()
+        ask = null
+    }
     internal val current get() = ask
 }
 
@@ -127,6 +137,8 @@ internal fun DefinitionLayer(
     var opener by remember { mutableStateOf<Int?>(null) }
     fun close() {
         if (!definitions.open) return
+        // Before this Close, what a cut lookup owes.
+        definitions.answer()
         feedback(Beat.Close, 0)
         definitions.close()
         opener?.let { view.accessibilityNodeProvider?.performAction(it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
@@ -137,20 +149,18 @@ internal fun DefinitionLayer(
             if (card.contains(down.position)) return@awaitEachGesture
             definitions.dropped = definitions.current
             definitions.close()
-            val answers = mutableListOf<Answer>()
+            var answer: Answer? = null
             while (true) {
                 // Only what a pointer event itself sets off counts, not a cue an earlier action sends between events.
                 val before = lastAnswer
                 val event = awaitPointerEvent(PointerEventPass.Final)
-                lastAnswer?.takeIf { it !== before }?.let(answers::add)
+                if (lastAnswer !== before) answer = lastAnswer
                 if (event.changes.none { it.pressed }) break
                 awaitPointerEvent(PointerEventPass.Initial)
             }
             // The dismissal sounds only if nothing else sounded for this gesture.
-            if (definitions.dropped != null) {
-                var owed = answers.size
-                if (owed == 0) feedback(Beat.Close, 0)
-                else answers.forEach { it.orElse { if (--owed == 0) feedback(Beat.Close, 0) } }
+            if (definitions.dropped != null) answer.let {
+                if (it == null || it.silent) feedback(Beat.Close, 0) else it.closedCard = true
             }
             definitions.dropped = null
         }
@@ -158,6 +168,10 @@ internal fun DefinitionLayer(
         // The card was placed for this size.
         LaunchedEffect(constraints) { definitions.close() }
         content()
+        val lifecycle = activityLifecycle()
+        DisposableEffect(definitions, lifecycle) {
+            observe(lifecycle, dispose = { definitions.answer() }) { if (it == Lifecycle.Event.ON_PAUSE) definitions.answer() }
+        }
         BackHandler(definitions.open, ::close)
         val ask = definitions.current as Ask?
         // The last card stays while it fades out.
@@ -172,7 +186,8 @@ internal fun DefinitionLayer(
             val read = ask?.let { asked ->
                 async {
                     offMain { assets.definitions(language, asked.words) }.also {
-                        if (asked.bonus) feedback(if (it.single().text == null) Beat.Dead else Beat.Tap, 0)
+                        if (definitions.current === asked)
+                            definitions.answer(if (it.first().text == null) Beat.Dead else Beat.Tap)
                     }
                 }
             }

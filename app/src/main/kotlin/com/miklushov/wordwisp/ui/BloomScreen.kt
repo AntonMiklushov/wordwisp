@@ -79,6 +79,9 @@ internal fun BloomScreen(
     // The run Start over replaces: its board stays on screen until it has faded out.
     val leaving = remember { mutableStateOf<BloomSave?>(null) }
     var failed by remember { mutableStateOf(false) }
+    val feedback = rememberFeedback()
+    // The pre-count of the latest submit; once a verdict sounds, it no longer is the last answer.
+    var submitted by remember { mutableStateOf<Answer?>(null) }
     val ready by remember(state) { derivedStateOf { state.value != null } }
     val live by remember(state) { derivedStateOf { state.value?.run?.ended == null } }
 
@@ -112,7 +115,11 @@ internal fun BloomScreen(
             }
             persisted = stored
             state.value = stored
-            if (stored == null) failed = true
+            if (stored == null) {
+                failed = true
+                // A rejected save answers no submit.
+                if (submitted?.lose() == true) feedback(Beat.Close, 0)
+            }
             return stored != null
         }
         val time = clock()
@@ -237,7 +244,10 @@ internal fun BloomScreen(
         val exited = { restarted = true; leaving.value = null }
         BloomContent(engine, state, leaving, points, hpChange, store, menu, exiting(), restarted, exited, dismiss, ::restart, ::canHint, ::hint) { word, reply ->
             if (exiting()) reply(checkNotNull(state.value).run.stage.stage, Trace.None)
-            else queue.trySend(Input(clock(), word, reply))
+            else {
+                submitted = lastAnswer
+                queue.trySend(Input(clock(), word, reply))
+            }
         }
         GameMenuSheet(rememberPalette(), menu, home, ::restart)
     }
@@ -385,12 +395,20 @@ private fun BloomHud(run: BloomRun, points: Points, change: HpChange?, p: Palett
     }
     val feedback = rememberFeedback()
     var previousBand by remember { mutableIntStateOf(band) }
+    // One owed per crossed band, sounded apart and only while the run lasts.
+    val warnings = remember { Channel<Unit>(Channel.UNLIMITED) }
+    val over by rememberUpdatedState(run.ended != null)
+    LaunchedEffect(warnings) {
+        for (warning in warnings) if (!over) {
+            feedback(Beat.Warn, 0)
+            delay(200)
+        }
+    }
     LaunchedEffect(band) {
         val crossed = band - previousBand
         previousBand = band
         if (crossed > 0) {
-            // One per band, spaced so that a jump over several is heard as several.
-            launch { repeat(crossed) { if (it > 0) delay(200); feedback(Beat.Warn, 0) } }
+            repeat(crossed) { warnings.trySend(Unit) }
             pulse.snapTo(1f)
             pulse.animateTo(0f, tween(475))
         }
