@@ -28,6 +28,12 @@ import com.miklushov.wordwisp.engine.ShareCode
 import com.miklushov.wordwisp.engine.Tier
 import com.miklushov.wordwisp.launchDate
 import com.miklushov.wordwisp.readEngine
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ThreadContextElement
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.*
@@ -306,27 +312,44 @@ class F101SliderHomeOracleTest {
 
     @Test
     @Config(shadows = [WeekClickShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.ui"])
-    fun choosingADayRequestsExactlyOneTapAndHaptic() = f101Window { prefs ->
-        prefs.edit().putBoolean("sound", true).putBoolean("haptics", true).commit()
-        val host = requireNotNull(activity)
-        val engine = host.assets.readEngine("en")
-        val haptics = mutableListOf<Int>()
-        val view = object : View(host) {
-            override fun performHapticFeedback(effect: Int) = haptics.add(effect)
-        }
-        setContent {
-            androidx.compose.runtime.CompositionLocalProvider(LocalView provides view) {
-                App(engine, prefs, today = { launchDate.plusDays(5) })
+    fun choosingADayRequestsExactlyOneTapAndHaptic() {
+        val failures = mutableListOf<String>()
+        for (window in weekWindows) for (target in listOf("daily-title", "daily-preview")) for (day in listOf(5, 2)) f101Window(window) { prefs ->
+            prefs.edit().putBoolean("sound", true).putBoolean("haptics", true).commit()
+            val host = requireNotNull(activity)
+            val engine = host.assets.readEngine(window.language)
+            val haptics = mutableListOf<Int>()
+            val view = object : View(host) {
+                override fun performHapticFeedback(effect: Int) = haptics.add(effect)
             }
+            setContent {
+                androidx.compose.runtime.CompositionLocalProvider(LocalView provides view) {
+                    App(engine, prefs, today = { launchDate.plusDays(5) })
+                }
+            }
+            waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5000)
+            val store = ProgressStore(prefs, window.language)
+            fun touch(tag: String) {
+                WeekClickShadow.beats.clear()
+                haptics.clear()
+                motionTag(tag).performTouchInput { click() }
+                waitForIdle()
+                if (WeekClickShadow.beats != listOf(Beat.Tap) || haptics.size != 1)
+                    failures += "$window $tag day $day beats=${WeekClickShadow.beats}, haptics=${haptics.size}"
+            }
+            touch("day:$day")
+            motionTag("day:$day").assertIsSelected()
+            assertNull("Picking must stay on Home", store.activeRoute())
+            val card = hasTestTag("daily-card")
+            val actions = onAllNodes((card or hasAnyAncestor(card)) and hasClickAction()).fetchSemanticsNodes()
+                .map { it.config.getOrNull(SemanticsProperties.TestTag) }.sortedBy { it == "daily" }
+            assertEquals("Only weekday picks and one Play pill", (0..6).map { "day:$it" } + "daily",
+                actions)
+            touch(target)
+            val expected = if (day == 5) "daily:5:MEDIUM" else "replay:2"
+            if (store.activeRoute() != expected) failures += "$window $target expected $expected, opened ${store.activeRoute()}"
         }
-        waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5000)
-        val choice = motionTag("day:2").assertExists("Missing day selection for Tap feedback")
-        WeekClickShadow.beats.clear()
-        haptics.clear()
-        choice.performTouchInput { click() }
-        waitForIdle()
-        assertEquals(listOf(Beat.Tap), WeekClickShadow.beats)
-        assertEquals(1, haptics.size)
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
     @Test fun homeTargetsAndLabelsAcrossWindows() {
@@ -396,6 +419,68 @@ internal class WeekClickShadow {
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WeekCardATest {
+    @Test fun pickingEarlierCannotReplaceTodaysPuzzle() = switchDuringLoad(5, 2)
+    @Test fun pickingTodayCannotReplaceReplayPuzzle() = switchDuringLoad(2, 5)
+
+    private fun switchDuringLoad(from: Int, to: Int) {
+        val gate = PreviewGate()
+        f101Window(effectContext = gate) { prefs ->
+            val store = ProgressStore(prefs)
+            val engine = requireNotNull(activity).assets.readEngine("en")
+            val keys = mapOf(5 to "daily:5:MEDIUM", 2 to "replay:2")
+            val expected = keys.keys.associateWith { engine.daily(Tier.MEDIUM, it) }
+            // Skip the initial preview in the reverse case, then start with both keys absent.
+            if (from == 2) store.rememberLevel(keys.getValue(5), expected.getValue(5))
+            try {
+                setContent { App(engine, prefs, today = { launchDate.plusDays(5) }) }
+                waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5000)
+                if (from == 2) {
+                    prefs.edit().remove("level:daily:5:MEDIUM").apply()
+                    f101Tap("day:2")
+                }
+                check(gate.started.await(5, TimeUnit.SECONDS))
+                check(keys.values.all { store.level(it) == null })
+                val click = motionTag("day:$to").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                // The selection changes before the next frame can cancel the old effect.
+                runOnUiThread {
+                    check(click())
+                    gate.release.countDown()
+                    check(gate.done.await(10, TimeUnit.SECONDS))
+                }
+            } finally {
+                gate.release.countDown()
+            }
+            motionTag("day:$to").assertIsSelected()
+            waitUntil(timeoutMillis = 10000) { keys.values.all { store.level(it) != null } }
+            val wrong = keys.filter { (day, key) -> store.level(key) != expected[day] }
+            f101Tap("day:$from")
+            f101Tap("daily")
+            waitUntilAtLeastOneExists(hasTestTag("wheel"), 5000)
+            assertEquals(keys[from], store.activeRoute())
+            val letters = onAllNodes(SemanticsMatcher("wheel letters") {
+                it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("letter:") == true
+            }, useUnmergedTree = true).fetchSemanticsNodes().flatMap { f101Labels(it) }.sorted()
+            val wheel = expected.getValue(from).wheel.uppercase().map(Char::toString).sorted()
+            assertTrue("Wrong stored levels $wrong, Play expected $wheel got $letters", wrong.isEmpty() && letters == wheel)
+        }
+    }
+
+    private class PreviewGate : AbstractCoroutineContextElement(Key), ThreadContextElement<Boolean> {
+        companion object Key : CoroutineContext.Key<PreviewGate>
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        override fun updateThreadContext(context: CoroutineContext): Boolean {
+            if (context[ContinuationInterceptor] != Dispatchers.Default || started.count == 0L) return false
+            started.countDown()
+            release.await(20, TimeUnit.SECONDS)
+            return true
+        }
+        override fun restoreThreadContext(context: CoroutineContext, oldState: Boolean) {
+            if (oldState) done.countDown()
+        }
+    }
+
     @Test fun weekdayTargetsFitAndWordsStayWhole() {
         for (width in listOf(320, 360, 411)) for (language in listOf("en", "ru")) {
             f101Window(F101Window(width, 844, if (width == 320) 2f else 1f, language)) { prefs ->
@@ -424,6 +509,57 @@ class WeekCardATest {
                 f101Target("daily-title", slider = true)
             }
         }
+    }
+
+    @Test fun pickingKeepsHomeStillAndUtilitiesVisibleWithInlineWeekdayNote() {
+        val failures = mutableListOf<String>()
+        val utilities = listOf("custom", "archive", "stats", "settings")
+        val modes = listOf("mode:endless", "mode:bloom")
+        val tags = listOf("daily-card", "daily-title", "daily-preview", "daily", "difficulty") +
+            (0..6).map { "day:$it" } + modes + utilities
+        for (window in weekWindows) {
+            val (w, h, _, lang) = window
+            f101Window(window) { prefs ->
+                f101App(prefs)
+                fun bounds() = tags.associateWith { tag ->
+                    val node = motionTag(tag).fetchSemanticsNode()
+                    Rect(node.positionInRoot, androidx.compose.ui.geometry.Size(node.size.width.toFloat(), node.size.height.toFloat()))
+                }
+                val before = bounds()
+                for (day in listOf(5, 3)) {
+                    if (day == 3) motionTag("day:3").performTouchInput { click() }
+                    motionTag("day:$day").assertIsSelected()
+                    val rects = bounds()
+                    val label = "${w}x$h $lang day $day"
+                    val moved = tags.filter { before[it] != rects[it] }
+                    if (moved.isNotEmpty()) failures += "$label moved $moved"
+                    val preview = rects.getValue("daily-preview").height
+                    val tiles = modes.map { rects.getValue(it).height }
+                    if (preview !in 72f..164f || tiles.any { it < 136 || (preview < 110 && it > 136) })
+                        failures += "$label preview=$preview modes=$tiles"
+                    val clipped = utilities.filter { tag ->
+                        val r = rects.getValue(tag)
+                        r.left < 0 || r.top < 0 || r.right > w || r.bottom > h ||
+                            motionTag(tag).fetchSemanticsNode().boundsInRoot != r
+                    }
+                    if (clipped.isNotEmpty()) failures += "$label clipped $clipped bottom=${utilities.maxOf { rects.getValue(it).bottom }} preview=$preview modes=$tiles"
+                }
+                val expected = if (lang == "en") "Thursday · not counted in statistics" else "четверг · не идёт в статистику"
+                val note = expected.substringAfter(" · ")
+                val separate = hasText(note, ignoreCase = true) and hasAnyAncestor(hasTestTag("daily-card"))
+                if (onAllNodes(separate, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+                    failures += "$window separate replay note"
+                val title = onAllNodes(hasAnyAncestor(hasTestTag("daily-title")) and
+                    SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+                val layouts = mutableListOf<TextLayoutResult>()
+                for (i in title.fetchSemanticsNodes().indices)
+                    title[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                if (layouts.none { it.layoutInput.text.text.equals(expected, ignoreCase = true) &&
+                        it.lineCount == 1 && !it.hasVisualOverflow && !it.isLineEllipsized(0) })
+                    failures += "${w}x$h $lang missing single line '$expected': ${layouts.map { it.layoutInput.text.text }}"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
     @Test fun todayOutlineAndPickedFillRemainDistinct() = f101Window { prefs ->
@@ -482,6 +618,10 @@ private fun ImageBitmap.darkThumbX(): Float {
     val peak = dark.max()
     assertTrue("Slider has a visible dark thumb mark", peak > 0)
     return dark.indices.filter { dark[it] == peak }.average().toFloat() / width
+}
+
+private val weekWindows = listOf(360 to 780, 360 to 720, 411 to 840, 320 to 780).flatMap { (w, h) ->
+    listOf("en", "ru").map { F101Window(w, h, 1f, it) }
 }
 
 internal data class F101Window(val width: Int, val height: Int, val font: Float, val language: String)

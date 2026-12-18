@@ -282,7 +282,7 @@ class F122DailyOracleTest {
         prepare(3651, Tier.MEDIUM)
         launch {
             await("home-screen")
-            assertTrue("Date beyond the old archive must show #3652", labels("daily").any { "3652" in it })
+            assertTrue("Date beyond the old archive must show #3652", labels("daily-card").any { "3652" in it })
             tap("archive")
             await("archive:3651")
         }

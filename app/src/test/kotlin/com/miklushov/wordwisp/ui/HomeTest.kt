@@ -122,11 +122,11 @@ class HomeTest {
 
     @Test fun dailyCardAndWeekShowStoredHistoryAndHomeShowsModeProgress() = withApp {
         val failures = mutableListOf<String>()
-        val card = find("daily")
-        if (card == null) failures += "Daily action is missing"
-        val labels = card?.subtree().orEmpty().flatMap { it.text() }
+        val card = find("daily-card")
+        if (find("daily") == null) failures += "Daily action is missing"
+        val labels = card?.subtree()?.singleOrNull { it.name == "daily-title" }?.subtree().orEmpty().flatMap { it.text() }
         if (labels.none { Regex("\\bWed(?:nesday)?\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) }) failures += "Daily should show Wednesday: $labels"
-        val descendants = find("daily-card")?.children.orEmpty().flatMap { it.subtree() }
+        val descendants = card?.children.orEmpty().flatMap { it.subtree() }
         if (descendants.none { it.name == "daily-preview" }) failures += "Daily hero has no daily-preview silhouette"
         val week = descendants.singleOrNull { it.name == "week" }
         val states = week?.children?.map { it.config.getOrNull(SemanticsProperties.StateDescription)?.lowercase(Locale.ROOT) }
