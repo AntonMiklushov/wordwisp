@@ -27,6 +27,7 @@ import com.miklushov.wordwisp.engine.*
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -34,11 +35,30 @@ import kotlinx.coroutines.flow.drop
 
 private data class Input(
     val stamp: Stamp, val word: String? = null, val reply: ((Int, Trace) -> Unit)? = null,
-    val pause: Boolean = false, val restart: Boolean = false,
+    val pause: Boolean = false, val restart: Boolean = false, val pick: Pick? = null,
 )
+/** A hint for [cell] of [stage]; [reply] says whether it opened and whether that cleared the stage. */
+private class Pick(val cell: Cell, val stage: Int, val reply: (Boolean, Boolean) -> Unit)
 private data class Points(val id: Int = 0, val value: Int = 0, val rare: Boolean = false)
-private class HpGain(val from: Double, val fraction: Double)
+/** [total] sums this run's changes, so the bar misses none when a newer one replaces an unread one; [gained] and [lost] sum them apart for the labels. */
+private class HpChange(val from: Double, val fraction: Double, val total: Double, val gained: Double, val lost: Double)
 private const val TICK_MS = 250L
+
+/** The HP label of one sign: what it shows, and its own fade. */
+private class HpLabel(val amount: Double) {
+    val recovery = Animatable(if (amount > 0) 0f else 1f)
+}
+
+/** [sum] is this run's total of one sign, so only a change of that sign starts a new label. */
+@Composable
+private fun rememberHpLabel(sum: Double?, applied: Double): HpLabel {
+    val label = remember(sum) { HpLabel(if (sum == null) 0.0 else sum - applied) }
+    if (label.amount > 0) LaunchedEffect(label) {
+        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) delay(500)
+        label.recovery.animateTo(1f, tween(500, easing = LinearEasing))
+    }
+    return label
+}
 
 @Composable
 internal fun BloomScreen(
@@ -54,7 +74,7 @@ internal fun BloomScreen(
     val queue = remember { Channel<Input>(Channel.UNLIMITED) }
     val state = remember { mutableStateOf<BloomSave?>(null) }
     val points = remember { mutableStateOf(Points()) }
-    val hpGain = remember { mutableStateOf<HpGain?>(null) }
+    val hpChange = remember { mutableStateOf<HpChange?>(null) }
     var failed by remember { mutableStateOf(false) }
     val ready by remember(state) { derivedStateOf { state.value != null } }
     val live by remember(state) { derivedStateOf { state.value?.run?.ended == null } }
@@ -106,16 +126,21 @@ internal fun BloomScreen(
                 val seed = if (stamp.wall == run.seed) stamp.wall + 1 else stamp.wall
                 val freshRun = withContext(Dispatchers.Default) { BloomRun.start(engine, seed, stamp.wall, tier, chaotic) }
                 points.value = Points()
-                hpGain.value = null
                 restarted = true
                 if (!publish(BloomSave(freshRun, stamp), before = { store.endBloom({ input.stamp }, current) })) break
+                // Cleared with the fresh board, not before the save: the old one still animates its last change.
+                hpChange.value = null
                 restarting = false
                 continue
             }
-            if (run.ended != null) continue
+            if (run.ended != null) {
+                input.pick?.reply(false, false)
+                continue
+            }
             val at = current.time(input.stamp)
             val word = input.word
-            if (word == null) {
+            val pick = input.pick
+            if (word == null && pick == null) {
                 val save = current.update(run.advance(at), input.stamp)
                 if (input.pause || save.run.ended != null) {
                     if (!publish(save)) break
@@ -123,18 +148,31 @@ internal fun BloomScreen(
                 continue
             }
             val (next, event, rare) = withContext(Dispatchers.Default) {
-                val text = word.lowercase()
-                val (next, event) = run.submit(engine, text, at)
-                Triple(next, event, event.trace is Trace.Grid && text !in run.found && engine.wordRank(text) >= 10_000)
+                if (word == null) {
+                    // A pick made on an earlier board is rejected, even where the new one has an empty cell.
+                    val (next, event) = if (pick!!.stage == run.stage.stage) run.hint(engine, pick.cell, at)
+                        else run.advance(at) to BloomEvent(Trace.None, 0, false)
+                    Triple(next, event, false)
+                } else {
+                    val text = word.lowercase()
+                    val (next, event) = run.submit(engine, text, at)
+                    Triple(next, event, event.trace is Trace.Grid && text !in run.found && next.words > run.words && engine.wordRank(text) >= 10_000)
+                }
             }
             val save = current.update(next, input.stamp)
+            val opened = pick != null && next != run.advance(at)
             fun respond() {
                 input.reply?.invoke(run.stage.stage, event.trace)
+                pick?.reply?.invoke(opened, event.cleared)
                 if (event.points > 0) points.value = Points(points.value.id + 1, event.points, rare)
                 val before = run.advance(at).hp
-                if (next.hp > before) hpGain.value = HpGain(before, next.hp - before)
+                if (next.hp != before) (next.hp - before).let {
+                    val sum = hpChange.value
+                    hpChange.value = HpChange(before, it, (sum?.total ?: 0.0) + it,
+                        (sum?.gained ?: 0.0) + maxOf(it, 0.0), (sum?.lost ?: 0.0) + maxOf(-it, 0.0))
+                }
             }
-            val accepted = next.found != run.found || event.trace is Trace.Grid
+            val accepted = opened || next.found != run.found || event.trace is Trace.Grid
             if (accepted || next.ended != null) {
                 if (!publish(save, if (accepted) ::respond else null)) break
             } else state.value = save
@@ -181,7 +219,15 @@ internal fun BloomScreen(
             restarting = true
             queue.trySend(Input(clock(), restart = true))
         }
-        BloomContent(engine, state, points, hpGain, store, menu, restarting, restarted, dismiss, ::restart) { word, reply ->
+        // The one answer for both the «?» control and a pick.
+        fun canHint(): Boolean {
+            val run = state.value?.run ?: return false
+            return !restarting && run.ended == null && run.hp > BloomRules.hintCost(run.stage.stage)
+        }
+        fun hint(pick: Pick) {
+            if (canHint()) queue.trySend(Input(clock(), pick = pick)) else pick.reply(false, false)
+        }
+        BloomContent(engine, state, points, hpChange, store, menu, restarting, restarted, dismiss, ::restart, ::canHint, ::hint) { word, reply ->
             if (restarting) reply(checkNotNull(state.value).run.stage.stage, Trace.None)
             else queue.trySend(Input(clock(), word, reply))
         }
@@ -191,8 +237,9 @@ internal fun BloomScreen(
 
 @Composable
 private fun BloomContent(
-    engine: Engine, runState: State<BloomSave?>, points: State<Points>, hpGain: State<HpGain?>, store: ProgressStore,
+    engine: Engine, runState: State<BloomSave?>, points: State<Points>, hpChange: State<HpChange?>, store: ProgressStore,
     menu: GameMenuState, restarting: Boolean, restarted: Boolean, dismiss: () -> Unit, again: () -> Unit,
+    canHint: () -> Boolean, hint: (Pick) -> Unit,
     submit: (String, (Int, Trace) -> Unit) -> Unit,
 ) {
     val save = runState.value ?: return
@@ -223,17 +270,21 @@ private fun BloomContent(
         val level = remember(stage) {
             with(stage) { Level(Tier.EXPERT, wheel, wheel, words, emptyList(), emptyList(), 0.0, this.stage, ops) }
         }
-        val progress = remember(stage, run.solved, run.found) {
+        // One state per stage, so queued traces keep reading the live progress; updated when the run changes.
+        val progressState = remember(stage) { mutableStateOf(GameProgress(emptySet())) }
+        remember(stage, run.solved, run.found, run.hinted) {
             // A word found before its slot appeared stays a bonus word until the slot is solved.
             val open = stage.words.filterIndexed { index, _ -> index !in run.solved }.map { it.word }
             val bonus = (run.found - (stage.used - open.toSet()).toSet() - save.retired).sorted()
-            mutableStateOf(GameProgress(run.solved.flatMapTo(mutableSetOf()) { stage.words[it].cells() },
-                bonus = bonus.map { it.uppercase() }))
+            progressState.value = GameProgress(run.solved.flatMapTo(mutableSetOf()) { stage.words[it].cells() } + run.hinted,
+                run.hinted, bonus = bonus.map { it.uppercase() })
         }
         key(run.seed) {
-            PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = entry.value * boardFade.value }, progress,
-                hud = { BloomHud(run, points.value, hpGain.value, p) },
-                bloomReset = stage.kind == BloomKind.RESET, bloomMenu = menu) { word, _, respond ->
+            PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = entry.value * boardFade.value }, progressState,
+                hud = { BloomHud(run, points.value, hpChange.value, p) },
+                bloomReset = stage.kind == BloomKind.RESET, bloomMenu = menu,
+                canHint = canHint(),
+                buyHint = { cell, reply -> hint(Pick(cell, stage.stage, reply)) }) { word, _, respond ->
                 submit(word) { evaluatedStage, trace ->
                     respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
                 }
@@ -285,19 +336,25 @@ private fun BloomContent(
 }
 
 @Composable
-private fun BloomHud(run: BloomRun, points: Points, gain: HpGain?, p: Palette) {
+private fun BloomHud(run: BloomRun, points: Points, change: HpChange?, p: Palette) {
     val hp = run.hp.toFloat()
     val fill = remember { Animatable(0f) }
-    if (gain != null) LaunchedEffect(gain) {
-        fill.snapTo(fill.value + gain.fraction.toFloat())
-        fill.animateTo(0f, spring(.84f, 700f))
+    val reducedMotion = reducedBoardMotion()
+    // Sums before the change the bar last applied.
+    var applied by remember {
+        mutableStateOf(change?.let { HpChange(it.from, 0.0, it.total - it.fraction, it.gained - maxOf(it.fraction, 0.0), it.lost - maxOf(-it.fraction, 0.0)) }
+            ?: HpChange(0.0, 0.0, 0.0, 0.0, 0.0))
     }
-    val recovery = remember(gain) { Animatable(if (gain == null) 1f else 0f) }
-    if (gain != null) LaunchedEffect(recovery) {
-        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) delay(500)
-        recovery.animateTo(1f, tween(500, easing = LinearEasing))
+    // Read before the effect below moves [applied].
+    val loss = rememberHpLabel(change?.lost, applied.lost)
+    val gain = rememberHpLabel(change?.gained, applied.gained)
+    if (change != null) LaunchedEffect(change) {
+        fill.snapTo(fill.value + (change.total - applied.total).toFloat())
+        applied = change
+        withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) { fill.animateTo(0f, spring(.84f, 700f)) }
     }
-    val showGain by remember(recovery) { derivedStateOf { recovery.value < 1f } }
+    val showLoss by remember(loss) { derivedStateOf { loss.recovery.value < 1f } }
+    val showGain by remember(gain) { derivedStateOf { gain.recovery.value < 1f } }
     val score by animateIntAsState(run.score, tween(300))
     val pulse = remember { Animatable(0f) }
     val band = when {
@@ -343,25 +400,27 @@ private fun BloomHud(run: BloomRun, points: Points, gain: HpGain?, p: Palette) {
                 drawRoundRect(p.surface, cornerRadius = radius)
                 drawRoundRect(p.accent, size = filled, cornerRadius = radius)
                 if (pulse.value > 0f) drawRoundRect(p.strong, size = filled, cornerRadius = radius, alpha = pulse.value * .65f)
-                val brighten = (1f - recovery.value * 2f).coerceAtLeast(0f)
-                if (gain != null && brighten > 0f) clipRect(left = size.width * gain.from.toFloat()) {
+                val brighten = (1f - gain.recovery.value * 2f).coerceAtLeast(0f)
+                // Gains only: a charge's [from] can lie inside the bar while an earlier charge is still flowing.
+                if (change != null && change.fraction > 0 && brighten > 0f) clipRect(left = size.width * change.from.toFloat()) {
                     drawRoundRect(Color.White, size = filled, cornerRadius = radius, alpha = brighten * .35f)
                 }
                 val baseline = size.height - 1.dp.toPx()
                 drawLine(p.strong, Offset(0f, baseline), Offset(size.width * run.flow.toFloat(), baseline), strokeWidth = 2.dp.toPx())
             }
         }
-        if (showGain && gain != null) {
+        if (showLoss || showGain) {
             val locale = LocalResources.current.configuration.locales[0]
-            val percent = remember(locale, gain) {
-                NumberFormat.getPercentInstance(locale).apply {
-                    if (gain.fraction < .005) maximumFractionDigits = 2
-                }.format(gain.fraction)
-            }
-            Label("+$percent", 14, p.ink, Modifier.align(Alignment.BottomCenter).graphicsLayer {
-                alpha = ((1f - recovery.value) * 1.25f).coerceAtMost(1f)
-                translationY = -8.dp.toPx() - 14.dp.toPx() * recovery.value
+            @Composable fun hpLabel(sign: String, label: HpLabel) = Label(sign + NumberFormat.getPercentInstance(locale).apply {
+                if (label.amount < .005) maximumFractionDigits = 2
+            }.format(label.amount), 14, p.ink, Modifier.graphicsLayer {
+                alpha = ((1f - label.recovery.value) * 1.25f).coerceAtMost(1f)
+                translationY = -8.dp.toPx() - 14.dp.toPx() * label.recovery.value
             }, bold = true)
+            Row(Modifier.align(Alignment.BottomCenter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (showLoss) hpLabel("−", loss)
+                if (showGain) hpLabel("+", gain)
+            }
         }
     }
 }

@@ -67,6 +67,7 @@ import com.miklushov.wordwisp.engine.*
 import java.time.LocalDate
 import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.*
 import kotlinx.coroutines.*
@@ -817,7 +818,9 @@ internal fun PlayGame(
     hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress, Boolean) -> Unit = { _, _ -> }, onSolved: (() -> Unit)? = null,
     onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false,
     demoWord: String? = null, onHome: (() -> Unit)? = null, onRestart: () -> Unit = {},
-    bloomMenu: GameMenuState? = null, restartKey: Int = 0, daily: Boolean = false,
+    bloomMenu: GameMenuState? = null, restartKey: Int = 0, daily: Boolean = false, canHint: Boolean = true,
+    // Hints that cost something go to their owner, who replies whether the letter opened and the stage cleared.
+    buyHint: ((Cell, (Boolean, Boolean) -> Unit) -> Unit)? = null,
     submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
@@ -836,14 +839,16 @@ internal fun PlayGame(
         }
         val (cols, rows, midpoint) = remember(cells, level.tier) { gridExtent(cells.keys, level.tier, timed) }
         var progress by progressState
-        fun canHint() = !daily || progress.hinted.isEmpty()
+        fun dailySpent() = daily && progress.hinted.isNotEmpty()
         var showBonus by rememberSaveable { mutableStateOf(false) }
         var completed by rememberSaveable { mutableStateOf(false) }
         var picking by rememberSaveable { mutableStateOf(false) }
+        var refusedHints by remember { mutableIntStateOf(0) }
         val definitions = remember { Definitions() }
         var playBounds by remember { mutableStateOf(Rect.Zero) }
         var touching by remember { mutableStateOf(false) }
         LaunchedEffect(level.words, picking, completed, menu.mounted) { definitions.close() }
+        if (timed) LaunchedEffect(level.step, canHint, menu.mounted) { picking = false }
         var pulse by remember(level.words) { mutableStateOf(0 to emptyList<Cell>()) }
         var flights by remember { mutableStateOf(emptyList<Flight>()) }
         var previous by remember { mutableStateOf<ClearedBoard?>(null) }
@@ -993,12 +998,24 @@ internal fun PlayGame(
                 }
             }
             fun finishing() = completed && onCelebrated != null
+            // The cleared board stays for the growth into the next one.
+            fun keepBoard() {
+                flights = flights.filter { it.step == level.step }
+                previous = ClearedBoard(level.step, level.words, cells, currentCamera)
+            }
             // While picking, a tap on an empty cell opens its letter.
             fun cellTapped(cell: Cell) {
-                if (!picking || !canHint() || finishing() || cell in progress.revealed) return
+                if (!picking || dailySpent() || finishing() || cell in progress.revealed) return
                 picking = false
-                update(progress.copy(revealed = progress.revealed + cell, hinted = progress.hinted + cell))
-                feedback(Beat.Hint, 0)
+                fun open(cleared: Boolean) {
+                    update(progress.copy(revealed = progress.revealed + cell, hinted = progress.hinted + cell))
+                    if (cleared) keepBoard()
+                    feedback(Beat.Hint, 0)
+                }
+                if (buyHint == null) open(false)
+                else buyHint(cell) { opened, cleared ->
+                    if (opened) open(cleared) else { picking = false; refusedHints++; feedback(Beat.Miss, 0) }
+                }
             }
             // Reads states only: the cells keep the first `define` they were given.
             fun bounds(cell: Cell, view: BoardCamera) = with(density) {
@@ -1029,7 +1046,7 @@ internal fun PlayGame(
                 picking, ::cellTapped, if (finishing() || touching) null else ::define)
             if (celebrating) WinDots(fit.at(midpoint), grid, p, winTime.asState(), Modifier.matchParentSize())
             fun hint() {
-                if (!finishing() && canHint()) picking = !picking && !progress.revealed.containsAll(cells.keys)
+                if (!finishing() && !dailySpent()) picking = !picking && !progress.revealed.containsAll(cells.keys)
             }
             PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
                 progress.bonus.size, p, feedback, Modifier.offset(playX, playY).pointerInput(Unit) {
@@ -1042,10 +1059,10 @@ internal fun PlayGame(
                         } finally { touching = false }
                     }
                 },
-                onHint = if (timed || demoWord != null) null else ::hint,
-                hintsLeft = if (!daily) null else if (canHint()) 1 else 0,
+                onHint = if (demoWord != null) null else ::hint, canHint = canHint,
+                hintsLeft = if (!daily) null else if (dailySpent()) 0 else 1,
                 onBonus = { showBonus = true }, acceptsInput = { !finishing() },
-                demoWord = demoWord.takeIf { count == 0 }, picking = picking,
+                demoWord = demoWord.takeIf { count == 0 }, picking = picking, refusedHints = refusedHints,
                 onTrace = { picking = false }) { word, starts, respond ->
                 submit(word, found.names) { verdict ->
                     val result = when {
@@ -1066,10 +1083,7 @@ internal fun PlayGame(
                                 }
                             }
                             update(progress.copy(revealed = progress.revealed + hit))
-                            if (timed && found.names.size == total) {
-                                flights = flights.filter { it.step == level.step }
-                                previous = ClearedBoard(level.step, level.words, cells, currentCamera)
-                            }
+                            if (timed && found.names.size == total) keepBoard()
                             Beat.Grid.takeIf { timed || found.names.size < total }
                         }
                         Trace.Bonus -> {
@@ -1477,9 +1491,10 @@ internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = M
 
 @Composable
 internal fun Control(tag: String, label: String, p: Palette, modifier: Modifier, enabled: Boolean,
-                     onClick: () -> Unit, active: Boolean = false) {
+                     onClick: () -> Unit, active: Boolean = false, dim: Boolean = false) {
     val fill by animateColorAsState(if (active) p.accent else if (tag == "shuffle") p.bg else p.surface, tween(160))
-    val ink by animateColorAsState(if (active) p.onAccent else p.ink, tween(160))
+    val ink by animateColorAsState(if (active) p.onAccent else if (dim) p.ink.copy(alpha = .3f) else p.ink,
+        tween(160))
     Box(modifier.menuClick(tag, enabled, onClick)
         .background(fill, CircleShape)
         .semantics {
@@ -1522,12 +1537,15 @@ internal fun Control(tag: String, label: String, p: Palette, modifier: Modifier,
 
 @Composable
 internal fun eventMotion(
-    event: Any?, from: Float, to: Float, spec: AnimationSpec<Float>, initial: Float = to, finished: () -> Unit = {},
+    event: Any?, from: Float, to: Float, spec: AnimationSpec<Float>, initial: Float = to,
+    context: CoroutineContext = EmptyCoroutineContext, finished: () -> Unit = {},
 ): State<Float> {
     val motion = remember { Animatable(initial) }
     if (event != null) LaunchedEffect(event) {
-        motion.snapTo(from)
-        motion.animateTo(to, spec)
+        withContext(context) {
+            motion.snapTo(from)
+            motion.animateTo(to, spec)
+        }
         finished()
     }
     return motion.asState()

@@ -45,10 +45,11 @@ Controls besides tracing:
   picking: empty cells are highlighted, and a tap on one opens its letter.
   Tapping the button again or starting a trace cancels. A cell smaller than
   48 dp also takes a tap within half a cell of it.
-  Hints are free and unlimited in Endless and Custom grid. Each Daily, including
-  an archive puzzle, has one hint per language and difficulty. A badge
-  on the button shows 1 until a cell opens, then 0. Cancelling is free.
-  Starting over and cold starts keep that letter open. Bloom has no hints.
+  Hints are free and unlimited in Endless and Custom grid. In Bloom each
+  one costs HP (see Bloom). Each Daily, including an archive puzzle, has one
+  hint per language and difficulty. A badge on the button shows 1 until a
+  cell opens, then 0. Cancelling is free. Starting over and cold starts keep
+  that letter open. There is no currency.
 - **Tap mode** lets the player tap letters one by one instead of dragging,
   for accessibility.
 
@@ -124,9 +125,24 @@ Working name. A survival mode where the grid grows.
   that 0.6.5 could put on a grid (lexicon flag MAIN) restores 50% of the
   grid amount, also if it is bonus-only now. Other accepted bonus words,
   including crude ones, restore 30%.
-  A word found earlier as a bonus restores full grid HP when it later
-  fills a slot and scores only once. A miss costs nothing. There are no
-  hints. Shuffle is free.
+  A word found earlier as a bonus restores grid HP when it later
+  fills a slot and scores only once. A miss costs nothing. Shuffle is
+  free.
+- A hint costs `0.75 / (1 + 0.6 × ln(stage)) / 4` of the bar at every
+  difficulty, taken after the drain up to that moment. The button is
+  disabled while HP is not above the cost, so a hint never ends a run.
+  Picking is cancelled then, and on a stage change, the run's end and the
+  game menu. A hint made on an earlier stage, or one HP no longer covers,
+  opens nothing, sounds like a miss and shakes the «?» button (a short
+  fade with animations removed). The bar flows down and a `−N%` label
+  shows the price. Hinted cells are saved with the run and end with
+  their stage. A word the hints complete is solved with no points, HP,
+  flow or word count; if it was the last one, the stage clears as usual,
+  with the stage-clear points. A traced grid word with hinted cells counts
+  as `length − hinted cells` for its points, HP and flow; below three
+  letters it earns none of them. A hinted crossing cell counts for every
+  word through it. A hint still waiting when the run ends opens nothing
+  and sounds like a miss.
 - Words get longer and rarer with each stage.
 - There is no pause. Time keeps running while the app is in the
   background and while the game menu is open. On return, HP is recomputed
@@ -175,8 +191,9 @@ Points for a grid word:
   multiplier above ×1.0, so hunting obscure short bonus words is not a
   strategy.
 - **Flow** replaces a hard combo counter. A flow meter between 0 and 1
-  decays exponentially (time constant about 10 s) and each word adds
-  `0.035 × (length − 1)` to it, capped at 1. The word is scored with the
+  decays exponentially (time constant about 10 s) and each word that
+  scores adds `0.035 × (length − 1)` to it, capped at 1 (a word scores once
+  per run; with hinted cells, length is the reduced length). The word is scored with the
   flow it arrives into (before its own increment), so the multiplier
   `1 + flow` rewards the rhythm that led to it. Exponential decay makes
   the multiplier graded by pace instead of all-or-nothing: in simulation,
@@ -185,6 +202,9 @@ Points for a grid word:
   it either saturates or sits at ×1.0.
 - **Stage**: `1 + 0.1 × (stage − 1)`, so the score grows along with the
   pressure of the faster HP drain.
+- **Hinted letters** do not count: a grid word with `k` of them earns
+  points (with its own rarity), HP and flow as a word of `length − k`
+  letters, and nothing if that is under 3.
 - **Bonus words** score half, add half the flow, and score once per run. One that a
   later stage gives a grid slot stays listed until that slot is solved.
 - **Stage clear**: `round5(20 × stage × HP share)`.
@@ -548,7 +568,7 @@ Candidate metrics, to be tuned against levels the owner rates:
   release springs to the nearest stop.
 - **Grid editor:** draw a shape, see rule violations live, generate,
   share or enter a shape code.
-- **Game:** grid, current word, wheel, Shuffle, Hint (except in Bloom), bonus counter,
+- **Game:** grid, current word, wheel, Shuffle, Hint, bonus counter,
   and a top-right menu. The menu opens a bottom sheet with Main menu,
   Start over, and Continue. Back or tapping the dimmed area continues
   play. Main menu returns Home and keeps the board. Start over clears

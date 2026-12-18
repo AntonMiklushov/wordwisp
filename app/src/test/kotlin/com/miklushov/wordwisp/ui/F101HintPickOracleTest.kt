@@ -54,6 +54,7 @@ class F101HintPickOracleTest {
         assertEquals(empty, pickable())
         motionTag(selected).performTouchInput { click() }
         val after = f101Letters()
+        motionTag("hp").assertDoesNotExist()
         assertEquals("The chosen cell alone opens", setOf(selected), before.keys.filter { before[it] != after[it] }.toSet())
         val expected = level.words.flatMap { placed ->
             placed.cells().zip(placed.word.uppercase().map(Char::toString))
@@ -145,10 +146,10 @@ class F101HintPickOracleTest {
             }
         }
 
-    @Test fun dailyAndArchiveHaveOneHintWhileBloomAndTutorialHaveNone() = f101Window { prefs ->
+    @Test fun dailyAndArchiveHaveOneHintWhileTutorialHasNone() = f101Window { prefs ->
         f101App(prefs)
         val host = requireNotNull(activity)
-        for (tag in listOf("daily", "archive", "mode:bloom", "settings")) {
+        for (tag in listOf("daily", "archive", "settings")) {
             f101Tap(tag)
             if (tag == "archive") f101Tap("archive:1")
             if (tag == "settings") f101Tap("setting:howto")

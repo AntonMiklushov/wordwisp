@@ -10,6 +10,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
@@ -118,6 +119,57 @@ class MotionBloomTest {
             }?.boundsInRoot?.takeIf { it.width > 0 && it.height > 0 }
         }.filterNotNull().distinct()
         assertTrue("O3d new wheel letter $letter popped straight to its final bounds: $observed", observed.size >= 2)
+    }
+
+    @Test fun hintCompletingTheLastWordKeepsTheOldBoardThroughGrowth() = withBloom { run ->
+        val cell = run.before.stage.words.first { it.r < 0 }.cells().first()
+        val old = bounds(cell).center
+        hintLastCells(run)
+        val sampled = frames(62) { bounds(cell).center }
+        val final = sampled.last()
+        val distance = (final - old).getDistance()
+        assertTrue("The fixture must visibly refit retained cell $cell", distance >= 5f)
+        assertTrue("A hint clear must retain the old board in the first growth frame",
+            (sampled.first() - old).getDistance() < distance / 2)
+        assertTrue("A hint clear must animate the retained cells into the next board",
+            sampled.distinct().count { (it - old).getDistance() in 1f..(distance - 1f) } >= 2)
+    }
+
+    @Test fun hintClearingAStageLeavesNoHintedCellsInTheNextStage() = withBloom { run ->
+        hintLastCells(run)
+        val next = checkNotNull(run.saved())
+        val hinted = next.javaClass.getMethod("getHinted").invoke(next)
+        assertEquals("The next stage must save an empty hinted set", emptySet<Cell>(), hinted)
+        mainClock.autoAdvance = true
+        waitForIdle()
+        assertEquals("Stage growth must preserve the solved letters and leave new cells empty",
+            next.stage.words.flatMap { it.cells() }.toSet().size -
+                next.solved.flatMap { next.stage.words[it].cells() }.toSet().size,
+            f101Letters().count { it.value.isEmpty() })
+    }
+
+    private fun ComposeUiTest.hintLastCells(run: Run) {
+        assertTrue("Bloom needs a hint control to clear its last word", motionTagExists("hint"))
+        val empty = f101Letters().filterValues(String::isEmpty)
+        assertTrue("The last slot needs at least one affordable hint", empty.size in 1..4)
+        for ((index, tag) in empty.keys.withIndex()) {
+            motionTag("hint").performTouchInput { click() }
+            // Picking needs one composed frame before the clock freezes; a player always gets it.
+            waitForIdle()
+            val before = run.snapshot()
+            if (index == empty.size - 1) mainClock.autoAdvance = false
+            motionTag(tag).performTouchInput { click() }
+            waitUntil("The last slot's hinted cell is saved", 10_000) {
+                runOnUiThread { mainClock.scheduler.runCurrent() }
+                run.snapshot() != before
+            }
+            if (index != empty.size - 1) {
+                waitUntil("The next hint can be picked after the previous letter reveals", 10_000) {
+                    f101Letters()[tag]?.isNotEmpty() == true
+                }
+            }
+        }
+        assertEquals("The last hinted cell must clear the stage", run.after.stage.stage, run.saved()?.stage?.stage)
     }
 
     private class Run(val engine: Engine, val prefs: SharedPreferences, needsOldWheelAnswer: Boolean) {

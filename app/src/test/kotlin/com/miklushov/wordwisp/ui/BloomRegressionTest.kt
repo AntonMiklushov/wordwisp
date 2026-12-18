@@ -320,6 +320,17 @@ class BloomSubmitShadow {
         }
     }
 
+    @Implementation
+    protected fun hint(engine: Engine, cell: com.miklushov.wordwisp.engine.Cell, now: Long): Pair<BloomRun, BloomEvent> {
+        hintGate?.let {
+            it.entered.countDown()
+            check(it.release.await(15, TimeUnit.SECONDS)) { "Test did not release the hint" }
+        }
+        return Shadow.directlyOn(run, BloomRun::class.java, "hint", ClassParameter.from(Engine::class.java, engine),
+            ClassParameter.from(com.miklushov.wordwisp.engine.Cell::class.java, cell),
+            ClassParameter.from(Long::class.javaPrimitiveType!!, now))
+    }
+
     class Gate(val word: String) {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -328,5 +339,6 @@ class BloomSubmitShadow {
 
     companion object {
         @Volatile var gate: Gate? = null
+        @Volatile var hintGate: Gate? = null
     }
 }

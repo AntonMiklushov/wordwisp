@@ -787,7 +787,8 @@ internal fun chaoticCode(code: String) = runCatching { ShareCode.decode(code).ch
 private fun BloomSave.pack() = with(run) {
     json(seed, stage.pack(), startedAt, hp, flow, at, score, JSONArray(found), JSONArray(solved),
         words, longest, bestFlow, ended ?: JSONObject.NULL, stamp.wall, stamp.mono, JSONArray(retired), stamp.boot, personalBest, tier.name,
-        *(if (chaotic) arrayOf<Any>(true) else emptyArray()))
+        // Bloom cells can be negative, so they are stored as pairs.
+        *(if (chaotic || hinted.isNotEmpty()) arrayOf(chaotic, JSONArray(hinted.map { json(it.r, it.c) })) else emptyArray()))
 }
 
 private fun JSONArray.bloomSave(): BloomSave {
@@ -795,7 +796,8 @@ private fun JSONArray.bloomSave(): BloomSave {
         getLong(5), getInt(6), getJSONArray(7).strings().toSet(), getJSONArray(8).ints().toSet(),
         getInt(9), getString(10), getDouble(11), if (isNull(12)) null else getLong(12),
         // A save without a tier is from 0.6.5 or the first 0.7 builds: Medium.
-        if (length() > 18) Tier.valueOf(getString(18)) else Tier.MEDIUM, optBoolean(19))
+        if (length() > 18) Tier.valueOf(getString(18)) else Tier.MEDIUM, optBoolean(19),
+        optJSONArray(20)?.items { getJSONArray(it).run { Cell(getInt(0), getInt(1)) } }.orEmpty().toSet())
     val stage = run.stage
     require(stage.stage > 0 && BloomRules.drainPerSecond(stage.stage, run.tier).isFinite() && stage.wheel.isWord(4))
     require(stage.words.size in 1..80 && stage.words.all {
@@ -807,7 +809,8 @@ private fun JSONArray.bloomSave(): BloomSave {
     require(run.solved.all { it in stage.words.indices } && run.at >= run.startedAt &&
         run.hp in 0.0..1.0 && run.flow in 0.0..1.0 && run.bestFlow in 0.0..1.0)
     require(run.score >= 0 && run.words in 0..run.found.size && run.found.all { it.isWord(3) })
-    require(run.longest in run.found || (run.longest.isEmpty() && run.found.isEmpty()))
+    require(run.hinted.all(cells::contains))
+    require(run.longest in run.found || (run.longest.isEmpty() && run.words == 0))
     require(run.ended?.let { it == run.at && run.hp == 0.0 } ?: (run.hp > 0.0))
     val stamp = Stamp(getLong(13), getLong(14), if (isNull(16)) null else getInt(16).takeIf { it >= 0 })
     require(stamp.mono >= 0)

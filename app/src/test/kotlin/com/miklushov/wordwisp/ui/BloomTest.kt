@@ -4,7 +4,9 @@ import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -14,7 +16,13 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -48,6 +56,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 internal fun BloomRun.msUntilEmpty() = ceil(hp / BloomRules.drainPerSecond(stage.stage, tier) * 1_000).toLong()
 
@@ -163,8 +172,112 @@ class BloomTest {
         assertEquals(dailyStats, readStats())
     }
 
+    @Test fun bloomHintOpensOnlyTheTappedEmptyCell() = withApp { _ ->
+        openBloomForHints()
+        val before = f101Letters()
+        click("hint")
+        assertEquals("Entering Bloom hint picking must leave the grid unchanged", before, f101Letters())
+        val target = before.entries.first { it.value.isEmpty() }.key
+        tag(target).performTouchInput { click() }
+        waitUntil("Bloom hint opens the tapped cell", 10_000) { f101Letters()[target]?.isNotEmpty() == true }
+        assertEquals("A Bloom hint must open only the tapped cell", setOf(target),
+            f101Letters().filter { (key, letter) -> before[key] != letter }.keys)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun bloomHintChargesHpAndAnimatesTheVisibleBarDown() = withApp { _ ->
+        openBloomForHints()
+        click("hint")
+        val target = f101Letters().entries.first { it.value.isEmpty() }.key
+        val before = hp()
+        val targetHp = before - 0.75 / 4
+        val full = hpFillWidth()
+        val frames = mutableListOf<Int>()
+        mainClock.autoAdvance = false
+        try {
+            tag(target).performTouchInput { click() }
+            waitUntil("Bloom hint must charge the stage-one cost", 10_000) {
+                mainClock.advanceTimeByFrame()
+                frames += hpFillWidth()
+                abs(hp() - targetHp) < .001
+            }
+            repeat(60) {
+                mainClock.advanceTimeByFrame()
+                frames += hpFillWidth()
+            }
+        } finally {
+            mainClock.autoAdvance = true
+        }
+        val lower = frames.last()
+        assertEquals("The visible bar must settle at the paid HP", full * targetHp / before,
+            lower.toDouble(), 3.0)
+        assertTrue("Bloom hint HP must pass through intermediate widths: $frames",
+            frames.distinct().count { it in (lower + 2)..(full - 2) } >= 2)
+        assertTrue("Bloom hint HP must not jump straight to the lower value: $frames",
+            frames.first { it < full - 2 } > lower + 2)
+    }
+
+    @Test fun bloomHintShowsItsHpLossLabel() = withApp { _ ->
+        openBloomForHints()
+        click("hint")
+        val target = f101Letters().entries.first { it.value.isEmpty() }.key
+        mainClock.autoAdvance = false
+        try {
+            tag(target).performTouchInput { click() }
+            waitUntil("The paid stage-one hint shows a −19% HP loss", 10_000) {
+                mainClock.advanceTimeByFrame()
+                onAllNodes(hasText("−19%"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            mainClock.advanceTimeByFrame()
+            onNodeWithText("−19%", useUnmergedTree = true).assertIsDisplayed()
+        } finally {
+            mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun bloomHintPlaysTheHintBeat() = withApp { session ->
+        openBloomForHints()
+        f101RevealHint()
+        waitUntil("Paying for a Bloom hint must emit Beat.Hint", 10_000) {
+            runOnUiThread { mainClock.scheduler.runCurrent() }
+            Beat.Hint in session.beats
+        }
+    }
+
+    @Test fun lowBloomHpCancelsPickingAndDisablesTheHintControl() = withApp { session ->
+        openBloomForHints()
+        val before = f101Letters()
+        click("hint")
+        assertTrue("Affordable Bloom hint must make an empty cell actionable", f101Cells().any { hasClickAction().matches(it) })
+        moveClock(session.clock, session.clock.now + 93_750)
+        waitUntil("Bloom drains to the stage-one hint cost", 10_000) { hp() <= .1875 }
+        tag("hint").assertIsNotEnabled()
+        tag("hint").performTouchInput { click() }
+        tag(before.keys.first()).performTouchInput { click() }
+        assertEquals("A disabled Bloom hint must spend no HP and reveal no letter", before, f101Letters())
+        assertEquals(.1875, hp(), .0001)
+        assertTrue("Low HP must cancel picking", f101Cells().none { hasClickAction().matches(it) })
+    }
+
+    private fun ComposeUiTest.openBloomForHints() {
+        click("mode:bloom")
+        awaitBoard()
+        waitForIdle()
+        assertTrue("Bloom must expose the shared question-mark control", exists("hint"))
+    }
+
+    private fun ComposeUiTest.hpFillWidth(): Int {
+        val image = tag("hp").captureToImage().toPixelMap()
+        val y = image.height / 2
+        val ink = image[8, y]
+        return (8 until image.width).first { image[it, y] != ink }
+    }
+
     private class Clock(@Volatile var now: Long, @Volatile var date: LocalDate)
-    private class Session(val engine: Engine, val clock: Clock, val remount: (Long, LocalDate) -> Unit) {
+    private class Session(
+        val engine: Engine, val clock: Clock, val beats: List<Beat>, val remount: (Long, LocalDate) -> Unit,
+    ) {
         fun restart(now: Long, date: LocalDate = clock.date) = remount(now, date)
     }
 
@@ -178,10 +291,14 @@ class BloomTest {
             val engine = Engine(asset("lexicon"), asset("certified"))
             val mounted = mutableStateOf(true)
             val clock = Clock(bloomLaunchDate.noonMillis(), bloomLaunchDate)
+            val beats = java.util.concurrent.CopyOnWriteArrayList<Beat>()
+            val record: (Beat, Int) -> Unit = { beat, _ -> beats.add(beat) }
             setContent {
-                if (mounted.value) App(engine = engine, prefs = prefs, today = { clock.date }, now = { clock.now })
+                CompositionLocalProvider(LocalFeedback provides record) {
+                    if (mounted.value) App(engine = engine, prefs = prefs, today = { clock.date }, now = { clock.now })
+                }
             }
-            test(Session(engine, clock) { next, date ->
+            test(Session(engine, clock, beats) { next, date ->
                 runOnIdle { mounted.value = false }
                 waitForIdle()
                 runOnIdle { clock.now = next; clock.date = date; mounted.value = true }
@@ -300,7 +417,6 @@ class BloomTest {
             (if (allowLowerHp) delta < .001 else abs(delta) < .001) && text("score") == expected.score.toString() &&
                 number(expected.stage.stage).containsMatchIn(text("stage"))
         }
-        tag("hint").assertDoesNotExist()
         val shown = expected.solved.flatMap { expected.stage.words[it].cells() }.toSet()
         assertBoard(expected.stage.words, expected.stage.wheel, shown)
     }

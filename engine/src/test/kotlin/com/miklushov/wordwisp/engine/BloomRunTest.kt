@@ -9,6 +9,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+// S1 oracle API: BloomRules.hintCost(stage: Int): Double, BloomRun.hinted: Set<Cell>,
+// BloomRun.hint(engine: Engine, cell: Cell, now: Long): Pair<BloomRun, BloomEvent>.
+// The returned event reports hint points and whether the stage cleared.
 class BloomRunTest {
     private val engine by lazy { shippedEngine() }
     private val start = 1_780_000_000_000L
@@ -118,6 +121,7 @@ class BloomRunTest {
     @Test
     fun gridWordScoresWithDecayedFlowBeforeAddingItsOwnFlow() {
         val run = scoringRun.copy(hp = 0.1, flow = 0.6, bestFlow = 0.6)
+        assertTrue("The existing full-length scoring case must start with no hints", run.hinted.isEmpty())
         val word = run.stage.words[0].word
         val (after, event) = run.submit(engine, word.uppercase(), start + 10_000)
         // A common four-letter grid word rounds to 30 before the increment and 35 after it.
@@ -229,6 +233,141 @@ class BloomRunTest {
         }
         assertEquals(play(engine), play(shippedEngine()))
     }
+
+    @Test fun bloomHintCostScalesLogarithmicallyAtStagesOneTwoAndTen() {
+        for (stage in listOf(1, 2, 10)) {
+            assertEquals("Bloom hint cost at stage $stage", hintCost(stage), BloomRules.hintCost(stage), tolerance)
+        }
+    }
+
+    @Test fun bloomHintDrainsToTheInputTimeBeforeChargingEveryTier() {
+        for (tier in Tier.entries) {
+            val run = scoringRun.copy(tier = tier, flow = .5)
+            val cell = run.stage.words.first().cells().first()
+            val time = start + 12_000
+            val (after, _) = run.hint(engine, cell, time)
+            val advanced = run.advance(time)
+            assertEquals("Hint cost must come out of the advanced HP in $tier",
+                advanced.copy(hp = advanced.hp - hintCost(1), hinted = setOf(cell)), after)
+        }
+    }
+
+    @Test fun bloomHintAtOrBelowItsCostCannotSpendTheLastHp() {
+        val cell = scoringRun.stage.words.first().cells().first()
+        val cost = hintCost(1)
+        for (hp in listOf(cost, cost / 2)) {
+            val run = scoringRun.copy(hp = hp)
+            val (after, event) = run.hint(engine, cell, start)
+            assertEquals("A hint with HP $hp <= $cost must leave the run unchanged", run, after)
+            assertFalse(event.cleared)
+        }
+    }
+
+    @Test fun bloomHintRejectsARevealedCellWithoutSpendingHpAgain() {
+        val cell = scoringRun.stage.words.first().cells().first()
+        val (revealed, _) = scoringRun.hint(engine, cell, start)
+        assertEquals("Fixture opens one hint", setOf(cell), revealed.hinted)
+        val (solved, _) = scoringRun.submit(engine, scoringRun.stage.words.first().word, start)
+        for (run in listOf(revealed, solved)) {
+            val (after, _) = run.hint(engine, cell, start)
+            assertEquals("Neither a hinted cell nor a traced cell can be bought again", run, after)
+        }
+    }
+
+    @Test fun bloomHintRejectsANonGridCellWithoutSpendingHp() {
+        val (after, _) = scoringRun.hint(engine, Cell(-100, -100), start)
+        assertEquals("An off-grid hint must leave the run unchanged", scoringRun, after)
+    }
+
+    @Test fun bloomHintCompletesASlotWithoutWordRewards() {
+        val run = scoringRun.copy(hp = 1.0, flow = .4, bestFlow = .6, score = 70)
+        val slot = run.stage.words[1]
+        val cells = slot.cells()
+        var after = run
+        for (cell in cells.dropLast(1)) after = after.hint(engine, cell, start).first
+        val (completed, event) = after.hint(engine, cells.last(), start)
+        assertEquals("A completely hinted slot is solved and recorded without word rewards",
+            run.copy(solved = setOf(1), found = run.found + slot.word,
+                hinted = cells.toSet()), completed.copy(hp = run.hp))
+        assertEquals(run.hp - cells.size * hintCost(1), completed.hp, tolerance)
+        assertEquals(0, event.points)
+        assertFalse(event.cleared)
+    }
+
+    @Test fun bloomHintClearUsesPostCostHpAndStartsWithNoHints() {
+        val slot = scoringRun.stage.words[0]
+        val (solved, _) = scoringRun.submit(engine, slot.word, start)
+        val remaining = solved.stage.words[1].cells() - slot.cells().toSet()
+        var before = solved
+        for (cell in remaining.dropLast(1)) before = before.hint(engine, cell, start).first
+        val (next, event) = before.hint(engine, remaining.last(), start)
+        val expectedHp = before.hp - hintCost(1)
+        val points = BloomRules.stageClear(1, expectedHp)
+        assertTrue("The last hinted cell must clear the stage", event.cleared)
+        assertEquals("Clear points must use post-hint HP", points, event.points)
+        assertEquals(before.score + points, next.score)
+        assertEquals(expectedHp, next.hp, tolerance)
+        assertEquals(engine.bloomNext(before.seed, before.stage), next.stage)
+        assertTrue("Hints must not survive the stage transition", next.hinted.isEmpty())
+    }
+
+    @Test fun tracingASlotWithAHintUsesItsReducedLengthForPointsHpAndFlow() {
+        val run = scoringRun.copy(hp = .25, flow = .3)
+        val slot = run.stage.words.first()
+        val (hinted, _) = run.hint(engine, slot.cells().first(), start)
+        assertReducedTrace(hinted, 0, 3)
+    }
+
+    @Test fun tracingBelowThreeUnhintedLettersSolvesWithoutWordRewards() {
+        val run = scoringRun.copy(hp = .8, flow = .4, bestFlow = .6, score = 70)
+        val slot = run.stage.words[1]
+        val (hinted, _) = run.hint(engine, slot.cells().first(), start)
+        val (after, event) = hinted.submit(engine, slot.word, start)
+        assertEquals("A slot shorter than three after hints must only be solved and recorded",
+            hinted.copy(solved = setOf(1), found = hinted.found + slot.word), after)
+        assertEquals(BloomEvent(Trace.Grid(1), 0, false), event)
+    }
+
+    @Test fun tracingBothWordsChargesTheHintedCrossingAgainstBothLengths() {
+        val slots = listOf(Placed("stone", 0, 0, 0), Placed("tones", 0, 1, 1), Placed("note", 2, 1, 0))
+        val words = slots.map(Placed::word)
+        val run = scoringRun.copy(hp = .25, stage = scoringRun.stage.copy(
+            stage = 10, wheel = "enost", words = slots, added = words, used = words))
+        val (hinted, _) = run.hint(engine, Cell(0, 1), start)
+        val first = assertReducedTrace(hinted, 0, 4)
+        assertReducedTrace(first, 1, 4)
+    }
+
+    @Test fun aPriorBonusFillingItsHintedSlotRestoresReducedHpWithoutScoringAgain() {
+        val stage = scoringRun.stage.copy(wheel = "eilv", words = listOf(Placed("live", 0, 0, 0)))
+        // hp .1 keeps the final gain under the 1.0 cap (.1 + .425 - .1324 + .5297 = .9223).
+        val (bonus, event) = scoringRun.copy(stage = stage, hp = .1).submit(engine, "evil", start)
+        assertEquals(Trace.Bonus, event.trace)
+        val slots = listOf(Placed("evil", 0, 1, 0), Placed("dive", -1, 3, 1))
+        val grid = bonus.copy(stage = stage.copy(stage = 2, wheel = "deilv", words = slots))
+        val (hinted, _) = grid.hint(engine, slots[0].cells().first(), start)
+        val (after, gridEvent) = hinted.submit(engine, "evil", start)
+        assertEquals(BloomEvent(Trace.Grid(0), 0, false), gridEvent)
+        assertEquals(setOf(0), after.solved)
+        assertEquals("A previously scored bonus must not score on its grid slot", hinted.score, after.score)
+        assertEquals("Only three letters in the prior bonus's slot still count for HP",
+            BloomRules.restore(3, false, 2), after.hp - hinted.hp, tolerance)
+    }
+
+    private fun assertReducedTrace(run: BloomRun, index: Int, length: Int): BloomRun {
+        val word = run.stage.words[index].word
+        val stage = run.stage.stage
+        val (after, event) = run.submit(engine, word, start)
+        val points = BloomRules.points(length, engine.wordRank(word), run.flow, stage, bonus = false)
+        assertEquals("Use the reduced length and the original word's rank", BloomEvent(Trace.Grid(index), points, false), event)
+        assertEquals(run.score + points, after.score)
+        assertEquals("Restore from reduced length", run.hp + BloomRules.restore(length, false, stage), after.hp, tolerance)
+        assertEquals("Increment flow from reduced length", run.flow + .035 * (length - 1), after.flow, tolerance)
+        assertTrue("The reduced trace still solves its slot", index in after.solved && word in after.found)
+        return after
+    }
+
+    private fun hintCost(stage: Int) = 0.75 / (1 + 0.6 * ln(stage.toDouble())) / 4
 
     private fun isScoringBoard(run: BloomRun): Boolean =
         run.stage.words.map { it.word.length } == listOf(4, 3) &&

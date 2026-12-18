@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
@@ -172,6 +173,12 @@ class F152BloomScoreOracleTest {
                 f101Tap("menu-restart")
                 waitUntil("The queued Start over must commit the first score", 5_000) { committed.count == 0L }
                 assertTrue("Score must already be committed before Back", scores.contains("bloom-top"))
+                waitUntil("The game menu has closed while Start over is still saving", 5_000) {
+                    !motionTagExists("menu-continue")
+                }
+                assertTrue("Bloom must display its hint control while Start over finishes", motionTagExists("hint"))
+                // The retiring board cannot accept input while its replacement is being saved.
+                motionTag("hint").assertIsNotEnabled()
                 activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                 await("returned-home")
             } finally {
