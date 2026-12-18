@@ -94,6 +94,8 @@ internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<CertifiedTier> 
             input.u24().also { id -> require(id in lex.words.indices && lex.has(id, CHAOS) && lex.words[id].length in lex.rules(Tier.entries[i]).wheel) }
         })
     }
+    // A root stands once per list: a repeat would shrink an opening or chaos pool.
+    require(chaos.all { it.roots.toSet().size == it.roots.size && it.chaos.toSet().size == it.chaos.size })
     input.expectEnd()
     return chaos
 }

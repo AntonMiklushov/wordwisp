@@ -5,6 +5,7 @@ import com.miklushov.wordwisp.engine.AssetBuilder.Row
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.security.MessageDigest
 
 /** The folded Russian lexicon and its ё spellings (ru/yo.bin). */
 internal fun buildRussianLexicon(data: File, lists: File): Pair<ByteArray, ByteArray> {
@@ -12,6 +13,9 @@ internal fun buildRussianLexicon(data: File, lists: File): Pair<ByteArray, ByteA
     require(source.isFile) { "Prepare Russian data with python3 -B design/russian/fetch.py" }
     val yoSource = data.resolve("yo-spellings.tsv")
     require(yoSource.isFile) { "Prepare the ё spellings with python3 -B design/russian/yo.py" }
+    // Any other spelling list changes ru/yo.bin without a sign.
+    require(MessageDigest.getInstance("SHA-256").digest(yoSource.readBytes()).joinToString("") { "%02x".format(it) } ==
+        "1db87f800043222f60ea971de26891ebe9dc3bd41016f57e24f1fd87219814b3") { "yo-spellings.tsv is not the committed file" }
     val alphabet = 'а'..'я'
     val rows = ArrayList<Row>()
     val rejected = insults(lists, "ru")
