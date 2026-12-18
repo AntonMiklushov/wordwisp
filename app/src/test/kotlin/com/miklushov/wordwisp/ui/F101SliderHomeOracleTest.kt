@@ -279,6 +279,56 @@ class F101SliderHomeOracleTest {
         assertEquals("Vertical swipe leaves the selected stop alone", selected, progress(slider), .01f)
     }
 
+    @Test fun choosingADayAnimatesBothTitleAndGrid() = f101Window { prefs ->
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        val store = ProgressStore(prefs)
+        store.rememberLevel("daily:5:MEDIUM", engine.daily(Tier.MEDIUM, 5))
+        store.rememberLevel("replay:2", engine.daily(Tier.MEDIUM, 2))
+        f101App(prefs)
+        val choice = motionTag("day:2").assertExists("Missing day selection for title and grid motion")
+        val tags = listOf("daily-title", "daily-preview")
+        fun frame() = tags.map { motionTag(it).pixels() }
+        val before = frame()
+        mainClock.autoAdvance = false
+        try {
+            choice.performClick()
+            val frames = List(25) { mainClock.advanceTimeByFrame(); frame() }
+            for ((i, tag) in tags.withIndex()) {
+                val after = frames.last()[i]
+                assertNotEquals("$tag did not change", before[i], after)
+                assertTrue("$tag changed in one frame", frames.any { it[i] != before[i] && it[i] != after })
+                assertEquals("$tag still moving", after, frames[23][i])
+            }
+        } finally {
+            mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @Config(shadows = [WeekClickShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.ui"])
+    fun choosingADayRequestsExactlyOneTapAndHaptic() = f101Window { prefs ->
+        prefs.edit().putBoolean("sound", true).putBoolean("haptics", true).commit()
+        val host = requireNotNull(activity)
+        val engine = host.assets.readEngine("en")
+        val haptics = mutableListOf<Int>()
+        val view = object : View(host) {
+            override fun performHapticFeedback(effect: Int) = haptics.add(effect)
+        }
+        setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalView provides view) {
+                App(engine, prefs, today = { launchDate.plusDays(5) })
+            }
+        }
+        waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5000)
+        val choice = motionTag("day:2").assertExists("Missing day selection for Tap feedback")
+        WeekClickShadow.beats.clear()
+        haptics.clear()
+        choice.performTouchInput { click() }
+        waitForIdle()
+        assertEquals(listOf(Beat.Tap), WeekClickShadow.beats)
+        assertEquals(1, haptics.size)
+    }
+
     @Test fun homeTargetsAndLabelsAcrossWindows() {
         val failures = mutableListOf<String>()
         for (window in f101Windows) f101Window(window) { prefs ->
@@ -289,6 +339,13 @@ class F101SliderHomeOracleTest {
                 val endless = positions.getValue("mode:endless")
                 val bloom = positions.getValue("mode:bloom")
                 if (abs(endless.y - bloom.y) > 1 || endless.x >= bloom.x) failures += "$window mode tiles do not share a row"
+                // Guard the utility order below the slider, including the large-text two-row layout.
+                val utilities = tags.drop(4).map(positions::getValue)
+                val columns = if (window.font >= 2f || window.width == 360 && window.font == 1.3f) 2 else 4
+                val rows = utilities.chunked(columns)
+                if (rows.any { row -> row.zipWithNext().any { (a, b) -> a.x >= b.x || abs(a.y - b.y) > 1 } } ||
+                    rows.zipWithNext().any { (a, b) -> a.first().y >= b.first().y || abs(a.first().x - b.first().x) > 1 }
+                ) failures += "$window Custom, Archive, Stats, Settings out of order $utilities"
                 val daily = positions.getValue("daily")
                 if (window.width > window.height && daily.x >= endless.x) failures += "$window Daily should be left of the mode tiles"
                 if (window.width < window.height && daily.y >= endless.y) failures += "$window Daily should precede the mode tiles"
@@ -326,6 +383,76 @@ class F101SliderHomeOracleTest {
         val range = control.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
         return (range.current - range.range.start) / (range.range.endInclusive - range.range.start)
     }
+}
+
+@org.robolectric.annotation.Implements(className = "com.miklushov.wordwisp.ui.ClickPlayer", isInAndroidSdk = false)
+internal class WeekClickShadow {
+    @org.robolectric.annotation.Implementation protected fun prepare() = Unit
+    @org.robolectric.annotation.Implementation protected fun play(beat: Beat, index: Int) { beats += beat }
+    companion object { val beats = mutableListOf<Beat>() }
+}
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WeekCardATest {
+    @Test fun weekdayTargetsFitAndWordsStayWhole() {
+        for (width in listOf(320, 360, 411)) for (language in listOf("en", "ru")) {
+            f101Window(F101Window(width, 844, if (width == 320) 2f else 1f, language)) { prefs ->
+                val engine = requireNotNull(activity).assets.readEngine(language)
+                setContent { App(engine, prefs, today = { launchDate.plusDays(6) }) }
+                waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5000)
+                val days = (0..6).map { index ->
+                    val tag = "day:$index"
+                    motionTag(tag).assertExists("Missing $width dp weekday target $tag").assertIsEnabled()
+                    val rect = f101Target(tag)
+                    assertTrue("$tag bounds $rect", rect.width >= 48 && rect.height >= 48)
+                    rect
+                }
+                val card = motionTag("daily-card").fetchSemanticsNode().boundsInRoot
+                val play = f101Target("daily")
+                for ((i, rect) in days.withIndex()) {
+                    assertTrue("Day $i outside Daily card", card.contains(rect.center))
+                    assertFalse("Overlapping day $i", days.take(i).any(rect::overlaps) || rect.overlaps(play))
+                }
+                val rows = days.groupBy { it.center.y.roundToInt() }.values
+                assertTrue("Week order", rows.all { row -> row.zipWithNext().all { (a, b) -> a.right <= b.left } })
+                assertEquals("Week rows at $width", if (width == 411) listOf(7) else listOf(4, 3), rows.map { it.size })
+                if (width == 320) assertTrue("Play needs its own line at 200%", play.top >= days.last().bottom)
+                else if (width == 360) assertTrue("Play beside row two", play.left >= days.last().right &&
+                    play.center.y in days.last().top..days.last().bottom)
+                f101Target("daily-title", slider = true)
+            }
+        }
+    }
+
+    @Test fun todayOutlineAndPickedFillRemainDistinct() = f101Window { prefs ->
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        val date = mutableIntStateOf(5)
+        setContent { App(engine, prefs, today = { launchDate.plusDays(date.intValue.toLong()) }) }
+        waitUntilAtLeastOneExists(hasTestTag("home-screen"), 5000)
+        val today = motionTag("day:5").assertIsSelected()
+        val both = today.pixels()
+        f101Tap("day:4")
+        today.assertIsNotSelected()
+        motionTag("day:4").assertIsSelected()
+        val outline = today.pixels()
+        runOnIdle { date.intValue = 6 }
+        waitForIdle()
+        val plain = today.pixels()
+        f101Tap("day:5")
+        val fill = today.pixels()
+        assertEquals("Plain, outlined, filled and outlined+filled must all look different",
+            4, setOf(plain, outline, fill, both).size)
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+private fun SemanticsNodeInteraction.pixels(): Int {
+    val map = captureToImage().toPixelMap()
+    var hash = 1
+    for (y in 0 until map.height) for (x in 0 until map.width) hash = hash * 31 + map[x, y].hashCode()
+    return hash
 }
 
 private fun hueDistance(a: Int, b: Int) = minOf(abs(a - b), 360 - abs(a - b))
