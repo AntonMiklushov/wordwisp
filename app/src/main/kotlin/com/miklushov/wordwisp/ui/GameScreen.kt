@@ -175,6 +175,11 @@ internal fun App(
         settings = next
     }
 
+    fun saveYo(on: Boolean) {
+        store.saveYo(on)
+        yo = on
+    }
+
     fun chooseLanguage(next: String) {
         val firstLaunch = language == null
         if (next != language) takePicture()
@@ -252,8 +257,7 @@ internal fun App(
                         "language" -> LanguagePicker(palette, ::chooseLanguage)
                         "yo" -> YoQuestion(palette) { on ->
                             takePicture()
-                            store.saveYo(on)
-                            yo = on
+                            saveYo(on)
                             navigated = true
                         }
                         "tutorial" -> WithEngine(engineResult, R.string.puzzles_unavailable) { TutorialScreen(it, palette, closeTutorial) }
@@ -285,7 +289,8 @@ internal fun App(
                         }, Modifier, previewFill = true, store = store, enableChaos = { update(settings.copy(chaos = true)) }) }
                         "archive" -> ArchiveScreen(store, date, palette, difficulty, home) { open(it) }
                         "stats" -> StatsScreen(store, date, palette, difficulty, home) { Stamp(now(), monotonic(), bootCount()) }
-                        "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
+                        "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage,
+                            open = { open(it) }, yo = yo == true, saveYo = ::saveYo)
                         "about" -> {
                             fun openSource() {
                                 try {

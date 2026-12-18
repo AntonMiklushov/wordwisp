@@ -241,7 +241,7 @@ generation.
   with one extra letter).
 - If no fill exists, the game says so and highlights the most constrained
   region instead of failing silently.
-- The puzzle is deterministic from (shape, seed), so a shape can be shared
+- The puzzle is deterministic from (shape, seed, dictionary), so a shape can be shared
   as a short text code through the share sheet. A friend who enters the
   code gets the same puzzle. No network is involved. The shared message
   says what the code is, how to open it and where to get the game; Import
@@ -327,7 +327,7 @@ Pure Kotlin. No Android imports.
 
 Invariants that tests must enforce:
 
-- The same seed and generator version give the same level.
+- The same seed, generator version and dictionary (ё on or off) give the same level.
 - Words that insult a group of people are never grid words.
 - Every grid word and every bonus word is in the dictionary.
 - The wheel can spell every grid word.
@@ -395,6 +395,15 @@ All source lists live in `data/` with their licence texts. The `tools` CLI
 builds one compact asset from them: word, frequency rank, and flags. The
 engine is language-agnostic, so another language means another dictionary
 asset.
+
+**Russian ё** is a switch in Settings, not a second language. Off: ё is
+written as е, as before. On: ё is a letter of its own on the wheel, in the
+grid and in play. Endless, Bloom and Custom boards follow the switch when they
+are made. Daily, the archive, a preview and a replay never do; they always use
+the dictionary with ё written as е. A changed switch reaches new boards only:
+a started Endless or Bloom board, and a shared Custom code, keep their own
+dictionary. Endless progress and Bloom records are shared by both settings.
+How often ё appears is left to the words themselves.
 
 ## Visual design
 
@@ -511,6 +520,10 @@ setting and has its own off switch.
   settings, and Custom editor drafts are kept.
 - Endless advances to the next level after a short pause, with no
   confirmation dialogs.
+- Choosing Russian asks once, also after an update, whether ё is a letter of
+  its own: a page titled «Буква Ё» with two answers, «С буквой Ё» and «Без Ё».
+  It comes before the tutorial or Home and never again; Settings can change the
+  answer. English never asks.
 - On first launch, choosing a language opens a short interactive tutorial
   before Home. A ghost finger demonstrates the first word twice on a
   three-letter wheel. The player can close the tutorial with the X, or
@@ -611,7 +624,9 @@ Candidate metrics, to be tuned against levels the owner rates:
   started, or unplayed; a corner dot marks a day solved only at another one. The grid
   scrolls with Home pinned below it.
 - **Settings:** two columns of pastel tiles show tap mode, sound, haptics,
-  theme, language, and their current values, alongside How to play. About
+  theme, language and chaos, and their current values, alongside How to play.
+  In Russian the language tile holds a small
+  «Ё» switch: crossed out and grey when off, accent-filled when on. About
   and Licences sit below in smaller tiles, with Home pinned at the bottom.
 - **Store builds:** `fdroid` (F-Droid, GitHub) has chaotic mode. `play`
   (Google Play) shows its switch off and disabled with a note, makes only
@@ -629,6 +644,11 @@ bonus word opens the same card; one without a definition says so. The card leave
 and the wheel visible and closes on any tap, Back, a trace, a solve or the
 menu. The one exception: on the tutorial's last step, once every word is
 found, the card may cover the wheel. The texts are bundled and read only on demand.
+
+With ё on, a word with ё gets its own card when it has one. Otherwise it
+takes the card of its е spelling only when that text is about this word, or
+the card of its lemma (ёлки → ёлка) when that lemma has a text. Else the card
+says «Нет определения».
 
 ## Accessibility
 
