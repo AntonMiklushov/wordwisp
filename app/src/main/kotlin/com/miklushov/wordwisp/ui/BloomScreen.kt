@@ -35,7 +35,7 @@ import kotlinx.coroutines.flow.drop
 
 private data class Input(
     val stamp: Stamp, val word: String? = null, val reply: ((Int, Trace) -> Unit)? = null,
-    val pause: Boolean = false, val restart: Boolean = false, val pick: Pick? = null,
+    val pause: Boolean = false, val restart: Boolean = false, val pick: Pick? = null, val touch: Gesture? = null,
 )
 /** A hint for [cell] of [stage]; [reply] says whether it opened and whether that cleared the stage. */
 private class Pick(val cell: Cell, val stage: Int, val reply: (Boolean, Boolean) -> Unit)
@@ -79,9 +79,6 @@ internal fun BloomScreen(
     // The run Start over replaces: its board stays on screen until it has faded out.
     val leaving = remember { mutableStateOf<BloomSave?>(null) }
     var failed by remember { mutableStateOf(false) }
-    val feedback = rememberFeedback()
-    // The pre-count of the latest submit; once a verdict sounds, it no longer is the last answer.
-    var submitted by remember { mutableStateOf<Answer?>(null) }
     val ready by remember(state) { derivedStateOf { state.value != null } }
     val live by remember(state) { derivedStateOf { state.value?.run?.ended == null } }
 
@@ -117,8 +114,8 @@ internal fun BloomScreen(
             state.value = stored
             if (stored == null) {
                 failed = true
-                // A rejected save answers no submit.
-                if (submitted?.lose() == true) feedback(Beat.Close, 0)
+                // A rejected save answers no submit still queued.
+                generateSequence { queue.tryReceive().getOrNull() }.forEach { it.touch?.settle(false) }
             }
             return stored != null
         }
@@ -186,7 +183,10 @@ internal fun BloomScreen(
             }
             val accepted = opened || next.found != run.found || event.trace is Trace.Grid
             if (accepted || next.ended != null) {
-                if (!publish(save, if (accepted) ::respond else null)) break
+                if (!publish(save, if (accepted) ::respond else null)) {
+                    input.touch?.settle(false)
+                    break
+                }
             } else state.value = save
             if (!accepted) respond()
         }
@@ -244,10 +244,7 @@ internal fun BloomScreen(
         val exited = { restarted = true; leaving.value = null }
         BloomContent(engine, state, leaving, points, hpChange, store, menu, exiting(), restarted, exited, dismiss, ::restart, ::canHint, ::hint) { word, reply ->
             if (exiting()) reply(checkNotNull(state.value).run.stage.stage, Trace.None)
-            else {
-                submitted = lastAnswer
-                queue.trySend(Input(clock(), word, reply))
-            }
+            else queue.trySend(Input(clock(), word, reply, touch = gesture))
         }
         GameMenuSheet(rememberPalette(), menu, home, ::restart)
     }
@@ -354,7 +351,7 @@ private fun BloomContent(
             Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
             if (unfound.isNotEmpty()) BonusWords(unfound, p, Modifier.fillMaxWidth(), scroll = false,
                 wordTag = "unfound-word", title = R.string.bloom_not_found) {
-                definitions.show(listOf(it))?.let { beat -> feedback(beat, 0) }
+                feedback(definitions.show(listOf(it)), 0)
             }
             if (scores.isNotEmpty()) {
                 val date = remember(end) { Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault()).toLocalDate() }
