@@ -8,6 +8,15 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import com.miklushov.wordwisp.R
 import java.util.Locale
+import android.content.res.Resources
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalResources
+import com.miklushov.wordwisp.ProgressStore
+import com.miklushov.wordwisp.engine.Tier
+import com.miklushov.wordwisp.launchDate
+import com.miklushov.wordwisp.readEngine
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +29,33 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
 class F206TutorialOracleTest {
+    @Test fun f45LongerNameMustNotMakeLandscapeModeTilesTaller() =
+        f101Window(F101Window(780, 360, 2f, "en")) { prefs ->
+            val host = requireNotNull(activity)
+            val engine = host.assets.readEngine("en")
+            val store = ProgressStore(prefs)
+            val current = host.resources
+            // Compare the same Home with only the mode name changed.
+            val old = object : Resources(current.assets, current.displayMetrics, current.configuration) {
+                override fun getString(id: Int) = if (id == R.string.endless) "Endless" else current.getString(id)
+            }
+            val resources = mutableStateOf<Resources>(old)
+            val slider = Animatable(1f)
+            setContent {
+                CompositionLocalProvider(LocalResources provides resources.value) {
+                    HomeScreen(engine, store, launchDate.plusDays(5), rememberPalette(),
+                        { false }, Tier.MEDIUM, slider, {}, {})
+                }
+            }
+            fun height() = tag("mode:endless").fetchSemanticsNode().size.height
+            onNodeWithText("Endless", useUnmergedTree = true).assertExists()
+            val before = height()
+            runOnIdle { resources.value = current }
+            onNodeWithText("Endless levels", useUnmergedTree = true).assertExists()
+            val after = height()
+            assertTrue("Mode row grew from $before to $after", after <= before)
+        }
+
     private data class Copy(
         val language: String, val words: List<String>, val downColumn: Int,
         val prompt: String, val done: String, val endless: String,
