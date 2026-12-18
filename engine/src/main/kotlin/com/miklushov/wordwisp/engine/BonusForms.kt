@@ -62,7 +62,10 @@ internal class YoSpellings(input: DataInputStream) {
     // Bits 0-3: which е becomes ё, one word each; 16: the е form is a word too; 32: the grid spelling is the last, not the first.
     private val marks = ByteArray(forms.size).also(input::readFully)
     val fewerGrowable = input.places(input.readUnsignedByte())
-    init { input.expectEnd() }
+    init {
+        require(marks.all { it.toInt() and 31 != 0 }) // A mark with no spelling would drop its word
+        input.expectEnd()
+    }
 
     /** Null for a form that is spelled as it is. */
     fun of(form: Int, folded: String): List<String>? {
