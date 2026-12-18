@@ -824,6 +824,7 @@ internal fun PlayGame(
     bloomMenu: GameMenuState? = null, restartKey: Int = 0, daily: Boolean = false, canHint: Boolean = true,
     // Hints that cost something go to their owner, who replies whether the letter opened and the stage cleared.
     buyHint: ((Cell, (Boolean, Boolean) -> Unit) -> Unit)? = null,
+    engine: Engine? = null,
     submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
@@ -925,7 +926,7 @@ internal fun PlayGame(
         }
         val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
         DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg).deaf(menu.mounted || bonusOpen)
-            .onGloballyPositioned { origin = it.positionInWindow() }) {
+            .onGloballyPositioned { origin = it.positionInWindow() }, engine) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight
