@@ -346,6 +346,7 @@ class F101SliderHomeOracleTest {
             assertEquals("Only weekday picks and one Play pill", (0..6).map { "day:$it" } + "daily",
                 actions)
             touch(target)
+            waitUntil("the opened puzzle route is saved", 10_000) { store.activeRoute() != null }
             val expected = if (day == 5) "daily:5:MEDIUM" else "replay:2"
             if (store.activeRoute() != expected) failures += "$window $target expected $expected, opened ${store.activeRoute()}"
         }
