@@ -295,7 +295,9 @@ class F110DefinitionAssetsTest {
     private val packaged get() = RuntimeEnvironment.getApplication().assets
 
     @Test fun yoRowsAreSortedUniqueFoldableAndWellFormed() {
-        assertEquals("ac82bad65f17fde788fc33bc47584001a5f0ec0c502bd1333e33434dd41f7cf6",
+        assertEquals("af7f9496d7fae24eef4fa9e0f6e572564eb5d4c66b3d770923809d6bda9833d2",
+            packaged.open(YO_CARDS).use { it.readBytes() }.sha256())
+        assertEquals("a92c90ddce884436d51a2f180d46356827c3e3debb7f67895a35bb9354b68c10",
             packaged.open(FOLDED).use { it.readBytes() }.sha256())
         val keys = packaged.rows(FOLDED).mapTo(hashSetOf()) { it.first() }
         var previous = ""
@@ -326,6 +328,11 @@ class F110DefinitionAssetsTest {
 
     @Test fun homographsAndInflectionsKeepTheirExactMeanings() {
         val engine = packaged.yoEngine()
+        val off = listOf("споем", "споет", "спою", "спел", "спеет")
+        val on = listOf("споём", "споёт", "спеет")
+        val both = "Исполнить голосом песню или мелодию; также становиться спелым, зрелым"
+        assertEquals((off + on).map { Card("$it → спеть", both) },
+            packaged.lookup(off, null) + packaged.lookup(on, engine))
         val pair = packaged.lookup(listOf("НЕБУ", "НЁБУ"), engine)
         assertEquals(listOf("небу → небо", "нёбу → нёбо"), pair.map { it.heading })
         assertTrue(pair[0].text!!.startsWith("Пространство над поверхностью"))

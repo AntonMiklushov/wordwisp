@@ -71,6 +71,40 @@ class YoTest {
         if (bad != null) fail("Loaded zero mark, accepts аистёнка = " + bad.accepts("аистёнка"))
     }
 
+    @Test fun repeatedRootsCannotShrinkNormalOpeningOrChaosPools() {
+        val accepted = mutableListOf<String>()
+        for (language in listOf("en", "ru", "ru-yo")) {
+            val dir = if (language == "en") "" else "ru/"
+            val yo = language == "ru-yo"
+            val lex = Lexicon(asset(dir + "lexicon.bin"), if (yo) asset("ru/yo.bin") else null)
+            val pools = readCertified(asset(if (yo) "ru/yo-certified.bin" else dir + "certified.bin"), lex)
+            val roots = pools.map { it.roots }
+            val openings = pools.map { it.openingCount }
+            val chaos = pools.map { it.chaos }
+            fun checkDuplicate(section: String, bad: ByteArray) {
+                try {
+                    readCertified(bad, lex)
+                    accepted.add("$language $section")
+                } catch (_: IllegalArgumentException) { }
+            }
+            for (i in pools.indices) {
+                val pool = pools[i]
+                fun duplicate(ids: IntArray, at: Int) = ids.copyOf().also { it[at] = it[at - 1] }
+                for (at in listOf(1, pool.openingCount + 1)) {
+                    val changed = roots.toMutableList()
+                    changed[i] = duplicate(pool.roots, at)
+                    checkDuplicate("tier $i root $at", AssetBuilder.certified(changed, openings, chaos))
+                }
+                if (pool.chaos.isNotEmpty()) {
+                    val changed = chaos.toMutableList()
+                    changed[i] = pool.chaos + pool.chaos.first()
+                    checkDuplicate("tier $i chaos", AssetBuilder.certified(roots, openings, changed))
+                }
+            }
+        }
+        assertEquals("Accepted duplicate roots", emptyList<String>(), accepted)
+    }
+
     @Test fun truncatedYoCertificateCannotDropChaos() {
         val bytes = asset("ru/yo-certified.bin")
         val input = readAsset(bytes, "WWCR")
