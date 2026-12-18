@@ -22,8 +22,15 @@ class F40BloomAssetsTest {
     private val indexedBonus = "негр"
 
     @Test fun yoAssetsShipTogether() {
-        for (name in listOf("yo.bin", "yo-certified.bin", "yo-definitions.bin")) {
-            assertTrue(name, project.resolve("$assets/ru/$name").isFile)
+        assertTrue(project.resolve("$assets/ru/yo-definitions.bin").isFile)
+        val pins = mapOf(
+            "yo.bin" to "484997adc7a3daf7fcd6ef7bc444127e6f62de6aeda7ae5d304fa673063b12dd",
+            "yo-certified.bin" to "ebd639c426a4f2606c504120fe82e856ed95d527abebf88c85d57ae76ba874e0",
+        )
+        for ((name, expected) in pins) {
+            val bytes = project.resolve("$assets/ru/$name").readBytes()
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            assertEquals(name, expected, java.util.HexFormat.of().formatHex(digest))
         }
     }
 
@@ -109,9 +116,10 @@ class F40BloomAssetsTest {
             val cli = "com.miklushov.wordwisp.tools.MainKt"
             val classpath = listOf(Class.forName(cli), AssetBuilder::class.java, JsonParser::class.java, Unit::class.java)
                 .joinToString(File.pathSeparator) { File(it.protectionDomain.codeSource.location.toURI()).path }
-            val generator = ProcessBuilder("${System.getProperty("java.home")}/bin/java", "-Xmx1g", "-cp", classpath,
+            val command = ProcessBuilder("${System.getProperty("java.home")}/bin/java", "-Xmx1g", "-cp", classpath,
                 cli)
-                .directory(scratch).redirectErrorStream(true).start()
+                .directory(scratch).redirectErrorStream(true)
+            val generator = command.start()
             val output = generator.inputStream.bufferedReader().use { it.readText() }
             println(output)
             assertEquals("Asset generator exit status", 0, generator.waitFor())
@@ -119,7 +127,43 @@ class F40BloomAssetsTest {
             for ((name, bytes) in expected) {
                 assertArrayEquals("Generated $name differs from HEAD", bytes, scratch.resolve("$assets/$name").readBytes())
             }
+            // A different row order leaves the same dictionary but invalidates the pinned input.
+            val spellings = scratch.resolve("design/russian/data/yo-spellings.tsv")
+            val lines = spellings.readLines()
+            spellings.writeText((lines.drop(1) + lines.first()).joinToString("\n", postfix = "\n"))
+            scratch.resolve(assets).deleteRecursively()
+            scratch.resolve("tools/build").deleteRecursively()
+            val invalid = command.start()
+            val log = invalid.inputStream.bufferedReader().use { it.readText() }
+            val status = invalid.waitFor()
+            val written = listOf(assets, "tools/build").flatMap { scratch.resolve(it).walk().filter(File::isFile).toList() }
+            assertTrue("Unpinned spellings: exit $status, wrote $written\n$log", status != 0 && written.isEmpty())
             println("O5: all generated assets match HEAD in ${(System.nanoTime() - start) / 1_000_000} ms")
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    @Test fun changedSpellingsStopDefinitionBuildBeforeAnyOutput() {
+        val scratch = Files.createTempDirectory("yo-cards-").toFile()
+        try {
+            val data = project.resolve("design/russian/data")
+            val bad = scratch.resolve("yo-spellings.tsv")
+            bad.writeText(data.resolve(bad.name).readText().substringAfter('\n'))
+            // Empty dumps suffice: even the English output must wait for the spelling check.
+            val empty = scratch.resolve("empty.jsonl").apply { writeText("") }
+            val zip = scratch.resolve("empty.zip")
+            java.util.zip.ZipOutputStream(zip.outputStream()).close()
+            val out = scratch.resolve("assets")
+            out.resolve("ru").mkdirs()
+            val build = ProcessBuilder("python3", "-I", "-B", project.resolve("design/definitions/build.py").path,
+                "--yo", bad.path, "--out", out.path, "--en-simple", empty.path, "--en-wikt", empty.path,
+                "--oewn", zip.path, "--ru", empty.path, "--lexicon", data.resolve("lexicon-hybrid.tsv").path,
+                "--ldnoobw-ru", data.resolve("ldnoobw-ru").path).redirectErrorStream(true).start()
+            val log = build.inputStream.bufferedReader().use { it.readText() }
+            val status = build.waitFor()
+            val written = out.walk().filter(File::isFile).toList()
+            assertTrue("Unpinned spellings: exit $status, wrote $written\n$log", status != 0 && written.isEmpty())
         } finally {
             scratch.deleteRecursively()
         }

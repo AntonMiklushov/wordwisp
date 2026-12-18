@@ -3,6 +3,7 @@
 import argparse
 import functools
 import gzip
+import hashlib
 import importlib.util
 import io
 import json
@@ -669,6 +670,7 @@ def main():
     parser.add_argument("--inflections", type=Path, default=REPO / "tools/data/inflections.tsv")
     parser.add_argument("--out", type=Path, default=REPO / "app/src/main/assets")
     args = parser.parse_args()
+    assert hashlib.sha256(args.yo.read_bytes()).hexdigest() == "1db87f800043222f60ea971de26891ebe9dc3bd41016f57e24f1fd87219814b3", args.yo
     args.data, args.answers = REPO / "tools/data", REPO / "design/russian/answers.tsv"
 
     # tools/data/reviewed.tsv is word<TAB>class; the Russian one is class<TAB>word.
@@ -697,7 +699,7 @@ def main():
         overrides["en" if word.isascii() else "ru"][word] = text
     write(args.out / "definitions.bin", *english(args, blocked, crude, slurs, overrides["en"]), 900_000)
     rows, required, order, link, meaning, source = russian(args, blocked, crude, slurs, overrides["ru"])
-    write(args.out / "ru/definitions.bin", rows, required, order, 890_000, link, 2_000_000)
+    write(args.out / "ru/definitions.bin", rows, required, order, 890_010, link, 2_000_000)
     yo_cards(args, blocked, crude, slurs, meaning, source)
 
 

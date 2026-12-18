@@ -14,8 +14,9 @@ fun main(args: Array<String>) {
     val project = generateSequence(File(".").canonicalFile) { it.parentFile }
         .first { it.resolve("tools/data").isDirectory }
     val assets = project.resolve("app/src/main/assets")
-    val rows = buildWords(project.resolve("tools/data"), project.resolve("tools/build/generator"))
+    // First: a refused spelling list must stop the run before buildWords writes anything.
     val (russian, yo) = buildRussianLexicon(project.resolve("design/russian/data"), project.resolve("tools/data"))
+    val rows = buildWords(project.resolve("tools/data"), project.resolve("tools/build/generator"))
     buildAssets(assets, AssetBuilder.lexicon(rows))
     buildAssets(assets.resolve("ru"), russian, "Russian")
     buildAssets(assets.resolve("ru"), russian, "Russian ё", yo)
