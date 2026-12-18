@@ -573,7 +573,8 @@ Candidate metrics, to be tuned against levels the owner rates:
   Start over, and Continue. Back or tapping the dimmed area continues
   play. Main menu returns Home and keeps the board. Start over clears
   found words, bonuses and time. Only Daily keeps the chosen hint. In Bloom it
-  records the current run and starts a new one with a fresh seed.
+  records the current run and starts a new one with a fresh seed;
+  the board fades out before the fresh one grows in.
   The tutorial uses its own close button.
 - The **Result** screen puts hints used, bonus count, and time at the top
   as equal tiles that count up. A result always has every word, so it

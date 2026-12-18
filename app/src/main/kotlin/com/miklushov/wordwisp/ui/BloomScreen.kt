@@ -39,9 +39,10 @@ private data class Input(
 )
 /** A hint for [cell] of [stage]; [reply] says whether it opened and whether that cleared the stage. */
 private class Pick(val cell: Cell, val stage: Int, val reply: (Boolean, Boolean) -> Unit)
-private data class Points(val id: Int = 0, val value: Int = 0, val rare: Boolean = false)
+/** A run's points; [rareAt] is the total right after its last rare word. */
+private data class Points(val seed: Long = 0, val total: Int = 0, val rareAt: Int = 0)
 /** [total] sums this run's changes, so the bar misses none when a newer one replaces an unread one; [gained] and [lost] sum them apart for the labels. */
-private class HpChange(val from: Double, val fraction: Double, val total: Double, val gained: Double, val lost: Double)
+private class HpChange(val seed: Long, val from: Double, val fraction: Double, val total: Double, val gained: Double, val lost: Double)
 private const val TICK_MS = 250L
 
 /** The HP label of one sign: what it shows, and its own fade. */
@@ -75,6 +76,8 @@ internal fun BloomScreen(
     val state = remember { mutableStateOf<BloomSave?>(null) }
     val points = remember { mutableStateOf(Points()) }
     val hpChange = remember { mutableStateOf<HpChange?>(null) }
+    // The run Start over replaces: its board stays on screen until it has faded out.
+    val leaving = remember { mutableStateOf<BloomSave?>(null) }
     var failed by remember { mutableStateOf(false) }
     val ready by remember(state) { derivedStateOf { state.value != null } }
     val live by remember(state) { derivedStateOf { state.value?.run?.ended == null } }
@@ -125,16 +128,14 @@ internal fun BloomScreen(
                 val stamp = clock()
                 val seed = if (stamp.wall == run.seed) stamp.wall + 1 else stamp.wall
                 val freshRun = withContext(Dispatchers.Default) { BloomRun.start(engine, seed, stamp.wall, tier, chaotic) }
-                points.value = Points()
-                restarted = true
+                leaving.value = current
                 if (!publish(BloomSave(freshRun, stamp), before = { store.endBloom({ input.stamp }, current) })) break
-                // Cleared with the fresh board, not before the save: the old one still animates its last change.
-                hpChange.value = null
                 restarting = false
                 continue
             }
             if (run.ended != null) {
                 input.pick?.reply(false, false)
+                input.reply?.invoke(run.stage.stage, Trace.None)
                 continue
             }
             val at = current.time(input.stamp)
@@ -164,11 +165,15 @@ internal fun BloomScreen(
             fun respond() {
                 input.reply?.invoke(run.stage.stage, event.trace)
                 pick?.reply?.invoke(opened, event.cleared)
-                if (event.points > 0) points.value = Points(points.value.id + 1, event.points, rare)
+                if (event.points > 0) {
+                    val old = points.value.takeIf { it.seed == next.seed } ?: Points(next.seed)
+                    val total = old.total + event.points
+                    points.value = Points(next.seed, total, if (rare) total else old.rareAt)
+                }
                 val before = run.advance(at).hp
                 if (next.hp != before) (next.hp - before).let {
-                    val sum = hpChange.value
-                    hpChange.value = HpChange(before, it, (sum?.total ?: 0.0) + it,
+                    val sum = hpChange.value?.takeIf { old -> old.seed == next.seed }
+                    hpChange.value = HpChange(next.seed, before, it, (sum?.total ?: 0.0) + it,
                         (sum?.gained ?: 0.0) + maxOf(it, 0.0), (sum?.lost ?: 0.0) + maxOf(-it, 0.0))
                 }
             }
@@ -214,21 +219,24 @@ internal fun BloomScreen(
             }
             if (lifecycle == null) ticks() else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { ticks() }
         }
+        // From the Start over tap until the fresh board is composed.
+        fun exiting() = restarting || leaving.value != null
         fun restart() {
-            if (restarting) return
+            if (exiting()) return
             restarting = true
             queue.trySend(Input(clock(), restart = true))
         }
         // The one answer for both the «?» control and a pick.
         fun canHint(): Boolean {
             val run = state.value?.run ?: return false
-            return !restarting && run.ended == null && run.hp > BloomRules.hintCost(run.stage.stage)
+            return !exiting() && run.ended == null && run.hp > BloomRules.hintCost(run.stage.stage)
         }
         fun hint(pick: Pick) {
             if (canHint()) queue.trySend(Input(clock(), pick = pick)) else pick.reply(false, false)
         }
-        BloomContent(engine, state, points, hpChange, store, menu, restarting, restarted, dismiss, ::restart, ::canHint, ::hint) { word, reply ->
-            if (restarting) reply(checkNotNull(state.value).run.stage.stage, Trace.None)
+        val exited = { restarted = true; leaving.value = null }
+        BloomContent(engine, state, leaving, points, hpChange, store, menu, exiting(), restarted, exited, dismiss, ::restart, ::canHint, ::hint) { word, reply ->
+            if (exiting()) reply(checkNotNull(state.value).run.stage.stage, Trace.None)
             else queue.trySend(Input(clock(), word, reply))
         }
         GameMenuSheet(rememberPalette(), menu, home, ::restart)
@@ -237,12 +245,13 @@ internal fun BloomScreen(
 
 @Composable
 private fun BloomContent(
-    engine: Engine, runState: State<BloomSave?>, points: State<Points>, hpChange: State<HpChange?>, store: ProgressStore,
-    menu: GameMenuState, restarting: Boolean, restarted: Boolean, dismiss: () -> Unit, again: () -> Unit,
+    engine: Engine, runState: State<BloomSave?>, leaving: State<BloomSave?>, points: State<Points>, hpChange: State<HpChange?>,
+    store: ProgressStore, menu: GameMenuState, exiting: Boolean, restarted: Boolean, onExited: () -> Unit,
+    dismiss: () -> Unit, again: () -> Unit,
     canHint: () -> Boolean, hint: (Pick) -> Unit,
     submit: (String, (Int, Trace) -> Unit) -> Unit,
 ) {
-    val save = runState.value ?: return
+    val save = leaving.value ?: runState.value ?: return
     val run = save.run
     val p = rememberPalette()
     val end = run.ended
@@ -250,12 +259,17 @@ private fun BloomContent(
     var settled by remember(run.seed) { mutableStateOf(end != null) }
     val boardFade = remember(run.seed) { Animatable(1f) }
     val feedback = rememberFeedback()
-    if (end != null && !settled && !menu.mounted && !restarting) LaunchedEffect(run.seed) {
+    if (end != null && !settled && !menu.mounted && !exiting) LaunchedEffect(run.seed) {
         feedback(Beat.Miss, 0)
         withContext(FadeDuration) { boardFade.animateTo(0f, tween(260)) }
         settled = true
     }
-    if (end == null || !settled || menu.mounted || restarting) {
+    // Start over: once the fresh run is saved, the old board fades out from where it is.
+    if (leaving.value.let { it != null && it.run.seed != runState.value?.run?.seed }) LaunchedEffect(run.seed) {
+        if (!settled) withContext(FadeDuration) { boardFade.animateTo(0f, tween(260)) }
+        onExited()
+    }
+    if (end == null || !settled || menu.mounted || exiting) {
         val view = LocalView.current
         DisposableEffect(view) {
             // The run has no pause, so the screen must not sleep under it.
@@ -281,7 +295,10 @@ private fun BloomContent(
         }
         key(run.seed) {
             PlayGame(level, Modifier.testTag("game").graphicsLayer { alpha = entry.value * boardFade.value }, progressState,
-                hud = { BloomHud(run, points.value, hpChange.value, p) },
+                hud = {
+                    BloomHud(run, points.value.takeIf { it.seed == run.seed } ?: Points(run.seed),
+                        hpChange.value?.takeIf { it.seed == run.seed }, p)
+                },
                 bloomReset = stage.kind == BloomKind.RESET, bloomMenu = menu,
                 canHint = canHint(),
                 buyHint = { cell, reply -> hint(Pick(cell, stage.stage, reply)) }) { word, _, respond ->
@@ -342,8 +359,8 @@ private fun BloomHud(run: BloomRun, points: Points, change: HpChange?, p: Palett
     val reducedMotion = reducedBoardMotion()
     // Sums before the change the bar last applied.
     var applied by remember {
-        mutableStateOf(change?.let { HpChange(it.from, 0.0, it.total - it.fraction, it.gained - maxOf(it.fraction, 0.0), it.lost - maxOf(-it.fraction, 0.0)) }
-            ?: HpChange(0.0, 0.0, 0.0, 0.0, 0.0))
+        mutableStateOf(change?.let { HpChange(it.seed, it.from, 0.0, it.total - it.fraction, it.gained - maxOf(it.fraction, 0.0), it.lost - maxOf(-it.fraction, 0.0)) }
+            ?: HpChange(run.seed, 0.0, 0.0, 0.0, 0.0, 0.0))
     }
     // Read before the effect below moves [applied].
     val loss = rememberHpLabel(change?.lost, applied.lost)
@@ -375,7 +392,11 @@ private fun BloomHud(run: BloomRun, points: Points, change: HpChange?, p: Palett
             pulse.animateTo(0f, tween(475))
         }
     }
-    val float = eventMotion(points.id.takeIf { points.value > 0 }, 0f, 1f, tween(600))
+    // One float per drawn batch: what the total gained since the last frame, fixed when it starts.
+    val drawn = remember { intArrayOf(points.total) }
+    val (gained, rare) = remember(points.total) { points.total - drawn[0] to (points.rareAt > drawn[0]) }
+    SideEffect { drawn[0] = points.total }
+    val float = eventMotion(points.total.takeIf { gained > 0 }, 0f, 1f, tween(600))
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -383,7 +404,7 @@ private fun BloomHud(run: BloomRun, points: Points, change: HpChange?, p: Palett
                 Label(stringResource(R.string.bloom_stage, run.stage.stage), 16, p.ink, Modifier.testTag("stage"), bold = true)
                 Box(contentAlignment = Alignment.CenterEnd) {
                     Label(score.toString(), 20, p.ink, Modifier.testTag("score"), bold = true)
-                    if (points.value > 0) Label(stringResource(if (points.rare) R.string.bloom_rare_points else R.string.bloom_points, points.value), 14, p.strong,
+                    if (gained > 0) Label(stringResource(if (rare) R.string.bloom_rare_points else R.string.bloom_points, gained), 14, p.strong,
                         Modifier.offset(x = (-34).dp).graphicsLayer {
                             alpha = 1f - float.value
                             translationY = (10.dp.toPx()) * (1f - 2f * float.value)
