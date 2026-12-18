@@ -97,6 +97,35 @@ class F158OverlayTest {
         }
     }
 
+    // A failed Play again save must not strand the player on a disabled result or an error page.
+    @Test fun failedSaveKeepsResult() = f101Window { prefs ->
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        val ended = BloomRun.start(engine, originalSeed, stamp.wall).advance(stamp.wall + 300_000)
+        checkNotNull(runBlocking { ProgressStore(prefs).saveBloom(BloomSave(ended, stamp), false, null) })
+        val rejected = AtomicInteger()
+        val once = object : SharedPreferences by prefs {
+            override fun edit(): SharedPreferences.Editor {
+                val edit = prefs.edit()
+                return object : SharedPreferences.Editor by edit {
+                    override fun remove(key: String) = apply { edit.remove(key) }
+                    override fun commit() = edit.commit() && !rejected.compareAndSet(0, 1)
+                }
+            }
+        }
+        val store = ProgressStore(once)
+        setContent { BloomScreen(engine, store, { stamp.wall }, { stamp.mono }, { stamp.boot }, {}, {}) }
+        await("bloom-result")
+        f101Tap("bloom-again")
+        waitUntil("Rejected the fresh run", 5_000) { rejected.get() == 1 }
+        mainClock.advanceTimeBy(1_000)
+        motionTag("bloom-result").assertIsDisplayed()
+        motionTag("bloom-unavailable").assertDoesNotExist()
+        assertEquals(originalSeed, runBlocking { store.bloom() }?.run?.seed)
+        f101Tap("bloom-again")
+        await("wheel")
+        assertNotEquals(originalSeed, runBlocking { checkNotNull(store.bloom()).run.seed })
+    }
+
     // Play again must leave intermediate frames between the result and the next wheel.
     @Test fun playAgainFadesTheResult() = replay(1f)
 
