@@ -78,15 +78,16 @@ internal fun readCertified(bytes: ByteArray, lex: Lexicon): List<CertifiedTier> 
             id
         }
     }
-    // Older tables end after the root IDs. New tables add one opening count per tier.
-    val legacy = input.available() == 0
+    // Older tables end after the root IDs. New tables add one opening count per tier; ё tables are always new.
+    val yo = lex.alphabet == Alphabet.RUSSIAN_YO
+    val legacy = input.available() == 0 && !yo
     val tiers = roots.map { ids ->
         val openingCount = if (legacy) minOf(10, ids.size) else input.readUnsignedByte()
         require(openingCount in 1..minOf(40, ids.size))
         CertifiedTier(ids, openingCount)
     }
-    // An optional last section holds the chaos roots of each tier.
-    val chaos = if (input.available() == 0) tiers else tiers.mapIndexed { i, tier ->
+    // The last section holds the chaos roots of each tier; only tables without ё may omit it.
+    val chaos = if (input.available() == 0 && !yo) tiers else tiers.mapIndexed { i, tier ->
         val count = input.readUnsignedShort()
         require(count <= input.available() / 3)
         tier.copy(chaos = IntArray(count) {
