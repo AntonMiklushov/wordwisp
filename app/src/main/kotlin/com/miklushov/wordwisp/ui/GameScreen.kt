@@ -757,7 +757,7 @@ internal fun Modifier.menuClick(
 }
 
 @Composable
-private fun Modifier.pressScale(interaction: MutableInteractionSource, clicks: Int): Modifier {
+internal fun Modifier.pressScale(interaction: MutableInteractionSource, clicks: Int): Modifier {
     val pressed by interaction.collectIsPressedAsState()
     val rebound = spring<Float>(.78f, 850f)
     val hold by animateFloatAsState(if (pressed) .96f else 1f, rebound)
