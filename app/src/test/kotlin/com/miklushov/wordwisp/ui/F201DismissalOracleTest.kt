@@ -30,7 +30,7 @@ class F201DismissalOracleTest {
     @Test fun menuReleaseBeforeOtherFingerGivesOneClick() = board {
         tap("cell:0:0")
         val menu = point("game-menu")
-        expectOneBack(empty, menu) {
+        expectOneClick(empty, menu, Beat.Tap) {
             down(0, menu)
             down(1, empty)
             up(0)
@@ -43,7 +43,7 @@ class F201DismissalOracleTest {
         tap("cell:0:0")
         motionTag("submit").assertIsNotEnabled()
         val submit = point("submit")
-        expectOneBack(empty, submit) {
+        expectOneClick(empty, submit) {
             down(0, empty)
             down(1, submit)
             up(0)
@@ -58,7 +58,7 @@ class F201DismissalOracleTest {
         motionTag("letter:1").assertIsSelected()
         tap("cell:0:0")
         val used = point("letter:0")
-        expectOneBack(empty, used) {
+        expectOneClick(empty, used) {
             down(0, empty)
             down(1, used)
             up(0)
@@ -70,7 +70,7 @@ class F201DismissalOracleTest {
         tap("cell:0:0")
         motionTag("submit").assertIsNotEnabled()
         val submit = point("submit")
-        expectOneBack(submit) { click(submit) }
+        expectOneClick(submit) { click(submit) }
     }
 
     @Test fun usedWheelLetterDismissalGivesBack() = board(tapMode = true) {
@@ -80,33 +80,33 @@ class F201DismissalOracleTest {
         motionTag("letter:1").assertIsSelected()
         tap("cell:0:0")
         val used = point("letter:0")
-        expectOneBack(used) { click(used) }
+        expectOneClick(used) { click(used) }
     }
 
     @Test fun emptyPlayAreaDismissalGivesBackOnCustomGrid() = board(custom = true) {
         tap("cell:0:0")
         val gap = motionTag("wheel").fetchSemanticsNode().boundsInRoot.topLeft + Offset(8f, 8f)
-        expectOneBack(gap) { click(gap) }
+        expectOneClick(gap) { click(gap) }
     }
 
     @Test fun emptyPlayAreaDismissalGivesBackAfterBonusChip() = board {
         tap("bonus words")
         tap("bonus-word")
         val gap = motionTag("wheel").fetchSemanticsNode().boundsInRoot.topLeft + Offset(8f, 8f)
-        expectOneBack(gap) { click(gap) }
+        expectOneClick(gap) { click(gap) }
     }
 
     @Test fun hintPickOnRevealedCellDismissesBonusDefinitionWithBack() = board(hintedCell = true) {
         openBonusDefinitionWhilePicking()
         val revealed = point("cell:3:3")
-        expectOneBack(revealed) { click(revealed) }
+        expectOneClick(revealed) { click(revealed) }
         motionTag("cell:2:3").assertHasClickAction()
     }
 
     @Test fun hintPickInGridGapDismissesCustomBonusDefinitionWithBack() = board(custom = true) {
         openBonusDefinitionWhilePicking()
         val gap = Offset(point("cell:0:0").x, point("cell:3:3").y)
-        expectOneBack(gap) { click(gap) }
+        expectOneClick(gap) { click(gap) }
         motionTag("cell:2:3").assertHasClickAction()
     }
 
@@ -151,7 +151,7 @@ class F201DismissalOracleTest {
     private fun ComposeUiTest.point(tag: String) =
         motionTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
 
-    private fun ComposeUiTest.expectOneBack(first: Offset, second: Offset = first, gesture: TouchInjectionScope.() -> Unit) {
+    private fun ComposeUiTest.expectOneClick(first: Offset, second: Offset = first, beat: Beat = Beat.Close, gesture: TouchInjectionScope.() -> Unit) {
         waitUntil("definition displayed", 5_000) { motionTagExists("definition-text") }
         waitForIdle()
         val card = motionTag("definition").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -163,6 +163,6 @@ class F201DismissalOracleTest {
         waitUntil("definition dismissed", 5_000) { !motionTagExists("definition") }
         mainClock.advanceTimeBy(500)
         waitForIdle()
-        assertEquals("Feedback requests for the dismissal", listOf(Beat.Back to 0), F200ClickPlayer.requests.toList())
+        assertEquals("Feedback requests for the dismissal", listOf(beat to 0), F200ClickPlayer.requests.toList())
     }
 }
