@@ -32,6 +32,7 @@ INPUT_SHA = {
     "opencorpora.whl": "9a322a6ee78fd4a5dceead0545c24b9a91687ad5df95cbac1b36f6c36cbb498a",
     "dawg.whl": "4941d5df081b8d6fcb4597e073a9f60d5c1ccc9d17cd733e8744d7ecfec94ef3",
     "lexicon-hybrid.tsv": "dd12ed8f9e709b1b62ffbae51c0426cfbc88a9cf64d0cde26a3227bec10280c2",
+    "yo-homographs.tsv": "2af5125b2a31bbd95f954ca8cc1fb12e111d0497d3679867d94cc8035a7104b1",
 }
 
 
@@ -73,7 +74,8 @@ def readings():
 
 def main():
     for name, sha in INPUT_SHA.items():
-        assert hashlib.sha256((DATA / name).read_bytes()).hexdigest() == sha, name
+        path = HERE / name if name == "yo-homographs.tsv" else DATA / name
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == sha, name
     spell = collections.defaultdict(set)   # folded -> true spellings with a common reading
     nouns = collections.defaultdict(set)   # folded -> true spellings that are a nominative singular noun lemma
     forms = collections.defaultdict(set)   # spelling -> its (lemma, form tags) readings
