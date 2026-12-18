@@ -57,7 +57,7 @@ class F110DefinitionAssetsTest {
     private val bonus = ("ens eon eons nest net nets noes nos nose not notes oes one ones ons onset ose sen sent " +
         "set seton snot son sone sot steno ten tens toe toes").split(' ').map(String::uppercase)
 
-    @Test fun dailyDefinitionReadsWaitForBonusListAndRunOffMain() = withColdApp { prefs, assets ->
+    @Test fun dailyDefinitionReadsWaitForBonusCardAndRunOffMain() = withColdApp { prefs, assets ->
         val engine = assets.readEngine("en")
         val level = stone.copy(words = listOf(words.first(), Placed("note", 0, 3, 1)))
         assertEquals(30, bonus.distinct().size)
@@ -78,13 +78,13 @@ class F110DefinitionAssetsTest {
         motionTag("definition").assertDoesNotExist()
         val chip = onNode(hasTestTag("bonus-word") and hasText("NOTES"), useUnmergedTree = true)
         chip.assertHasClickAction()
-        val listOpens = assertBackgroundReads("Daily bonus list")
+        assertNoOpens("Daily bonus list")
         chip.performScrollTo().performTouchInput { click() }
         waitForDefinition("notes → note")
-        assertBackgroundReads("Daily bonus card", after = listOpens)
+        assertBackgroundReads("Daily bonus card")
     }
 
-    @Test fun endlessDefinitionReadsWaitForResultBonusListAndRunOffMain() = withColdApp { prefs, assets ->
+    @Test fun endlessDefinitionReadsWaitForResultBonusCardAndRunOffMain() = withColdApp { prefs, assets ->
         val store = ProgressStore(prefs)
         val route = "endless:MEDIUM:0"
         val level = stone.copy(words = listOf(words.first(), Placed("note", 0, 3, 1)))
@@ -101,10 +101,10 @@ class F110DefinitionAssetsTest {
         motionTag("definition").assertDoesNotExist()
         val chip = onNode(hasTestTag("result-bonus-word") and hasText("TONE"), useUnmergedTree = true)
         chip.assertIsDisplayed().assertHasClickAction()
-        val listOpens = assertBackgroundReads("Result bonus list")
+        assertNoOpens("Result bonus list")
         chip.performTouchInput { click() }
         waitForDefinition("tone")
-        assertBackgroundReads("Result bonus card", after = listOpens)
+        assertBackgroundReads("Result bonus card")
     }
 
     private fun withColdApp(verify: ComposeUiTest.(SharedPreferences, AssetManager) -> Unit) =
@@ -142,12 +142,11 @@ class F110DefinitionAssetsTest {
     private fun assertNoOpens(screen: String) =
         assertEquals("W6 opened definition files on $screen", emptyList<String>(), openedPaths())
 
-    private fun assertBackgroundReads(screen: String, after: Int = 0): Int {
+    private fun assertBackgroundReads(screen: String) {
         val opens = F110DefinitionAssetShadow.opens.toList()
-        assertTrue("Fixture must read definitions for $screen", opens.size > after)
+        assertTrue("Fixture must read definitions for $screen", opens.any { it.wasRead.get() })
         val mainThread = opens.filter { it.openedOnMain || it.readOnMain.get() }
         assertTrue("W6 opened or read definition files on the main thread for $screen: $mainThread", mainThread.isEmpty())
-        return opens.size
     }
 
     private fun openedPaths() = F110DefinitionAssetShadow.opens.map { it.path }
@@ -211,22 +210,29 @@ class F110DefinitionAssetsTest {
         val lookup = Class.forName("com.miklushov.wordwisp.ui.DefinitionsKt")
             .getDeclaredMethod("definitions", AssetManager::class.java, String::class.java, List::class.java)
             .apply { isAccessible = true }
-        for ((language, path) in listOf("en" to "definitions.bin", "ru" to "ru/definitions.bin")) {
-            val (word, source, text) = GZIPInputStream(assets.open(path)).bufferedReader()
-                .useLines { it.last().split('\t', limit = 3) }
-            assertNotEquals("Last row is a direct lookup", "=", source)
-            F110DefinitionAssetShadow.opens.clear()
-            fun read(): Any {
+        fun time(language: String, path: String, word: String, expected: String, opens: Int) {
+            fun read() {
+                F110DefinitionAssetShadow.opens.clear()
                 val result = (lookup.invoke(null, assets, language, listOf(word)) as List<*>).single()!!
                 val actual = result.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(result)
-                assertEquals("Last record reached", text, actual)
-                return result
+                assertEquals("Definition for $word", expected, actual)
+                assertEquals("Asset opens for $word", List(opens) { path }, openedPaths())
             }
             val first = measureNanoTime { read() }
             val samples = List(11) { measureNanoTime { read() } }.sorted()
-            assertEquals(List(12) { path }, openedPaths())
             println("F110 JVM $language $word: first=${first / 1e6}ms, median=${samples[5] / 1e6}ms, " +
-                "range=${samples.first() / 1e6}..${samples.last() / 1e6}ms, one open per lookup")
+                "range=${samples.first() / 1e6}..${samples.last() / 1e6}ms, opens per lookup=$opens")
+        }
+        for ((language, path) in listOf("en" to "definitions.bin", "ru" to "ru/definitions.bin")) {
+            val rows = GZIPInputStream(assets.open(path)).bufferedReader().readLines()
+            val (word, _, text) = rows.last { !it.contains("\t=\t") }.split('\t', limit = 3)
+            time(language, path, word, text, 1)
+            val (last, source, lemma) = rows.last().split('\t', limit = 3)
+            if (source == "=") {
+                val (_, origin, definition) = rows.single { it.startsWith("$lemma\t") }.split('\t', limit = 3)
+                assertNotEquals("The lemma must have its own definition", "=", origin)
+                time(language, path, last, definition, 2)
+            }
         }
     }
 
@@ -268,11 +274,12 @@ class F110DefinitionAssetShadow : ShadowArscAssetManager14() {
         opens.add(access)
         val stream = override?.invoke(fileName) ?: original()
         return object : FilterInputStream(stream) {
-            override fun read() = super.read().also { markThread() }
+            override fun read() = super.read().also { markThread(it >= 0) }
             override fun read(buffer: ByteArray, offset: Int, length: Int) =
-                super.read(buffer, offset, length).also { markThread() }
+                super.read(buffer, offset, length).also { markThread(it > 0) }
 
-            private fun markThread() {
+            private fun markThread(read: Boolean) {
+                if (read) access.wasRead.set(true)
                 if (isMainThread()) access.readOnMain.set(true)
             }
         }
@@ -281,6 +288,7 @@ class F110DefinitionAssetShadow : ShadowArscAssetManager14() {
     private fun isMainThread() = Looper.myLooper() == Looper.getMainLooper()
 
     data class AssetAccess(val path: String, val openingThread: String, val openedOnMain: Boolean) {
+        val wasRead = AtomicBoolean()
         val readOnMain = AtomicBoolean()
     }
 
