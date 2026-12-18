@@ -260,7 +260,7 @@ private fun BloomContent(
     val boardFade = remember(run.seed) { Animatable(1f) }
     val feedback = rememberFeedback()
     if (end != null && !settled && !menu.mounted && !exiting) LaunchedEffect(run.seed) {
-        feedback(Beat.Miss, 0)
+        feedback(Beat.End, 0)
         withContext(FadeDuration) { boardFade.animateTo(0f, tween(260)) }
         settled = true
     }
@@ -308,7 +308,10 @@ private fun BloomContent(
             }
         }
     } else {
-        BackHandler(onBack = dismiss)
+        BackHandler {
+            feedback(Beat.Close, 0)
+            dismiss()
+        }
         val words = pluralStringResource(R.plurals.words, run.words, run.words)
         val stage = stringResource(R.string.bloom_stage, run.stage.stage)
         val entrance = eventMotion(end, 0f, 1f, tween(620, easing = LinearEasing), initial = 0f)
@@ -329,7 +332,7 @@ private fun BloomContent(
             Label((run.score * entrance.value.phase(0, 0f)).roundToInt().toString(), 30, p.ink, Modifier.testTag("score"), bold = true)
             Label(stringResource(R.string.bloom_best, scores.firstOrNull()?.score ?: run.score), 18, p.muted, Modifier.testTag("best"))
             if (save.personalBest) {
-                LaunchedEffect(run.seed) { feedback(Beat.Win, 0) }
+                LaunchedEffect(run.seed) { feedback(Beat.Best, 0) }
                 val pop = eventMotion(run.seed, .7f, 1f, spring(.48f, 430f))
                 Label(stringResource(R.string.bloom_personal_best), 20, p.strong, Modifier.graphicsLayer { uniformScale(pop.value) }, bold = true)
             }
@@ -341,7 +344,7 @@ private fun BloomContent(
             Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
             if (unfound.isNotEmpty()) BonusWords(unfound, p, Modifier.fillMaxWidth(), scroll = false,
                 wordTag = "unfound-word", title = R.string.bloom_not_found) {
-                definitions.show(listOf(it))
+                definitions.show(listOf(it))?.let { beat -> feedback(beat, 0) }
             }
             if (scores.isNotEmpty()) {
                 val date = remember(end) { Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault()).toLocalDate() }
@@ -380,14 +383,14 @@ private fun BloomHud(run: BloomRun, points: Points, change: HpChange?, p: Palett
         hp <= .2f -> 1
         else -> 0
     }
-    val view = LocalView.current
-    val haptics = LocalGameSettings.current.haptics
+    val feedback = rememberFeedback()
     var previousBand by remember { mutableIntStateOf(band) }
     LaunchedEffect(band) {
         val crossed = band - previousBand
         previousBand = band
         if (crossed > 0) {
-            if (haptics) repeat(crossed) { view.performHapticFeedback(softTick) }
+            // One per band, spaced so that a jump over several is heard as several.
+            launch { repeat(crossed) { if (it > 0) delay(200); feedback(Beat.Warn, 0) } }
             pulse.snapTo(1f)
             pulse.animateTo(0f, tween(475))
         }

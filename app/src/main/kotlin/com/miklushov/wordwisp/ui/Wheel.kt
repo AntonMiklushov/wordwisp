@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.zIndex
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.Trace
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -164,6 +165,10 @@ internal fun PlayArea(
         }
     }
 
+    // Submits whose verdict, and so whose beat, has not arrived; a board that leaves first never gives it.
+    val owed = remember { mutableSetOf<Answer>() }
+    DisposableEffect(Unit) { onDispose { owed.forEach(Answer::miss) } }
+
     fun deselect() {
         if (reducedMotion) ghostTrace(listOf(selection.last()))
         selection = selection.dropLast(1)
@@ -228,8 +233,9 @@ internal fun PlayArea(
                     }
                 }
                 // The word's beat may come after the release (Bloom, the win); it counts for this gesture.
-                feedbackRequests++
+                val answer = request().also { owed += it }
                 currentSubmit(traced, starts) { verdict ->
+                    owed -= answer
                     word.shake = verdict == Trace.None
                     if (currentTapMode && !word.shake && dismissed === word) dismissed = null
                     if (verdict == Trace.Bonus) bonusFlights.add(BonusFlight(traced, starts))
@@ -454,8 +460,9 @@ internal fun PlayArea(
                 dismissed = null
                 shuffling = true
                 order = next
-                scope.launch {
-                    launch shuffleTicks@{
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    // The first tick is the press's answer, so it is sent within the press.
+                    launch(start = CoroutineStart.UNDISPATCHED) shuffleTicks@{
                         repeat(pitches) {
                             if (!currentAcceptsInput()) return@shuffleTicks
                             currentFeedback(Beat.Shuffle, 0)
@@ -670,7 +677,7 @@ internal fun PlayArea(
                 }
             }
             Control("shuffle", stringResource(R.string.shuffle), p, Modifier.align(Alignment.TopCenter)
-                .offset(y = (side - shuffleSize) / 2).size(shuffleSize), inputEnabled, ::changeOrder)
+                .offset(y = (side - shuffleSize) / 2).size(shuffleSize), inputEnabled, ::changeOrder, beat = null)
             Box(Modifier.align(Alignment.BottomStart)) {
                 Control("bonus words", stringResource(R.string.bonus_words), p, Modifier.size(52.dp), inputEnabled, onBonus)
                 Box(Modifier.align(Alignment.TopStart).offset(y = (-4).dp)
@@ -692,7 +699,8 @@ internal fun PlayArea(
                     alpha = if (reducedMotion) opacity * (1f - .6f * left) else opacity
                     if (!reducedMotion) translationX = (sin(left * PI * 6) * left * 8.dp.toPx()).toFloat()
                     // A Daily fades as a whole when spent; elsewhere a disabled button fades its ink.
-                }, enabled, onHint, active = picking, dim = hintsLeft == null && !enabled)
+                }, enabled, onHint, active = picking, dim = hintsLeft == null && !enabled,
+                    beat = if (picking) Beat.Off else Beat.On)
                 if (hintsLeft != null) {
                     val bump = eventMotion(hintsLeft, .78f, 1f, spring(.52f, 420f))
                     Box(Modifier.align(Alignment.TopEnd).offset(y = (-4).dp)

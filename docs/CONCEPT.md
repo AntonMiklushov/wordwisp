@@ -467,15 +467,15 @@ setting and has its own off switch.
 ### Sound
 
 - Synthesized at runtime on a low-latency path, with no audio files.
-- The voice is a deep, soft click: a short low sine body with a fast pitch
-  drop, plus a tiny band-passed noise transient, under a gentle low-pass.
-  The reference is the system click feel of GrapheneOS. Nothing is
-  melodic or bright.
+- The voice is a short, crisp tick: a band-passed noise transient plus a
+  short sine body in the low kHz, in the spirit of the GrapheneOS system
+  clicks. Buttons, toggles and events differ by tick count, spacing, pitch
+  direction, band and a short ring, not by loudness.
 - Each next traced letter clicks a few percent higher, so a word still
   feels like it rises. Backtracking clicks slightly lower and softer.
-- A found word is a deeper double click with a faint warm tail. The
-  completed level is a short cascade of clicks and one low warm chord.
-- A miss is a muted low thump, never a buzzer.
+- A found word is a tick with a short ring. A solved grid is a rising run
+  of such plinks.
+- A miss is a quick low-pitch triple tick, never a buzzer or a thump.
 - Sound uses the media stream and has its own switch.
 - Every sound is paired with a light haptic, and the two are timed
   together.

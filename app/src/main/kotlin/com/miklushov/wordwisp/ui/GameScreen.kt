@@ -190,7 +190,7 @@ internal fun App(
     SideEffect {
         onBack = {
             if (language != null) {
-                feedback(Beat.Back, 0)
+                feedback(Beat.Close, 0)
                 if (screen == "tutorial") closeTutorial() else home()
             }
         }
@@ -480,7 +480,7 @@ private fun PuzzleScreen(
                         SolvedGrid(level, gridHeight, palette, entrance.asState()) { words, grid, cells ->
                             layer?.let { outer ->
                                 val origin = outer.localBoundingBoxOf(grid, false).topLeft
-                                feedback(definitions.show(words, cells.map { it.translate(origin) }), 0)
+                                definitions.show(words, cells.map { it.translate(origin) })?.let { feedback(it, 0) }
                             }
                         }
                     }
@@ -489,7 +489,7 @@ private fun PuzzleScreen(
                         Modifier.fillMaxWidth().testTag("result-bonus")
                             .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
                         scroll = !scrollBody, wordTag = "result-bonus-word") {
-                        definitions.show(listOf(it))
+                        definitions.show(listOf(it), bonus = true)?.let { beat -> feedback(beat, 0) }
                     }
                     // A short window keeps the bonus words in sight; the grid is a scroll away.
                     if (!roomy) solvedGrid()
@@ -708,7 +708,7 @@ internal fun Page(
         }
         actions(compact)
         if (home != null) ActionRow(only = tiles == null) {
-            ActionTile("home", "home", stringResource(R.string.home), p, onClick = home)
+            ActionTile("home", "home", stringResource(R.string.home), p, beat = Beat.Close, onClick = home)
             tiles?.invoke()
         }
     }
@@ -721,20 +721,23 @@ internal fun Menu(tag: String, text: String, p: Palette, accent: Boolean = false
                  horizontalPadding: Dp = 16.dp, onClick: () -> Unit) {
     val highlighted = accent && enabled
     val semantics = if (description == null) Modifier else Modifier.semantics { contentDescription = description }
-    val surface = modifier.menuClick(tag, enabled, onClick)
+    val surface = modifier.menuClick(tag, enabled, onClick = onClick)
         .background(if (highlighted) p.accent else p.surface, RoundedCornerShape(14.dp))
         .then(semantics).padding(horizontal = horizontalPadding).wrapContentSize(alignment)
     Label(text, 17, if (highlighted) p.onAccent else if (enabled) p.ink else p.muted, surface, multiline = multiline)
 }
 
 @Composable
-internal fun Modifier.menuClick(tag: String, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+internal fun Modifier.menuClick(
+    tag: String, enabled: Boolean = true, beat: Beat? = Beat.Tap, onClick: () -> Unit,
+): Modifier {
     val interaction = remember { MutableInteractionSource() }
     var clicks by remember { mutableIntStateOf(0) }
     val feedback = rememberFeedback()
     return pressScale(interaction, clicks).testTag(tag).clickable(interaction, indication = null, enabled = enabled, role = Role.Button) {
         clicks++
-        feedback(Beat.Back, 0)
+        // Null: the action gives its own beat.
+        if (beat != null) feedback(beat, 0)
         onClick()
     }
 }
@@ -866,7 +869,7 @@ internal fun PlayGame(
         val refit by remember(bloomTime) { derivedStateOf { motionFraction(bloomTime.value, 220, 450) } }
         if (growth != null) LaunchedEffect(growth) {
             snapshotFlow { flights.none { it.step == growth.old.step } }.first { it }
-            feedback(Beat.Win, 0)
+            feedback(Beat.Stage, 0)
             val duration = growth.fadeAt?.plus(180) ?:
                 maxOf(670, (growth.delays.values.maxOrNull() ?: 0) + 240)
             withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) {
@@ -1038,8 +1041,8 @@ internal fun PlayGame(
                 if (words.isEmpty()) return
                 val shown = words.flatMap { wordCells[it] }
                 // A moving camera carries the cells from here to their resting places.
-                feedback(definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
-                    playBounds, shown.map { bounds(it, currentCamera) }), 0)
+                definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
+                    playBounds, shown.map { bounds(it, currentCamera) })?.let { feedback(it, 0) }
             }
             Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
                 flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,
@@ -1109,13 +1112,12 @@ internal fun PlayGame(
         }
         if (bonusOpen) Overlay({ showBonus = false }) { choose ->
             BonusWords(progress.bonus, p, define = {
-                // The chip has sounded already.
-                choose { definitions.show(listOf(it), keep = playBounds) }
+                choose { definitions.show(listOf(it), keep = playBounds, bonus = true)?.let { beat -> feedback(beat, 0) } }
             }, modifier = Modifier.align(Alignment.Center).widthIn(min = 160.dp, max = 340.dp).heightIn(max = maxHeight * .7f)
                 .graphicsLayer {
                     alpha = bonusShown.value
                     if (!reducedMotion) uniformScale(.92f + .08f * alpha)
-                }.clickable(interactionSource = null, indication = null) { choose { feedback(Beat.Back, 0) } })
+                }.clickable(interactionSource = null, indication = null) { choose { feedback(Beat.Close, 0) } })
         }
     }
     if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart)
@@ -1133,7 +1135,7 @@ internal fun BonusWords(
         if (words.isEmpty()) Label(stringResource(R.string.no_bonus_words), 15, p.muted, multiline = true)
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (word in words) Label(word, 15, p.ink,
-                Modifier.menuClick(wordTag) { define(word) }
+                Modifier.menuClick(wordTag, beat = null) { define(word) }
                     .background(p.bg, RoundedCornerShape(10.dp)).wrapContentSize(Alignment.Center)
                     .padding(horizontal = 9.dp, vertical = 4.dp))
         }
@@ -1491,11 +1493,11 @@ internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = M
 
 @Composable
 internal fun Control(tag: String, label: String, p: Palette, modifier: Modifier, enabled: Boolean,
-                     onClick: () -> Unit, active: Boolean = false, dim: Boolean = false) {
+                     onClick: () -> Unit, active: Boolean = false, dim: Boolean = false, beat: Beat? = Beat.Tap) {
     val fill by animateColorAsState(if (active) p.accent else if (tag == "shuffle") p.bg else p.surface, tween(160))
     val ink by animateColorAsState(if (active) p.onAccent else if (dim) p.ink.copy(alpha = .3f) else p.ink,
         tween(160))
-    Box(modifier.menuClick(tag, enabled, onClick)
+    Box(modifier.menuClick(tag, enabled, beat, onClick)
         .background(fill, CircleShape)
         .semantics {
             contentDescription = label

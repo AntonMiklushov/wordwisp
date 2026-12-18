@@ -75,7 +75,7 @@ internal fun ActionRow(modifier: Modifier = Modifier, only: Boolean = false, con
 @Composable
 internal fun ActionTile(
     tag: String, icon: String, text: String, p: Palette, main: Boolean = false, enabled: Boolean = true,
-    description: String? = null, onClick: () -> Unit,
+    description: String? = null, beat: Beat = Beat.Tap, onClick: () -> Unit,
 ) {
     val line = LocalTileLine.current
     val dark = LocalGameSettings.current.dark()
@@ -84,7 +84,7 @@ internal fun ActionTile(
     val glyph = if (highlighted) p.onAccent else if (enabled) p.tileGlyph(dark) else p.muted
     val semantics = if (description == null) Modifier else Modifier.semantics { contentDescription = description }
     // The tagged node is the label itself; the icon is drawn into room left beside it.
-    val surface = Modifier.layoutId(TileSlot(if (main) 1.7f else 1f)).menuClick(tag, enabled, onClick)
+    val surface = Modifier.layoutId(TileSlot(if (main) 1.7f else 1f)).menuClick(tag, enabled, beat, onClick)
         .background(if (highlighted) p.accent else p.tileSurface(dark), tileShape).then(semantics)
     val placed = if (line) surface.heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 6.dp)
         .wrapContentSize(Alignment.Center).drawBehind { icon(name = icon, glyph, 24.dp.toPx(), (size.height - 24.dp.toPx()) / 2) }

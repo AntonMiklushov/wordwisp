@@ -2,6 +2,8 @@ package com.miklushov.wordwisp.ui
 
 import android.media.*
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants as Haptic
 import androidx.compose.runtime.*
@@ -19,8 +21,29 @@ private const val TICK_FRAMES = RATE * 15 / 1000
 
 internal enum class Beat { Select, Back, Tap, Close, On, Off, Dead, Grid, Bonus, Found, Miss, Shuffle, Hint, Win, Stage, Best, End, Warn }
 
-// Counts requests the lifecycle gate lets through, with sound and haptics on or off, so a gesture can tell whether anything has answered it.
+/** What one request owes the ear: if it turns out silent, the card dismissal it answered for sounds instead. */
+internal class Answer {
+    private var missed = false
+    private var fallback: (() -> Unit)? = null
+    fun miss() {
+        missed = true
+        fallback?.invoke()
+        fallback = null
+    }
+    fun orElse(cue: () -> Unit) { if (missed) cue() else fallback = cue }
+}
+
+// Counts requests the lifecycle gate lets through, with sound and haptics on or off.
 internal var feedbackRequests = 0
+// The latest of them, so a gesture can tell whether anything has answered it.
+internal var lastAnswer: Answer? = null
+
+internal fun request(): Answer {
+    feedbackRequests++
+    return Answer().also { lastAnswer = it }
+}
+
+private val mainThread by lazy { Handler(Looper.getMainLooper()) }
 
 internal val LocalFeedback = staticCompositionLocalOf<((Beat, Int) -> Unit)?> { null }
 
@@ -54,7 +77,7 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
     return remember(view, lifecycle, scope, settings.haptics) {
         feedback@{ beat, index ->
             if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return@feedback
-            feedbackRequests++
+            request()
             sound?.play(beat, index)
             if (!settings.haptics) return@feedback
             val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
@@ -98,27 +121,30 @@ private class ClickPlayer {
 
     fun play(beat: Beat, index: Int) {
         val asked = SystemClock.uptimeMillis()
-        audio.execute { start(beat, index, asked) }
+        val answer = lastAnswer
+        audio.execute { if (!start(beat, index, asked) && answer != null) mainThread.post(answer::miss) }
     }
 
     @Synchronized
-    private fun start(beat: Beat, index: Int, asked: Long) {
-        if (closed) return
-        if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
+    // False: a Select dropped as late.
+    private fun start(beat: Beat, index: Int, asked: Long): Boolean {
+        if (closed) return true
+        if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return false
         val clips = bank[beat]
         val track = if (clips != null) clips[index.coerceIn(0, clips.lastIndex)] else {
             fallback?.let(::release)
             // Release may take a Select tick past 100 ms; recheck before synthesis. The first tap can arrive before the asynchronous bank is ready.
-            if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
+            if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return false
             loadClip(synthesize(beat, index.coerceIn(0, 7)), immediate = true).also { fallback = it }
-        } ?: return
+        } ?: return true
         // A late select tick would be noticed, whether the queue or the fallback build delayed it.
-        if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return
+        if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return false
         runCatching {
             track.stop()
             track.reloadStaticData()
             track.play()
         }
+        return true
     }
 
     // Releases before returning: nothing may still play or stay allocated after ON_STOP.

@@ -81,19 +81,31 @@ private fun View.accessibilityFocus(): Int? {
 }
 
 // Bounds are in the layer's pixels; `word` is what the card must leave visible, `from` where it still is at the tap.
-private data class Ask(val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>)
+private data class Ask(
+    val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>, val bonus: Boolean,
+)
 
 internal class Definitions {
     private var ask by mutableStateOf<Any?>(null)
     val open get() = ask != null
     // The card the current touch has just closed.
     internal var dropped: Any? = null
-    /** Opens the card of [words], or closes it when it is the one open; returns the sound of that press. */
-    fun show(words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null, from: List<Rect> = word): Beat {
+    /**
+     * Opens the card of [words], or closes it when it is the one open; returns the sound of that press.
+     * Null for a [bonus] word that opens: its cue, Tap or Dead, waits for the lookup.
+     */
+    fun show(
+        words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null, from: List<Rect> = word,
+        bonus: Boolean = false,
+    ): Beat? {
         val same = ((ask ?: dropped) as Ask?)?.words == words
         dropped = null
-        ask = if (same) null else Ask(words, word, keep, from)
-        return if (same) Beat.Back else Beat.Select
+        ask = if (same) null else Ask(words, word, keep, from, bonus)
+        if (same) return Beat.Close
+        if (!bonus) return Beat.Tap
+        // The press counts as answered while the lookup runs.
+        request()
+        return null
     }
     fun close() { ask = null }
     internal val current get() = ask
@@ -115,7 +127,7 @@ internal fun DefinitionLayer(
     var opener by remember { mutableStateOf<Int?>(null) }
     fun close() {
         if (!definitions.open) return
-        feedback(Beat.Back, 0)
+        feedback(Beat.Close, 0)
         definitions.close()
         opener?.let { view.accessibilityNodeProvider?.performAction(it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
     }
@@ -125,17 +137,21 @@ internal fun DefinitionLayer(
             if (card.contains(down.position)) return@awaitEachGesture
             definitions.dropped = definitions.current
             definitions.close()
-            var answered = false
+            val answers = mutableListOf<Answer>()
             while (true) {
                 // Only what a pointer event itself sets off counts, not a cue an earlier action sends between events.
-                val before = feedbackRequests
+                val before = lastAnswer
                 val event = awaitPointerEvent(PointerEventPass.Final)
-                if (feedbackRequests != before) answered = true
+                lastAnswer?.takeIf { it !== before }?.let(answers::add)
                 if (event.changes.none { it.pressed }) break
                 awaitPointerEvent(PointerEventPass.Initial)
             }
             // The dismissal sounds only if nothing else sounded for this gesture.
-            if (definitions.dropped != null && !answered) feedback(Beat.Back, 0)
+            if (definitions.dropped != null) {
+                var owed = answers.size
+                if (owed == 0) feedback(Beat.Close, 0)
+                else answers.forEach { it.orElse { if (--owed == 0) feedback(Beat.Close, 0) } }
+            }
             definitions.dropped = null
         }
     }) {
@@ -153,7 +169,13 @@ internal fun DefinitionLayer(
             // Asked before the read, while TalkBack is still where the tap was.
             if (ask != null) opener = view.accessibilityFocus()
             // The new card opens finished, so its text is read while the old one leaves.
-            val read = ask?.let { async { offMain { assets.definitions(language, it.words) } } }
+            val read = ask?.let { asked ->
+                async {
+                    offMain { assets.definitions(language, asked.words) }.also {
+                        if (asked.bonus) feedback(if (it.single().text == null) Beat.Dead else Beat.Tap, 0)
+                    }
+                }
+            }
             if (shown != null) withContext(FadeDuration) { motion.animateTo(0f, tween(130)) }
             shown = null
             card = Rect.Zero

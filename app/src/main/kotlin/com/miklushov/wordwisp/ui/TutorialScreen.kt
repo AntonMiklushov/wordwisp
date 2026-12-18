@@ -55,7 +55,7 @@ internal fun TutorialScreen(engine: Engine, p: Palette, close: () -> Unit) {
             Label(stringResource(instruction), 17, p.ink, Modifier.weight(1f)
                 .testTag("tutorial-step:$step").graphicsLayer { alpha = textFade.value }, multiline = true)
             val closeLabel = stringResource(R.string.tutorial_close)
-            Box(Modifier.menuClick("tutorial-close", onClick = close).background(p.surface, CircleShape)
+            Box(Modifier.menuClick("tutorial-close", beat = Beat.Close, onClick = close).background(p.surface, CircleShape)
                 .semantics { contentDescription = closeLabel }, contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(12.dp)) {
                     val stroke = 2.dp.toPx()
