@@ -29,7 +29,17 @@ class F34BloomTest {
     private lateinit var store: ProgressStore
     private lateinit var prefs: SharedPreferences
     private var visit by mutableIntStateOf(0)
-    private fun read() = runBlocking { store.bloom()!! }
+    private fun read() = runBlocking {
+        withTimeout(5000) {
+            var save = store.bloom()
+            while (save == null) {
+                delay(1)
+                save = store.bloom()
+            }
+            save
+        }
+    }
+    private fun mountedSave() = try { mounted.save() } catch (_: NoSuchElementException) { null }
     private fun start(yo: Boolean = true) = BloomRun.start(if (yo) yoRu else ru, 77, 123).copy(score = 35)
     private fun save(run: BloomRun, confirmed: Boolean = false) {
         runBlocking { store.saveBloom(BloomSave(run, Stamp(123, 123, 1)), false, null) }
@@ -168,7 +178,7 @@ class F34BloomTest {
             waitForIdle()
             gate.complete(Unit)
             await34("game")
-            waitUntil("fresh board", 5000) { mounted.save().run.seed == 5123L }
+            waitUntil("fresh board", 5000) { mountedSave()?.run?.seed == 5123L }
             waitForIdle()
             val fresh = BloomSave(BloomRun.start(yoRu, 5123, 5123), Stamp(5123, 5123, boot))
             assertEquals(fresh, read())
@@ -226,14 +236,15 @@ class F34BloomTest {
             runOnIdle { mounted.definitions().show(listOf("небо")) }
             waitUntil("held card", 5000) { entered.count == 0L }
             store.choose(!on)
-            f101Tap("game-menu")
             mainClock.autoAdvance = false
+            f101Tap("game-menu")
+            mainClock.advanceTimeBy(500)
             motionTag("menu-restart").performClick()
             var fading = false
             waitUntil("old then new engine", 5000) {
                 mainClock.advanceTimeByFrame()
                 runOnUiThread {
-                    val current = mounted.save().run
+                    val current = mountedSave()?.run ?: return@runOnUiThread false
                     assertEquals(if (current.seed == old.seed) old else next, current)
                     assertEquals(current.yo, mounted.engine().yo)
                     if (current.seed == old.seed && read().run.seed == next.seed) {

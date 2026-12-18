@@ -14,8 +14,10 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class F34SaveTest {
-    private val prefs = app34.getSharedPreferences("routing", 0).also {
-        it.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, "ru").putLong(ENDLESS_SALT_KEY, 1).apply()
+    private val prefs = app34.getSharedPreferences("routing", 0)
+    init { resetPrefs() }
+    private fun resetPrefs() {
+        prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, "ru").putLong(ENDLESS_SALT_KEY, 1).apply()
     }
     private val store get() = ProgressStore(prefs, "ru")
 
@@ -165,6 +167,8 @@ class F34SaveTest {
     @Test fun keepShownYo() = race(true, shown = true)
     @Test fun bothSwitchesRemakeDraft() {
         org.junit.Assume.assumeTrue(BuildConfig.CHAOS)
-        race(false, both = true); race(true, both = true)
+        race(false, both = true)
+        resetPrefs()
+        race(true, both = true)
     }
 }
