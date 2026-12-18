@@ -1,0 +1,65 @@
+package com.miklushov.wordwisp.engine
+
+import org.junit.Assert.*
+import org.junit.Test
+
+internal fun yoEngine() = Engine(asset("ru/lexicon.bin"), asset("ru/yo-certified.bin"), asset("ru/yo.bin"))
+
+class YoTest {
+    @Test fun yoIsDistinctAndLastInAssetOrder() {
+        val alphabet = Alphabet.RUSSIAN_YO
+        val letters = ('а'..'я').toList() + 'ё'
+        assertEquals(letters, alphabet.letters.toList())
+        letters.forEachIndexed { i, c -> assertEquals(i, alphabet.index(c)) }
+        assertEquals("нёс", yoEngine().normalize("НЁС"))
+    }
+
+    @Test fun overlayRejectsTruncationTrailingBytesAndWrongMagic() {
+        val base = asset("ru/lexicon.bin")
+        val bytes = asset("ru/yo.bin")
+        Lexicon(base, bytes)
+        for (bad in listOf(bytes.copyOf(bytes.size - 1), bytes + 0.toByte(), bytes.clone().also { it[0] = 0 })) {
+            assertThrows(Exception::class.java) { Lexicon(base, bad) }
+        }
+    }
+
+    @Test fun wrongDictionaryCannotSubmitOrHintEvenAtStageClear() {
+        val off = Engine(asset("ru/lexicon.bin"), asset("ru/certified.bin"))
+        val on = yoEngine()
+        for ((right, wrong) in listOf(off to on, on to off)) {
+            val run = BloomRun.start(right, 11, 1)
+            assertEquals(right.yo, run.yo)
+            val word = run.stage.words.first()
+            val cell = word.cells().first()
+            assertThrows(IllegalArgumentException::class.java) { run.submit(wrong, word.word, 1) }
+            assertThrows(IllegalArgumentException::class.java) { run.hint(wrong, cell, 1) }
+            val last = run.copy(hinted = run.stage.words.flatMap { it.cells() }.toSet() - cell)
+            assertEquals(2, last.hint(right, cell, 1).first.stage.stage)
+            assertThrows(IllegalArgumentException::class.java) { last.hint(wrong, cell, 1) }
+        }
+    }
+
+    @Test fun v6RoundTripsAndIsForeignTo072() {
+        for (chaos in listOf(false, true)) {
+            val code = ShareCode.encode(yoShape, 42, "ru", chaos, yo = true)
+            val decoded = ShareCode.decode(code)
+            assertEquals(Decoded(yoShape, 42, GEN_VERSION, 6, "ru", chaos), decoded)
+            assertTrue(decoded.yo)
+            assertTrue(ShareCode.isCurrent(decoded))
+            assertFalse(Released072.isCurrent(Released072.decode(code)))
+        }
+    }
+
+    @Test fun freshEnginesReproducePlainAndChaoticBoards() {
+        for (chaos in listOf(false, true)) {
+            fun boards(engine: Engine): List<Any> {
+                assertTrue(engine.yo)
+                val start = engine.bloomStart(7, chaotic = chaos)
+                return listOf(engine.endless(Tier.MEDIUM, 7, 42L, chaos),
+                    (engine.custom(yoShape, 7, chaos) as CustomResult.Filled).level,
+                    start, engine.bloomNext(7, start, chaotic = chaos))
+            }
+            assertEquals(boards(yoEngine()), boards(yoEngine()))
+        }
+    }
+}

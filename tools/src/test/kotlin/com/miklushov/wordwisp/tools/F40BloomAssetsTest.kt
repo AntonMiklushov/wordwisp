@@ -21,6 +21,44 @@ class F40BloomAssetsTest {
     private val demoted = setOf("очко", "оргия", "кал", "рвота", "труп", "наркотик", "оспа", "попка")
     private val indexedBonus = "негр"
 
+    @Test fun yoAssetsShipTogether() {
+        for (name in listOf("yo.bin", "yo-certified.bin")) {
+            assertTrue(name, project.resolve("$assets/ru/$name").isFile)
+        }
+    }
+
+    @Test fun yoDictionaryAndDefinitionsAreCredited() {
+        val notices = project.resolve("$assets/NOTICES.txt").readLines()
+        assertTrue("Russian dictionary", notices.any { "Russian" in it && "ё" in it && "CC BY-SA 4.0" in it })
+        assertTrue("Russian definitions", notices.any { "ru/yo-definitions.bin" in it && "CC BY-SA 4.0" in it })
+    }
+
+    @Test fun yoSpellingExceptionsRetainTheCorrectGridReading() {
+        val data = project.resolve("design/russian/data")
+        val changed = data.resolve("yo-spellings.tsv").readLines()
+        assertEquals(19872, changed.size)
+        val readings = changed.associate { line -> line.split('\t').let { it.first() to it.drop(1) } }
+        assertEquals(changed.size, readings.size)
+        val rows = data.resolve("lexicon-hybrid.tsv").useLines { lines ->
+            lines.filter { it.substringBefore('\t') in readings }.associate { line ->
+                line.substringBefore('\t') to line.split('\t').takeLast(2)
+            }
+        }
+        for (word in "мёд лёд счёт ребёнок самолёт приём ёлка лён небо".split(' ')) {
+            val key = word.replace('ё', 'е')
+            assertEquals(word, "AB", rows.getValue(key).last())
+            val other = when (word) {
+                "лён" -> listOf("лен")
+                "небо" -> listOf("нёбо")
+                else -> emptyList()
+            }
+            assertEquals(key, listOf(word) + other, readings[key])
+        }
+        assertEquals(listOf("23", "B"), rows["все"])
+        assertEquals(listOf("все", "всё"), readings["все"])
+        assertEquals(listOf("орёт"), readings["орет"])
+    }
+
     @Test fun o5OnlyApprovedRussianChangesInThe065Release() {
         // The English lexicon stays byte-identical. certified.bin may differ in both languages:
         // owner decision 2026-12-01 widened Endless openings to 40 roots (covered by EndlessSaltOracleTest).

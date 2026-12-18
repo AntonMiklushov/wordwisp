@@ -27,7 +27,19 @@ class F40BloomTest(private val language: String) {
         assertTrue(result, growth.isNotEmpty() && singles * 50 <= growth.size)
     }
 
-    @Test fun o4StabilityStaysWithinBudget() {
+    @Test fun o4StabilityStaysWithinBudget() = checkStability(runs)
+
+    internal fun checkYo(engine: Engine) {
+        val sample = List(SEEDS) { seed ->
+            generateSequence(engine.bloomStart(seed.toLong())) { engine.bloomNext(seed.toLong(), it) }
+                .take(STAGES).toList()
+        }
+        checkVariety(1, 60, 10, sample)
+        checkVariety(5, 100, 20, sample)
+        checkStability(sample)
+    }
+
+    private fun checkStability(runs: List<List<BloomStage>>) {
         val stages = runs.flatten()
         val resets = stages.count { it.kind == BloomKind.RESET }
         val dissolves = stages.count { it.kind == BloomKind.DISSOLVE }
@@ -107,7 +119,7 @@ class F40BloomTest(private val language: String) {
         }
     }
 
-    private fun checkVariety(stage: Int, minDistinct: Int, maxCopies: Int) {
+    private fun checkVariety(stage: Int, minDistinct: Int, maxCopies: Int, runs: List<List<BloomStage>> = this.runs) {
         val counts = runs.groupingBy { letterKey(it[stage - 1].wheel) }.eachCount()
         val (common, copies) = counts.maxBy { it.value }
         val result = "O${if (stage == 1) 1 else 2} $language: ${counts.size}/$SEEDS distinct stage-$stage wheels, " +
