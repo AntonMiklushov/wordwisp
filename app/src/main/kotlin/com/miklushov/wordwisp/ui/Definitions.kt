@@ -4,7 +4,7 @@ import android.content.res.AssetManager
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.activity.compose.BackHandler
+import androidx.activity.OnBackPressedCallback
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -111,7 +111,15 @@ internal class Gesture(private val end: () -> Unit) {
 internal var gesture: Gesture? = null
 
 internal class Definitions {
-    private var ask by mutableStateOf<Any?>(null)
+    // The card's Back callback, switched in the same turn as the card: a quick second Back goes on to the next one.
+    var back: OnBackPressedCallback? = null
+    private var held by mutableStateOf<Any?>(null)
+    private var ask: Any?
+        get() = held
+        set(value) {
+            held = value
+            back?.isEnabled = value != null
+        }
     val open get() = ask != null
     // The card the current touch has just closed.
     internal var dropped: Any? = null
@@ -181,7 +189,7 @@ internal fun DefinitionLayer(
         // The card was placed for this size.
         LaunchedEffect(constraints) { definitions.close() }
         content()
-        BackHandler(definitions.open, ::close)
+        definitions.back = rememberBackCallback(definitions.open) { close() }
         val ask = definitions.current as Ask?
         // The last card stays while it fades out.
         var shown by remember { mutableStateOf<Pair<Ask, List<Definition>>?>(null) }
