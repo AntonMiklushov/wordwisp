@@ -93,6 +93,8 @@ private fun View.accessibilityFocus(): Int? {
 // Bounds are in the layer's pixels; `word` is what the card must leave visible, `from` where it still is at the tap.
 private data class Ask(
     val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>, val bonus: Boolean,
+    // Run when Back closes the card: brings back the list it was opened from.
+    val reopen: (() -> Unit)?,
 )
 
 // A touch that closed a card. [end] runs once the finger is up and every cue the touch set off turned out silent.
@@ -126,11 +128,11 @@ internal class Definitions {
     /** Opens the card of [words], or closes it when it is the one open; returns the sound of that press. */
     fun show(
         words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null, from: List<Rect> = word,
-        bonus: Boolean = false,
+        bonus: Boolean = false, reopen: (() -> Unit)? = null,
     ): Beat {
         val same = ((ask ?: dropped) as Ask?)?.words == words
         dropped = null
-        ask = if (same) null else Ask(words, word, keep, from, bonus)
+        ask = if (same) null else Ask(words, word, keep, from, bonus, reopen)
         return if (same) Beat.Close else Beat.Tap
     }
     fun close() {
@@ -189,7 +191,11 @@ internal fun DefinitionLayer(
         // The card was placed for this size.
         LaunchedEffect(constraints) { definitions.close() }
         content()
-        definitions.back = rememberBackCallback(definitions.open) { close() }
+        definitions.back = rememberBackCallback(definitions.open) {
+            val reopen = (definitions.current as Ask?)?.reopen
+            close()
+            reopen?.invoke()
+        }
         val ask = definitions.current as Ask?
         // The last card stays while it fades out.
         var shown by remember { mutableStateOf<Pair<Ask, List<Definition>>?>(null) }

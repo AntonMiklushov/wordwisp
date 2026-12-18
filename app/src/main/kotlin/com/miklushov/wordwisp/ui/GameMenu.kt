@@ -56,6 +56,8 @@ internal fun GameMenuButton(p: Palette, menu: GameMenuState, modifier: Modifier)
 @Composable
 internal fun Overlay(
     close: () -> Unit, scrim: Color = Color.Transparent, alpha: () -> Float = { 1f },
+    // An owner that must arm Back before the overlay is composed holds the callback itself.
+    back: OnBackPressedCallback = rememberDismissBack(true, close),
     content: @Composable BoxWithConstraintsScope.(choose: (() -> Unit) -> Unit) -> Unit,
 ) {
     val feedback = rememberFeedback()
@@ -65,13 +67,23 @@ internal fun Overlay(
         close()
         action()
     }
-    val back = rememberBackCallback(enabled = true) { choose(this) { feedback(Beat.Close, 0) } }
     val choose: (() -> Unit) -> Unit = { choose(back, it) }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { this.alpha = alpha() }) {
         Box(Modifier.matchParentSize().background(scrim)
             .clickable(interactionSource = null, indication = null) { choose { feedback(Beat.Close, 0) } }
             .clearAndSetSemantics {})
         content(choose)
+    }
+}
+
+/** An overlay's Back: it releases itself and closes, with one cue. */
+@Composable
+internal fun rememberDismissBack(enabled: Boolean, close: () -> Unit): OnBackPressedCallback {
+    val feedback = rememberFeedback()
+    return rememberBackCallback(enabled) {
+        isEnabled = false
+        close()
+        feedback(Beat.Close, 0)
     }
 }
 

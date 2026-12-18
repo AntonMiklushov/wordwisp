@@ -905,6 +905,13 @@ internal fun PlayGame(
         val definitions = remember { Definitions() }
         var playBounds by remember { mutableStateOf(Rect.Zero) }
         var touching by remember { mutableStateOf(false) }
+        // Held here so that it is armed in the same turn as the list reopens.
+        val listBack = rememberDismissBack(showBonus) { showBonus = false }
+        fun openBonus() {
+            definitions.close()
+            showBonus = true
+            listBack.isEnabled = true
+        }
         LaunchedEffect(level.words, picking, completed, menu.mounted) { definitions.close() }
         if (timed) LaunchedEffect(level.step, canHint, menu.mounted) { picking = false }
         var pulse by remember(level.words) { mutableStateOf(0 to emptyList<Cell>()) }
@@ -1120,7 +1127,7 @@ internal fun PlayGame(
                 },
                 onHint = if (demoWord != null) null else ::hint, canHint = canHint,
                 hintsLeft = if (!daily) null else if (dailySpent()) 0 else 1,
-                onBonus = { showBonus = true }, acceptsInput = { !finishing() },
+                onBonus = ::openBonus, acceptsInput = { !finishing() },
                 demoWord = demoWord.takeIf { count == 0 }, picking = picking, refusedHints = refusedHints,
                 onTrace = { picking = false }) { word, starts, respond ->
                 submit(word, found.names) { verdict ->
@@ -1166,9 +1173,9 @@ internal fun PlayGame(
             }
             if (hasMenu && !finishing()) GameMenuButton(p, menu, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
         }
-        if (bonusOpen) Overlay({ showBonus = false }) { choose ->
+        if (bonusOpen) Overlay({ showBonus = false }, back = listBack) { choose ->
             BonusWords(progress.bonus, p, define = {
-                choose { feedback(definitions.show(listOf(it), keep = playBounds, bonus = true), 0) }
+                choose { feedback(definitions.show(listOf(it), keep = playBounds, bonus = true, reopen = ::openBonus), 0) }
             }, modifier = Modifier.align(Alignment.Center).widthIn(min = 160.dp, max = 340.dp).heightIn(max = maxHeight * .7f)
                 .graphicsLayer {
                     alpha = bonusShown.value
