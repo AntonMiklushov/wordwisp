@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -52,6 +53,8 @@ internal fun TutorialScreen(engine: Engine, p: Palette, close: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Tall tutorials keep a Play row; short ones let Play lie over the board's bottom edge instead.
         val reserve = maxHeight >= 560.dp
+        // Play with its padding; a short window's definition card ends above it.
+        var playHeight by remember { mutableIntStateOf(0) }
         Column(Modifier.fillMaxSize().testTag("tutorial-screen")) {
             Row(Modifier.widthIn(max = 540.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
                 .padding(start = 20.dp, end = 12.dp, top = 12.dp),
@@ -76,7 +79,8 @@ internal fun TutorialScreen(engine: Engine, p: Palette, close: () -> Unit) {
             // The box keeps the bonus list beside the board, not below it in the column, where it would take the board's height.
             Box(Modifier.weight(1f)) {
                 PlayGame(level, Modifier, progress, onSolved = {}, demoWord = level.words.first().word.uppercase(),
-                    onGridCard = { if (solved() == level.words.size) defined = true }) { word, found, respond ->
+                    onGridCard = { if (solved() == level.words.size) defined = true },
+                    cardInset = if (reserve) 0 else playHeight) { word, found, respond ->
                     respond(engine.classify(level, word, found))
                 }
             }
@@ -85,12 +89,12 @@ internal fun TutorialScreen(engine: Engine, p: Palette, close: () -> Unit) {
             Menu(if (playShown) "tutorial-play" else "", stringResource(R.string.play), p, accent = true, multiline = true,
                 enabled = playShown && playFade.value >= 1f, alignment = Alignment.Center, onClick = close,
                 modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 540.dp).fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp).graphicsLayer { alpha = playFade.value }
+                    .graphicsLayer { alpha = playFade.value }
                     .then(if (playShown) Modifier else Modifier.clearAndSetSemantics {})
                     .then(if (reserve) Modifier else Modifier.layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
                         layout(placeable.width, 0) { if (playShown) placeable.place(0, -placeable.height) }
-                    }))
+                    }).onSizeChanged { playHeight = it.height }.padding(horizontal = 20.dp, vertical = 12.dp))
         }
     }
 }

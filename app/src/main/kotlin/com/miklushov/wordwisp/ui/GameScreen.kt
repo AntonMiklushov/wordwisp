@@ -826,6 +826,7 @@ internal fun PlayGame(
     buyHint: ((Cell, (Boolean, Boolean) -> Unit) -> Unit)? = null,
     // A card opened from the grid is on screen.
     onGridCard: () -> Unit = {},
+    cardInset: Int = 0, // px at the bottom that a definition card keeps clear
     submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
@@ -927,7 +928,7 @@ internal fun PlayGame(
         }
         val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
         DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg).deaf(menu.mounted || bonusOpen)
-            .onGloballyPositioned { origin = it.positionInWindow() }, onGridCard) {
+            .onGloballyPositioned { origin = it.positionInWindow() }, onGridCard, cardInset) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight
