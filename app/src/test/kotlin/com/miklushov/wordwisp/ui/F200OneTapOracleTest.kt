@@ -39,12 +39,96 @@ class F200OneTapOracleTest {
     private val daily = dailyKey(0, Tier.MEDIUM)
     private val wall = 1796256000000L
 
+    @Test fun bloomResultBack() = bloomResult("back") { await("home-screen") }
+
+    @Test fun hintCancel() = board {
+        tap("hint")
+        motionTag("hint").assertIsSelected()
+        oneRequest("Stop picking", Beat.Off) { tap("hint") }
+        motionTag("hint").assertIsNotSelected()
+    }
+
+    @Test fun sameWordClosesCard() = game("same word", beat = Beat.Close) { tap("cell:0:0") }
+    @Test fun tapCardClosesIt() = game("card", beat = Beat.Close) { tap("definition") }
+    @Test fun openBonusList() = board { oneRequest("bonus list") { tap("bonus words") } }
+    @Test fun bonusPanelDismissal() = board {
+        tap("bonus words")
+        val empty = onNodeWithText("No bonus words yet", useUnmergedTree = true).assertIsDisplayed()
+        oneRequest("bonus panel", Beat.Close) { empty.performTouchInput { click() } }
+        empty.assertDoesNotExist()
+    }
+
+    @Test fun definedBonusOpensOnce() = board(listOf("TONE")) {
+        tap("bonus words")
+        oneRequest("defined bonus") { tap("bonus-word"); awaitCard() }
+    }
+
+    @Test fun menuContinue() = menuChoice("menu-continue", Beat.Close)
+    @Test fun menuHome() = menuChoice("menu-home", Beat.Close)
+    @Test fun menuRestart() = menuChoice("menu-restart", Beat.Tap)
+    @Test fun menuBack() = menuChoice("back", Beat.Close)
+    @Test fun menuOutside() = menuChoice("outside", Beat.Close)
+
+    private fun menuChoice(action: String, beat: Beat) = board {
+        tap("game-menu")
+        await("menu-continue")
+        oneRequest(action, beat) {
+            when (action) {
+                "back" -> back()
+                "outside" -> onRoot().performTouchInput { click(Offset(8f, 8f)) }
+                else -> tap(action)
+            }
+        }
+        motionTag("menu-continue").assertDoesNotExist()
+    }
+
+    @Test fun tapModeOn() = setting("tapMode", Beat.On)
+    @Test fun tapModeOff() = setting("tapMode", Beat.Off)
+    @Test fun soundOn() = setting("sound", Beat.On)
+    @Test fun soundOff() = setting("sound", Beat.Off)
+    @Test fun hapticsOn() = setting("haptics", Beat.On)
+    @Test fun hapticsOff() = setting("haptics", Beat.Off)
+    @Test fun themeCycle() = setting("theme", Beat.Tap)
+    @Test fun languageChange() = setting("language", Beat.Tap)
+    @Test fun tutorialClose() = setting("tutorial-close", Beat.Close)
+    @Test fun chaosPrompt() = setting("chaos", Beat.Tap)
+    @Test fun chaosCancel() = setting("chaos-cancel", Beat.Close)
+    @Test fun chaosOn() = setting("chaos-on", Beat.On)
+    @Test fun chaosOff() = setting("chaos", Beat.Off)
+
+    private fun setting(name: String, beat: Beat) = f101Window { prefs ->
+        if (name in listOf("sound", "tapMode", "haptics", "chaos")) check(prefs.edit().putBoolean(name, beat == Beat.Off).commit())
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        val beats = mutableListOf<Beat>()
+        setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalFeedback provides { b, _ -> beats.add(b) }) {
+                App(engine, prefs, { launchDate })
+            }
+        }
+        tap("settings")
+        await("settings-screen")
+        if (name.startsWith("chaos") && !BuildConfig.CHAOS) {
+            motionTag("setting:chaos").assertIsNotEnabled()
+            return@f101Window
+        }
+        if (name.startsWith("chaos-")) tap("setting:chaos")
+        if (name == "tutorial-close") motionTag("setting:howto").performScrollTo().performClick()
+        val tag = if ('-' in name) name else "setting:$name"
+        await(tag)
+        waitForIdle()
+        beats.clear()
+        tap(tag)
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+        assertEquals(tag, listOf(beat), beats)
+    }
+
     @Test fun gameMenuWithCard() = game("game menu with card") {
         tap("game-menu")
         await("menu-restart")
     }
 
-    @Test fun hintWithCard() = game("hint with card") {
+    @Test fun hintWithCard() = game("hint with card", beat = Beat.On) {
         val (r, c) = note.cells().last()
         val cell = motionTag("cell:$r:$c")
         cell.assert(!hasClickAction())
@@ -73,17 +157,17 @@ class F200OneTapOracleTest {
         assertEquals("A definition card adds no request to Shuffle", withoutCard, withCard)
     }
 
-    @Test fun gameBackWithCard() = game("system Back with card", beat = Beat.Back) {
+    @Test fun gameBackWithCard() = game("system Back with card", beat = Beat.Close) {
         back()
         motionTag("wheel").assertIsDisplayed()
     }
 
-    @Test fun gameBackWithoutCard() = game("system Back without card", openCard = false, beat = Beat.Back) {
+    @Test fun gameBackWithoutCard() = game("system Back without card", openCard = false, beat = Beat.Close) {
         back()
         await("home-screen")
     }
 
-    @Test fun emptySpaceWithCard() = game("empty space with card", beat = Beat.Back) {
+    @Test fun emptySpaceWithCard() = game("empty space with card", beat = Beat.Close) {
         val board = motionTag("game")
         val point = Offset(8f, 8f)
         val origin = board.fetchSemanticsNode().boundsInRoot.topLeft
@@ -93,6 +177,10 @@ class F200OneTapOracleTest {
         motionTag("wheel").assertIsDisplayed()
         motionTag("menu-restart").assertDoesNotExist()
     }
+
+    @Test fun resultChipOpensOnce() = puzzleResult(daily, "result-bonus-word") {}
+    @Test fun resultGridOpensOnce() = puzzleResult(daily, "cell:0:0") {}
+    @Test fun unfoundChipOpensOnce() = bloomResult("unfound-word") {}
 
     @Test fun dailyHomeWithCard() = puzzleResult(daily, "home") { await("home-screen") }
 
@@ -111,7 +199,7 @@ class F200OneTapOracleTest {
     @Test fun firstTapAfterStopStart() = firstTap(restart = true)
 
     private fun game(
-        label: String, openCard: Boolean = true, beat: Beat? = null,
+        label: String, openCard: Boolean = true, beat: Beat = Beat.Tap,
         gesture: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
     ) = board {
         if (openCard) openBoardCard() else motionTag("definition").assertDoesNotExist()
@@ -121,10 +209,10 @@ class F200OneTapOracleTest {
         }
     }
 
-    private fun board(verify: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = f101Window { prefs ->
+    private fun board(bonus: List<String> = emptyList(), verify: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = f101Window { prefs ->
         val store = ProgressStore(prefs)
         store.rememberLevel(endless, level)
-        store.saveProgress(endless, GameProgress(stone.cells().toSet()), endless, 0)
+        store.saveProgress(endless, GameProgress(stone.cells().toSet(), bonus = bonus), endless, 0)
         launch(prefs)
         await("wheel")
         verify()
@@ -145,6 +233,10 @@ class F200OneTapOracleTest {
             GameProgress((stone.cells() + note.cells()).toSet(), bonus = listOf("TONE")), 1_000)
         launch(prefs)
         await("result")
+        if (action == "result-bonus-word" || action == "cell:0:0") {
+            oneRequest(action) { tap(action); awaitCard() }
+            return@f101Window
+        }
         tap("result-bonus-word")
         awaitCard()
         resultAction(if (isDaily) "Daily" else "Endless", action, activated)
@@ -169,15 +261,24 @@ class F200OneTapOracleTest {
         assertNotNull(runBlocking { store.saveBloom(BloomSave(finished, Stamp(wall, 0, null)), false, null) })
         launch(prefs)
         await("bloom-result")
-        onNode(hasTestTag("unfound-word") and hasText(word, ignoreCase = true), useUnmergedTree = true)
-            .performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        val chip = onNode(hasTestTag("unfound-word") and hasText(word, ignoreCase = true), useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed()
+        if (action == "unfound-word") {
+            oneRequest(action) { chip.performTouchInput { click() }; awaitCard() }
+            return@f101Window
+        }
+        chip.performTouchInput { click() }
         awaitCard()
-        resultAction("Bloom", action, activated)
+        if (action == "back") {
+            tap("definition")
+            awaitClosedCard()
+            oneRequest("Bloom result Back", Beat.Close) { back(); activated() }
+        } else resultAction("Bloom", action, activated)
     }
 
     private fun AndroidComposeUiTest<ComponentActivity>.resultAction(
         page: String, action: String, activated: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
-    ) = oneRequest("$page $action with card") {
+    ) = oneRequest("$page $action with card", if (action == "home") Beat.Close else Beat.Tap) {
         tap(action)
         activated()
         awaitClosedCard()
@@ -226,10 +327,10 @@ class F200OneTapOracleTest {
     private fun ComposeUiTest.awaitClosedCard() =
         waitUntil("definition card closes", 5_000) { !motionTagExists("definition") }
 
-    private fun ComposeUiTest.oneRequest(label: String, beat: Beat? = null, gesture: () -> Unit) {
+    private fun ComposeUiTest.oneRequest(label: String, beat: Beat = Beat.Tap, gesture: () -> Unit) {
         val requests = recordRequests(gesture)
         assertEquals("$label feedback requests $requests", 1, requests.size)
-        if (beat != null) assertEquals("$label feedback beat", beat, requests.single().first)
+        assertEquals("$label feedback beat", beat, requests.single().first)
     }
 
     private fun ComposeUiTest.recordRequests(gesture: () -> Unit): List<Pair<Beat, Int>> {

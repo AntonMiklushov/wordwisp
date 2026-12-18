@@ -259,7 +259,7 @@ class F111BloomTraceTest {
             ids += motionTag("hp").fetchSemanticsNode().id
             if (ids.last() == old) contrast += motionTag("stage").inkContrast()
         }
-        assertTrue("Start over must not announce a result: $beats", Beat.Win !in beats && Beat.Miss !in beats)
+        assertTrue("Start over must not announce a result: $beats", beats.none { it in listOf(Beat.Win, Beat.Miss, Beat.Best, Beat.End) })
         assertTrue("Only the old HUD then one fresh HUD may appear: $ids",
             ids.last() != old && ids.dropWhile { it == old }.all { it == ids.last() })
         assertTrue("Old stage ink must fade across several frames after save: $contrast",
@@ -339,7 +339,7 @@ class F111BloomTraceTest {
     }
 
     @Test fun playAgainDoesNotReplayTheWinOrDelayTheNewBoard() = gatedBoard(result = true) { run, store, beats, gate, _ ->
-        assertEquals(1, beats.count { it == Beat.Win })
+        assertEquals(listOf(Beat.Best), beats.filter { it == Beat.Best || it == Beat.Win })
         f101Tap("bloom-again")
         awaitWrite(gate)
         val outgoing = onAllNodesWithTag("hp", useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()?.id
@@ -350,7 +350,7 @@ class F111BloomTraceTest {
             if (frame >= 1) assertTrue("Play again must enter the new board within two frames",
                 motionTag("hp").fetchSemanticsNode().id != outgoing)
         }
-        assertEquals("Play again must not replay the personal best", 1, beats.count { it == Beat.Win })
+        assertEquals("Play again must not replay the personal best", listOf(Beat.Best), beats.filter { it == Beat.Best || it == Beat.Win })
     }
 
     @Test fun traceBehindExpiryGetsItsOwnMissAndShakeBeforeTheResult() = gatedBoard(record = true) { run, store, beats, gate, time ->
@@ -373,8 +373,8 @@ class F111BloomTraceTest {
                 .singleOrNull()?.let { centers += it.boundsInRoot.center.x }
         }
         val misses = beats.count { it == Beat.Miss }
-        assertTrue("Expiry and the queued trace need separate Miss beats and a shaking word: misses=$misses, x=$centers",
-            misses == 2 && centers.size >= 3 && centers.max() - centers.min() > 2f)
+        assertTrue("Expiry and the queued trace need End, Miss and a shaking word: $beats, x=$centers",
+            misses == 1 && beats.count { it == Beat.End } == 1 && centers.size >= 3 && centers.max() - centers.min() > 2f)
     }
 
     @Test fun queuedHintKeepsItsHpFeedbackWhileStartOverIsSaving() = queuedHintThenStartOver()
@@ -521,8 +521,8 @@ class F111BloomTraceTest {
                 f101Labels(motionTag("stage").fetchSemanticsNode()).any { "2" in it }
             }
             waitForIdle()
-            assertEquals("A stage clear after a queued hint must run the growth transition and its Win beat",
-                1, beats.count { it == Beat.Win })
+            assertEquals("A stage clear after a queued hint must run the growth transition and its Stage beat",
+                listOf(Beat.Stage), beats.filter { it == Beat.Stage || it == Beat.Win })
         } finally {
             traceGate.release.countDown()
             hintGate.release.countDown()
@@ -662,7 +662,8 @@ class F111BloomTraceTest {
             f101Tap(target)
             gate.release.countDown()
             waitUntil("Run expiry shows the result", 5_000) { motionTagExists("bloom-result") }
-            assertEquals("The expired run and the queued hint rejection each emit a Miss", 2,
+            assertEquals("Run expiry", 1, beats.count { it == Beat.End })
+            assertEquals("Queued hint rejection", 1,
                 beats.count { it == Beat.Miss })
         } finally {
             gate.release.countDown()
@@ -1167,7 +1168,7 @@ class F111BloomTraceTest {
             }
             // Require two distinct intermediate frames so a snap or single-frame flash fails.
             val motion = (frames.toSet() - before - frames.last()).size >= 2
-            val expectedCount = if (outcome == PickOutcome.ENDED) 2 else 1
+            assertEquals("End for $outcome", if (outcome == PickOutcome.ENDED) 1 else 0, beats.count { it == Beat.End })
             val verdicts = beats.filter { it == Beat.Hint || it == Beat.Miss }
             val saved = runBlocking { store.bloom() }?.run
             when (outcome) {
@@ -1182,8 +1183,8 @@ class F111BloomTraceTest {
                 PickOutcome.LOW_HP -> target.assertTextEquals("")
                 PickOutcome.ENDED -> assertTrue("The result comes from expiry", saved?.ended != null)
             }
-            assertTrue("Expected visible post-reply motion across frames and $expectedCount $expected beat(s). " +
-                "Motion=$motion, beats=$verdicts", motion && verdicts == List(expectedCount) { expected })
+            assertTrue("Expected visible post-reply motion across frames and one $expected beat. " +
+                "Motion=$motion, beats=$verdicts", motion && verdicts == listOf(expected))
         } finally {
             mainClock.autoAdvance = true
             preceding?.release?.countDown()

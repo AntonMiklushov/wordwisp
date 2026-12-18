@@ -46,13 +46,13 @@ class F203DismissalFeedbackTest {
             motionTag("shuffle").performTouchInput { click() }
             mainClock.advanceTimeBy(32)
             motionTag("cell:0:0").assertHasClickAction().performTouchInput { click() }
-            assertTrue("The solved-word tap opened a card: ${beats()}", Beat.Select in beats())
+            assertTrue("The solved-word tap opened a card: ${beats()}", Beat.Tap in beats())
             waitUntil("a new card appears after Shuffle", 5_000) {
                 mainClock.advanceTimeByFrame()
                 motionTagExists("definition-text")
             }
             assertTrue("Shuffle started and a solved-word tap opened a new card: ${beats()}",
-                Beat.Shuffle in beats() && Beat.Select in beats())
+                Beat.Shuffle in beats() && Beat.Tap in beats())
             outsideCard(empty)
             F200ClickPlayer.requests.clear()
             onRoot().performTouchInput { down(empty) }
@@ -65,7 +65,7 @@ class F203DismissalFeedbackTest {
             mainClock.autoAdvance = true
         }
         waitUntil("new card dismissed", 5_000) { !motionTagExists("definition") }
-        assertEquals("Empty space still gives its own Back", listOf(Beat.Back), beats().filter { it != Beat.Shuffle })
+        assertEquals("Empty space still gives its own Close", listOf(Beat.Close), beats().filter { it != Beat.Shuffle })
     }
 
     @Test
@@ -79,8 +79,8 @@ class F203DismissalFeedbackTest {
         val empty = Offset(8f, 8f)
         outsideCard(empty)
         onRoot().performTouchInput { click(empty) }
-        waitUntil("fixture plays Back on an ordinary empty-space dismissal", 5_000) { F194Trace.clips.isNotEmpty() }
-        val back = F194Trace.clips.toList().single()
+        waitUntil("fixture plays Close on an ordinary empty-space dismissal", 5_000) { F194Trace.clips.isNotEmpty() }
+        assertEquals("Ordinary dismissal plays once", 1, F194Trace.clips.size)
         openCard("cell:0:0")
         audio.submit {}.get(5, SECONDS)
         F194Trace.clips.clear()
@@ -99,7 +99,7 @@ class F203DismissalFeedbackTest {
         blocker.get(5, SECONDS)
         audio.submit {}.get(5, SECONDS)
         waitUntil("card dismissed", 5_000) { !motionTagExists("definition") }
-        assertEquals("Playback after the Select tick expired", listOf(back), F194Trace.clips.toList())
+        assertEquals("No dismissal fallback after Select expires", emptyList<Int>(), F194Trace.clips.toList())
     }
 
     @Test
@@ -142,7 +142,7 @@ class F203DismissalFeedbackTest {
         F200ClickPlayer.requests.clear()
         onRoot().performTouchInput { click(submit) }
         waitUntil("rejected confirmation makes Bloom unavailable", 5_000) { motionTagExists("bloom-unavailable") }
-        assertEquals("The rejected submit has no beat, so the dismissal gives its Back", listOf(Beat.Back), beats())
+        assertEquals("Rejected submit closes the card silently", emptyList<Beat>(), beats())
     }
 
     @Test
@@ -174,7 +174,7 @@ class F203DismissalFeedbackTest {
         waitUntil("earlier action emits its delayed cue", 5_000) { beats() == listOf(Beat.Shuffle) }
         onRoot().performTouchInput { up() }
         waitForIdle()
-        assertEquals("The earlier cue and the empty-space dismissal each sound", listOf(Beat.Shuffle, Beat.Back), beats())
+        assertEquals("The earlier cue and the empty-space dismissal each sound", listOf(Beat.Shuffle, Beat.Close), beats())
     }
 
     private fun AndroidComposeUiTest<ComponentActivity>.openEndless(prefs: SharedPreferences) {

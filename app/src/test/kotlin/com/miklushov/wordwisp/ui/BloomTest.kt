@@ -250,6 +250,7 @@ class BloomTest {
         val before = f101Letters()
         click("hint")
         assertTrue("Affordable Bloom hint must make an empty cell actionable", f101Cells().any { hasClickAction().matches(it) })
+        val beforeDrain = session.beats.size
         moveClock(session.clock, session.clock.now + 93_750)
         waitUntil("Bloom drains to the stage-one hint cost", 10_000) { hp() <= .1875 }
         tag("hint").assertIsNotEnabled()
@@ -258,6 +259,19 @@ class BloomTest {
         assertEquals("A disabled Bloom hint must spend no HP and reveal no letter", before, f101Letters())
         assertEquals(.1875, hp(), .0001)
         assertTrue("Low HP must cancel picking", f101Cells().none { hasClickAction().matches(it) })
+        assertEquals("Crossing 20% cancels picking silently and warns once", listOf(Beat.Warn), session.beats.drop(beforeDrain))
+    }
+
+    @Test fun lowBandsWarnOnceEachWithoutRepeatingWithinABand() = withApp { session ->
+        openBloomForHints()
+        val start = session.clock.now
+        val beforeDrain = session.beats.size
+        for (seconds in listOf(91, 92, 121, 122, 136, 137)) {
+            moveClock(session.clock, start + seconds * 1000L)
+            waitUntil("HP after $seconds seconds", 10_000) { abs(hp() - (.5 - seconds / 300.0)) < .001 }
+            waitForIdle()
+        }
+        assertEquals("20%, 10%, 5%", List(3) { Beat.Warn }, session.beats.drop(beforeDrain))
     }
 
     private fun ComposeUiTest.openBloomForHints() {
