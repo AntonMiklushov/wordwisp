@@ -117,7 +117,7 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
         val hero: @Composable (Modifier, Dp?) -> Unit = { modifier, preview ->
             Box(modifier.testTag("daily-card").tileEnter(entrance, 0f)) {
                 DailyCard(day, daily, status, times, preview, palette, dark, { dailyKind(it, date) == "replay" },
-                    { WeekPicker(today, day, it, solved) { chosen -> picked = chosen } }) { open("day:$day") }
+                    { colors, oneRow -> WeekPicker(today, day, colors, solved, oneRow) { chosen -> picked = chosen } }) { open("day:$day") }
             }
         }
         val tiles: @Composable (Modifier, Dp) -> Unit = { modifier, floor ->
@@ -199,7 +199,7 @@ private fun Modifier.tileEnter(entrance: Animatable<Float, *>, delay: Float) = g
 
 @Composable
 private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List<String>, preview: Dp?, p: Palette, dark: Boolean,
-                      replay: (Int) -> Boolean, picker: @Composable (DayColors) -> Unit, play: () -> Unit) {
+                      replay: (Int) -> Boolean, picker: @Composable (DayColors, Boolean) -> Unit, play: () -> Unit) {
     val ink = if (dark) p.ink else p.onAccent
     val surface = if (dark) lerp(p.surface, p.accent, .19f) else p.accent
     val start by rememberUpdatedState(play)
@@ -226,7 +226,12 @@ private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List
         val side = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
         Crossfade(day, tap.then(side).testTag("daily-title"), tween(145)) { shown ->
             Column(Modifier.fillMaxWidth()) {
-                Label(stringResource(R.string.daily_number, shown + 1), 34, ink, bold = true, multiline = true)
+                val number = stringResource(R.string.daily_number, shown + 1)
+                Box {
+                    // Holds the line's height at full size, so a shrunk number moves nothing below it.
+                    Label(number, 34, ink, Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {}, bold = true)
+                    Label(number, 34, ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, 34.sp))
+                }
                 val name = weekday(shown, DateTextStyle.FULL_STANDALONE)
                 Box {
                     // Holds the line's height for every day, while a long note shrinks or, with larger text, wraps.
@@ -280,10 +285,10 @@ private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List
             }
             val colors = DayColors(ink, surface)
             if (beside) Box(Modifier.fillMaxWidth()) {
-                picker(colors)
+                picker(colors, oneRow)
                 pill(Modifier.align(Alignment.BottomEnd))
             } else Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                picker(colors)
+                picker(colors, oneRow)
                 pill(Modifier.align(Alignment.End))
             }
         }
@@ -312,13 +317,11 @@ private class DayColors(val ink: Color, val surface: Color)
 
 /** The one day picker: this week's days, up to today. Today is outlined, the picked day filled. */
 @Composable
-private fun WeekPicker(today: Int, picked: Int, colors: DayColors, solved: (Int) -> Boolean, pick: (Int) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth >= DAY_SIZE * 7) 7 else 4
-        Column(Modifier.testTag("week")) {
-            for (row in (today - today % 7 until today - today % 7 + 7).chunked(columns)) {
-                Row { for (index in row) Day(index, today, index == picked, colors, solved) { pick(index) } }
-            }
+private fun WeekPicker(today: Int, picked: Int, colors: DayColors, solved: (Int) -> Boolean, oneRow: Boolean, pick: (Int) -> Unit) {
+    val columns = if (oneRow) 7 else 4
+    Column(Modifier.testTag("week")) {
+        for (row in (today - today % 7 until today - today % 7 + 7).chunked(columns)) {
+            Row { for (index in row) Day(index, today, index == picked, colors, solved) { pick(index) } }
         }
     }
 }
