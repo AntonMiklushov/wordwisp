@@ -699,7 +699,7 @@ def main():
         overrides["en" if word.isascii() else "ru"][word] = text
     write(args.out / "definitions.bin", *english(args, blocked, crude, slurs, overrides["en"]), 900_000)
     rows, required, order, link, meaning, source = russian(args, blocked, crude, slurs, overrides["ru"])
-    write(args.out / "ru/definitions.bin", rows, required, order, 890_000, link, 2_000_000)
+    write(args.out / "ru/definitions.bin", rows, required, order, 890_010, link, 2_000_000)
     yo_cards(args, blocked, crude, slurs, meaning, source)
 
 
