@@ -5,7 +5,16 @@ import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import com.miklushov.wordwisp.Stamp
+import org.junit.Assert.assertNull
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -273,7 +282,7 @@ class F122DailyOracleTest {
         prepare(3651, Tier.MEDIUM)
         launch {
             await("home-screen")
-            assertTrue("Date beyond the old archive must show #3652", labels("daily").any { "3652" in it })
+            assertTrue("Date beyond the old archive must show #3652", labels("daily-card").any { "3652" in it })
             tap("archive")
             await("archive:3651")
         }
@@ -348,13 +357,368 @@ class F122DailyOracleTest {
         }
     }
 
+    private val day = mutableStateOf(8)
+    private val mounted = mutableStateOf(true)
+    private lateinit var restore: StateRestorationTester
+    private val store get() = ProgressStore(prefs)
+    private val monday by lazy { daily("en", Tier.EASY, 7) }
+
+    private fun week(today: Int = 8, language: String = "en", tier: Tier = Tier.EASY,
+                     seed: () -> Unit = {}, test: ComposeUiTest.() -> Unit) = runAndroidComposeUiTest<ComponentActivity> {
+        prepare(today, tier, language)
+        day.value = today
+        prefs.edit().currentTestInstall().commit()
+        seed()
+        val engine = app.assets.readEngine(language)
+        restore = StateRestorationTester(this)
+        restore.setContent { if (mounted.value) App(engine, prefs, today = { dailyDate(day.value) }) }
+        await("home-screen")
+        waitForIdle()
+        test()
+    }
+
+    private fun ComposeUiTest.pick(index: Int = 7) {
+        motionTag("day:$index").assertExists("Missing selectable Home day $index").assertIsEnabled()
+        f101Tap("day:$index")
+        motionTag("day:$index").assertIsSelected()
+    }
+
+    private fun ComposeUiTest.replay(index: Int = 7) {
+        pick(index)
+        tap("daily")
+        await("wheel")
+    }
+
+    private fun ComposeUiTest.leave() {
+        tap("game-menu")
+        tap("menu-home")
+        await("home-screen")
+    }
+
+    @Test fun freshMondayDisablesFutureDays() = week(7) {
+        mondayOnly(7)
+    }
+
+    private fun ComposeUiTest.mondayOnly(index: Int) {
+        motionTag("day:$index").assertIsEnabled().assertIsSelected()
+        for (future in index + 1..index + 6) {
+            motionTag("day:$future").assertIsNotEnabled().performTouchInput { click() }
+            waitForIdle()
+            motionTag("day:$index").assertIsSelected()
+            motionTag("home-screen").assertExists()
+        }
+    }
+
+    @Test fun freshSundayOffersAllSevenDays() = week(13) {
+        motionTag("day:13").assertIsSelected()
+        for (index in 7..13) pick(index)
+        tap("daily")
+        await("game")
+        assertEquals("daily:13:EASY", store.activeRoute())
+    }
+
+    @Test fun stalePlayAfterClockRollbackCannotOpenTomorrow() = stalePlay(7)
+    @Test fun stalePlayOnNewMondayCannotPruneOrLaunchSundaySelection() = stalePlay(14)
+
+    private fun stalePlay(mondayIndex: Int) = f101Window { saved ->
+        var date = dailyDate(13)
+        val engine = app.assets.readEngine("en")
+        setContent { App(engine, saved, today = { date }) }
+        await("home-screen")
+        pick(12)
+        val old = "elapsed:replay:3"
+        saved.edit().putLong(old, 321).commit()
+        date = dailyDate(mondayIndex)
+        f101Tap("daily")
+        mondayOnly(mondayIndex)
+        assertNull(ProgressStore(saved).activeRoute())
+        assertEquals(321L, saved.getLong(old, 0))
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) fun solvedArchiveIsUntouchedByReplay() = archiveIsolation(true)
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) fun unfinishedArchiveIsUntouchedByReplay() = archiveIsolation(false)
+
+    private fun archiveIsolation(solved: Boolean) = week {
+        tap("archive")
+        tap("archive:8")
+        assertWheel(monday)
+        if (solved) {
+            solve(monday)
+            tap("home")
+        } else {
+            hint(monday)
+            motionTrace(monday.words.last().word)
+            leave()
+        }
+        fun archiveState(): Pair<List<String>, List<Int>> {
+            tap("archive")
+            await("archive:8")
+            return (labels("archive:8") to archiveTilePixels().toList()).also { tap("home") }
+        }
+        fun counted() = prefs.all.filterKeys { ":replay:" !in it }
+        val tile = archiveState()
+        awaitPreference("level:daily:8")
+        val before = counted()
+        val stats = store.history()
+        val activity = store.dailyActivity(0..8)
+        replay()
+        hint(monday)
+        solve(monday)
+        motionTag("replay-note").assertIsDisplayed()
+        tap("home")
+        assertEquals(before, counted())
+        assertEquals(stats, store.history())
+        assertEquals(activity, store.dailyActivity(0..8))
+        assertEquals(tile, archiveState())
+        tap("archive")
+        tap("archive:8")
+        if (solved) {
+            await("result")
+            assertFilled(monday)
+        } else {
+            assertWheel(monday)
+            motionTag("hint").assertIsNotEnabled()
+            solve(monday)
+            assertEquals(DailyStats(1, 1), store.history().first)
+        }
+    }
+
+    @Test fun russianReplayGeneratesSelectedTierWithoutCreatingDaily() = week(language = "ru", tier = Tier.HARD) {
+        replay()
+        val expected = daily("ru", Tier.HARD, 7)
+        assertWheel(expected)
+        val russian = ProgressStore(prefs, "ru")
+        assertEquals("replay:7:HARD", russian.activeRoute())
+        assertEquals(expected, russian.level("replay:7:HARD"))
+        assertFalse(prefs.contains("ru:level:daily:7:HARD"))
+    }
+
+    @Test fun storedDailyWinsOverNewGenerator() = week(seed = { seed("daily:7", differentPuzzle(monday), 3) }) {
+        replay()
+        assertWheel(differentPuzzle(monday))
+        assertEquals(differentPuzzle(monday), store.level("replay:7"))
+    }
+
+    private fun ComposeUiTest.spent(level: Level) {
+        assertWheel(level)
+        val first = level.words.first()
+        val cell = first.cells().first()
+        assertEquals(setOf(cell), store.progress("replay:7", level).hinted)
+        motionTag("cell:${cell.r}:${cell.c}").assertTextContains(first.word.first().uppercase())
+        motionTag("hint").assertIsNotEnabled()
+        motionTag("hints-left").assertTextEquals("0")
+    }
+
+    private fun ComposeUiTest.coldStart() {
+        runOnIdle { mounted.value = false }
+        waitForIdle()
+        runOnIdle {
+            ProgressStore.closeSession(prefs, prefs, "en") { Stamp(0, 0, 1) }
+            mounted.value = true
+        }
+        await("home-screen")
+    }
+
+    @Test fun unfinishedReplayKeepsOneLetterAcrossRestartRestoreReturnAndColdStart() = week {
+        replay()
+        val chosen = hint(monday)
+        motionTrace(monday.words.last().word)
+        waitForIdle()
+        val progress = store.progress("replay:7", monday)
+        val elapsed = store.elapsed("replay:7")
+        assertTrue(progress.revealed.size > 1)
+        restore.emulateSaveAndRestore()
+        spent(monday)
+        assertEquals(progress, store.progress("replay:7", monday))
+        assertTrue(store.elapsed("replay:7") >= elapsed)
+        leave()
+        f101SelectTier(Tier.HARD)
+        f101SelectTier(Tier.EASY)
+        replay()
+        spent(monday)
+        tap("game-menu")
+        tap("menu-restart")
+        spent(monday)
+        val reset = GameProgress(setOf(chosen), setOf(chosen))
+        assertEquals(reset, store.progress("replay:7", monday))
+        assertEquals(0L, store.elapsed("replay:7"))
+        leave()
+        store.saveProgress("replay:7", progress.copy(bonus = listOf("CAT")), "replay:7", 9000)
+        coldStart()
+        replay()
+        spent(monday)
+        assertEquals(reset, store.progress("replay:7", monday))
+        assertEquals(0L, store.elapsed("replay:7"))
+    }
+
+    @Test fun finishedReplayResetsOnlyOnDeliberatePlay() = week {
+        replay()
+        hint(monday)
+        solve(monday)
+        val result = requireNotNull(store.result("replay:7"))
+        restore.emulateSaveAndRestore()
+        await("result")
+        tap("home")
+        pick()
+        assertTrue("Play" in labels("daily"))
+        assertEquals(result, store.result("replay:7"))
+        tap("daily")
+        assertWheel(monday)
+        assertNull(store.result("replay:7"))
+        assertEquals(GameProgress(emptySet()), store.progress("replay:7", monday))
+        assertEquals(0L, store.elapsed("replay:7"))
+        hint(monday)
+    }
+
+    @Test fun sundayReplayFinishesOnMondayThenExpiresOnlyAtNextPlay() = week(13) {
+        replay()
+        runOnIdle { day.value = 14 }
+        waitForIdle()
+        assertEquals("replay:7", store.activeRoute())
+        solve(monday)
+        tap("home")
+        mondayOnly(14)
+        motionTag("day:7").assertDoesNotExist()
+        assertEquals(DailyStats(0, 0), store.history().first)
+        runOnIdle { day.value = 15 }
+        waitForIdle()
+        val expired = listOf("", "ru:").flatMap { prefix ->
+            listOf("level", "progress", "elapsed", "result").flatMap { field ->
+                listOf("6:MEDIUM", "7", "16:HARD").map { "$prefix$field:replay:$it" }
+            }
+        }
+        val keep = listOf("level:daily:7", "elapsed:archive:7", "other:replay:7", "level:replay:7:NO",
+            "level:replay:7:HARD:x", "xx:level:replay:7", "ru:progress:replay:14", "ru:level:replay:15:HARD",
+            "ru:result:replay:14", "ru:elapsed:replay:14", "result:daily:7", "daily:clean")
+        assertTrue(prefs.contains("result:replay:7"))
+        prefs.edit().apply {
+            for (name in expired + keep) if (!prefs.contains(name)) when {
+                name == "daily:clean" -> putStringSet(name, setOf("7"))
+                "elapsed:" in name -> putLong(name, 42)
+                "level:" in name -> putString(name, monday.encode())
+                "progress:" in name -> putString(name, GameProgress(emptySet()).encode())
+                else -> putString(name, "[42]")
+            }
+        }.commit()
+        val before = prefs.all
+        pick(14)
+        assertEquals(before.filterKeys { it in expired + keep }, prefs.all.filterKeys { it in expired + keep })
+        tap("daily")
+        await("wheel")
+        assertTrue("Expired keys remain: ${expired.filter(prefs::contains)}", expired.none(prefs::contains))
+        assertEquals(before.filterKeys { it in keep }, prefs.all.filterKeys { it in keep })
+    }
+
+    @Test
+    @Config(shadows = [F122DailyGenerationShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
+    fun lastWeeksHomePreviewFinishesAfterWeekChangeAndCleanup() = week(13) {
+        val generation = F122DailyGenerationShadow
+        awaitPreference("level:daily:13:EASY")
+        val gate = CountDownLatch(1)
+        generation.blockDay = 7
+        generation.block = gate
+        generation.started.clear()
+        try {
+            pick()
+            waitUntil("old preview in flight", 5000) { generation.started.any { it.second == 7 } }
+            prefs.edit().putLong("elapsed:replay:6", 42).commit()
+            runOnIdle { day.value = 15 }
+            waitForIdle()
+            replay(14)
+            assertFalse(prefs.contains("elapsed:replay:6"))
+        } finally {
+            gate.countDown()
+            generation.block = null
+            generation.blockDay = null
+        }
+        awaitPreference("level:replay:7")
+        assertEquals("replay:14", store.resumeRoute())
+        restore.emulateSaveAndRestore()
+        await("game")
+        assertEquals("replay:14", store.activeRoute())
+        leave()
+        motionTag("day:7").assertDoesNotExist()
+        assertEquals(DailyStats(0, 0), store.history().first)
+        replay(14)
+        assertFalse(prefs.contains("level:replay:7"))
+    }
+
+    @Test fun hintedBeforeUpgradeThenArchiveFirstKeepsBothGrids() = upgrade(true)
+    @Test fun hintedBeforeUpgradeThenReplayFirstKeepsBothGrids() = upgrade(false)
+
+    private fun upgrade(archiveFirst: Boolean) = week(seed = {
+        store.rememberLevel("replay:7", differentPuzzle(monday))
+    }) {
+        val previous = differentPuzzle(monday)
+        replay()
+        assertWheel(previous)
+        hint(previous)
+        leave()
+        // Simulate a compatible generator mismatch, as in generatorThreePuzzleIsKept...
+        prefs.edit().putInt("generator", 3)
+            .putString("level:replay:7", JSONArray(previous.encode()).put(9, 3).toString()).commit()
+        coldStart()
+        if (!archiveFirst) {
+            replay()
+            spent(previous)
+            leave()
+        }
+        tap("archive")
+        tap("archive:8")
+        assertWheel(monday)
+        val chosen = hint(monday)
+        leave()
+        val counted = prefs.all.filterKeys { "daily:" in it }
+        replay()
+        spent(previous)
+        assertEquals(previous, store.level("replay:7"))
+        assertEquals(counted, prefs.all.filterKeys { "daily:" in it })
+        leave()
+        tap("archive")
+        tap("archive:8")
+        assertWheel(monday)
+        assertEquals(monday, store.level("daily:7"))
+        assertEquals(setOf(chosen), store.progress("daily:7", monday).hinted)
+        motionTag("hint").assertIsNotEnabled()
+    }
+
+    // Guard today's counted path independently of the picker.
+    @Test fun todayResumesItsHintAndCountsOnce() = f101Window { saved ->
+        val engine = app.assets.readEngine("en")
+        val store = ProgressStore(saved)
+        store.saveDifficulty(Tier.EASY)
+        val instance = mutableStateOf(0)
+        setContent { key(instance.value) { App(engine, saved, today = { dailyDate(8) }) } }
+        tap("daily")
+        val board = engine.daily(Tier.EASY, 8)
+        assertWheel(board)
+        val chosen = hint(board)
+        runOnIdle { instance.value++ }
+        waitForIdle()
+        assertWheel(board)
+        assertEquals("daily:8", store.activeRoute())
+        assertEquals(setOf(chosen), store.progress("daily:8", board).hinted)
+        motionTag("hint").assertIsNotEnabled()
+        solve(board)
+        assertEquals(DailyStats(1, 1) to listOf(requireNotNull(store.result("daily:8")).seconds), store.history())
+        assertEquals(setOf("8"), saved.getStringSet("daily:completed", null))
+    }
+
+    private fun ComposeUiTest.hint(board: Level) = board.words.first().cells().first().also {
+        motionTag("hints-left").assertTextEquals("1")
+        tap("hint")
+        motionTag("cell:${it.r}:${it.c}").performTouchInput { click() }
+        waitForIdle()
+        motionTag("hints-left").assertTextEquals("0")
+    }
+
     private fun daily(language: String, tier: Tier, day: Int): Level {
         fun asset(name: String) = app.assets.open(if (language == "en") name else "$language/$name").use { it.readBytes() }
         return Engine(asset("lexicon.bin"), asset("certified.bin")).daily(tier, day)
     }
 
     private fun prepare(day: Int, tier: Tier, language: String = "en") {
-        check(prefs.edit().clear().putString(LANGUAGE_KEY, language).putBoolean("tutorial-done", true)
+        check(prefs.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, language).putBoolean("tutorial-done", true)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
         ProgressStore(prefs, language).saveDifficulty(tier)
         setDate(day)
@@ -466,13 +830,16 @@ class F122DailyGenerationShadow {
     @Implementation
     protected fun daily(tier: Tier, day: Int): Level {
         started.add(Triple(tier, day, Looper.myLooper() == Looper.getMainLooper()))
-        check(block?.await(5, TimeUnit.SECONDS) != false) { "Home did not render while Daily generation was blocked" }
+        // A week change, a replay and a cleanup run while blockDay is held; the cases that only render Home keep 5 s.
+        val limit = if (blockDay == null) 5L else 30L
+        if (blockDay == null || blockDay == day) check(block?.await(limit, TimeUnit.SECONDS) != false) { "Home did not render while Daily generation was blocked" }
         return Shadow.directlyOn(engine, Engine::class.java, "daily",
             ClassParameter.from(Tier::class.java, tier), ClassParameter.from(Int::class.javaPrimitiveType!!, day))
     }
 
     companion object {
         val started = ConcurrentLinkedQueue<Triple<Tier, Int, Boolean>>()
+        @Volatile var blockDay: Int? = null
         @Volatile var block: CountDownLatch? = null
     }
 }

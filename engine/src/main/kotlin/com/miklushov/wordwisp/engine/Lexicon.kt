@@ -28,12 +28,14 @@ internal const val RARE = 16
 internal const val MAIN = 32
 internal const val RUSSIAN_PRIMARY_ONLY = 127
 
-internal enum class Alphabet(val letters: CharRange) {
-    ENGLISH('a'..'z'), RUSSIAN('а'..'я');
+internal enum class Alphabet(val letters: String) {
+    ENGLISH(('a'..'z').joinToString("")), RUSSIAN(('а'..'я').joinToString("")),
+    // Ё is the 33rd letter: codes still sort as the characters do (ё > я).
+    RUSSIAN_YO(('а'..'я').joinToString("") + 'ё');
 
-    val base = letters.first
-    val size = letters.last - base + 1
-    fun index(letter: Char): Int = letter - base
+    val russian get() = this != ENGLISH
+    val size = letters.length
+    fun index(letter: Char): Int = if (letter == 'ё') 32 else letter - letters[0]
     fun normalize(word: String): String = word.lowercase().let {
         if (this == RUSSIAN) it.replace('ё', 'е') else it
     }
@@ -65,8 +67,9 @@ internal fun subKeys(letters: String, minLen: Int): List<String> {
 internal fun canSpell(word: String, wheel: String): Boolean =
     word.length <= wheel.length && word.all { ch -> word.count { it == ch } <= wheel.count { it == ch } }
 
-internal class Lexicon(asset: ByteArray) {
-    val alphabet = if (asset.getOrNull(3) == 'R'.code.toByte()) Alphabet.RUSSIAN else Alphabet.ENGLISH
+/** [yo]: the ё spellings of a Russian [asset]; with them ё is a letter of its own. */
+internal class Lexicon(asset: ByteArray, yo: ByteArray? = null) {
+    val alphabet = if (asset.getOrNull(3) != 'R'.code.toByte()) Alphabet.ENGLISH else if (yo == null) Alphabet.RUSSIAN else Alphabet.RUSSIAN_YO
     private val forms: BonusForms?
     fun rules(tier: Tier, chaotic: Boolean = false): Rules = rulesFor(tier, alphabet).copy(chaotic = chaotic)
 
@@ -81,7 +84,7 @@ internal class Lexicon(asset: ByteArray) {
     private val chaosByKey by lazy { index(ANSWER or CHAOS) }
 
     init {
-        val input = readAsset(asset, if (alphabet == Alphabet.RUSSIAN) "WWLR" else "WWLX")
+        val input = readAsset(asset, if (alphabet.russian) "WWLR" else "WWLX")
         val size = input.u24()
         require(size <= input.available() / 8)
         rank = IntArray(size)
@@ -103,11 +106,35 @@ internal class Lexicon(asset: ByteArray) {
             previous = word
             word
         }
-        forms = if (alphabet == Alphabet.RUSSIAN) BonusForms(input) else null
+        val spellings = yo?.let { YoSpellings(readAsset(it, "WWYO")) }
+        forms = if (alphabet.russian) BonusForms(input, spellings) else null
         input.expectEnd()
+        if (spellings != null) respell(spellings.fewerGrowable)
         keys = Array(size) { if (has(it, ANSWER or CHAOS)) letterKey(words[it]) else "" }
         byKey = index(ANSWER)
     }
+
+    /** Gives every row its grid spelling and sorts the rows again; [fewer] are the rows that stop being growable. */
+    private fun respell(fewer: IntArray) {
+        for (row in fewer) {
+            require(has(row, GROWABLE))
+            flags[row] = (flags[row].toInt() - GROWABLE).toByte()
+        }
+        val spelled = words.map(::spelling)
+        val order = words.indices.sortedBy(spelled::get)
+        val old = listOf(rank.copyOf(), logs.copyOf())
+        val bytes = listOf(scowl.copyOf(), flags.copyOf())
+        order.forEachIndexed { to, from ->
+            words[to] = spelled[from]
+            rank[to] = old[0][from]
+            logs[to] = old[1][from]
+            scowl[to] = bytes[0][from]
+            flags[to] = bytes[1][from]
+        }
+    }
+
+    /** The grid spelling of a [folded] word: ёлка for елка with ё on. */
+    fun spelling(folded: String): String = forms?.spellings(folded)?.firstOrNull() ?: folded
 
     private fun index(flag: Int): Map<String, IntArray> {
         val groups = LinkedHashMap<String, MutableList<Int>>()
@@ -133,7 +160,7 @@ internal class Lexicon(asset: ByteArray) {
 
     // The Russian asset uses the SCOWL byte for the primary rank delta.
     fun answerRank(id: Int, primary: Boolean = false): Int {
-        if (alphabet != Alphabet.RUSSIAN) return rank[id]
+        if (!alphabet.russian) return rank[id]
         val delta = scowl[id].toInt()
         if (delta == RUSSIAN_PRIMARY_ONLY) return if (primary) rank[id] else 0
         return rank[id] + if (primary) delta else 0

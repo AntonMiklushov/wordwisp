@@ -60,7 +60,7 @@ class F30PlayerTest {
 
     private fun app(test: AndroidComposeUiTest<MainActivity>.() -> Unit) {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("wordwisp", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putBoolean("sound", false).putBoolean("haptics", false).commit())
+        check(prefs.edit().clear().putBoolean("yo", false).putBoolean("sound", false).putBoolean("haptics", false).commit())
         check(RuntimeEnvironment.getApplication().getSharedPreferences("wordwisp-bloom", Context.MODE_PRIVATE).edit().clear().commit())
         SystemClock.setCurrentTimeMillis(LocalDate.of(2026, 11, 30).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
         runAndroidComposeUiTest<MainActivity> { test() }

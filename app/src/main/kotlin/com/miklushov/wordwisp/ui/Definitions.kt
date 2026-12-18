@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import com.miklushov.wordwisp.R
+import com.miklushov.wordwisp.engine.Engine
 import java.util.zip.GZIPInputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -36,30 +37,39 @@ import kotlinx.coroutines.withContext
 
 private data class Definition(val heading: String, val text: String?)
 
-/** Reads the sorted `word, source, text` lines only as far as the last wanted word; absent words are absent. */
-private fun AssetManager.lines(language: String, wanted: Set<String>): Map<String, Pair<String, String>> {
-    val last = wanted.maxOrNull() ?: return emptyMap()
-    val path = if (language == "ru") "ru/definitions.bin" else "definitions.bin"
+/** Reads the sorted `word, source, text` lines only as far as the last wanted word; absent words are absent. Null wants all. */
+private fun AssetManager.lines(path: String, wanted: Set<String>?): Map<String, Pair<String, String>> {
+    val last = if (wanted == null) null else wanted.maxOrNull() ?: return emptyMap()
     // The outer `use` closes the asset even when the gzip header cannot be read.
     return open(path).use { file ->
         GZIPInputStream(file).bufferedReader().useLines { lines ->
-            lines.map { it.split('\t', limit = 3) }.takeWhile { it[0] <= last }
-                .filter { it[0] in wanted }.associate { it[0] to (it[1] to it[2]) }
+            lines.map { it.split('\t', limit = 3) }.takeWhile { last == null || it[0] <= last }
+                .filter { wanted == null || it[0] in wanted }.associate { it[0] to (it[1] to it[2]) }
         }
     }
 }
 
 /** The entry of every word, in the given order; a link names its base word and takes its text. */
-private fun AssetManager.definitions(language: String, words: List<String>): List<Definition> {
+private fun AssetManager.definitions(language: String, words: List<String>, engine: Engine? = null): List<Definition> {
     val shown = words.map(String::lowercase)
+    // With ё on: the words whose card is not the one of their folded key. Unreadable means no text, never another word's.
+    val own = if (engine?.yo != true) emptyMap() else
+        runCatching { lines("ru/yo-definitions.bin", null) }.getOrElse { return shown.map { Definition(it, null) } }
     // The data keys fold ё to е.
-    val keys = shown.map { it.replace('ё', 'е') }
-    val found = runCatching { lines(language, keys.toSet()) }.getOrDefault(emptyMap())
-    val bases = runCatching { lines(language, found.values.filter { it.first == "=" }.mapTo(mutableSetOf()) { it.second }) }
-        .getOrDefault(emptyMap())
-    return shown.zip(keys) { word, key ->
-        val (source, text) = found[key] ?: return@zip Definition(word, null)
-        if (source == "=") Definition("$word → $text", bases[text]?.second) else Definition(word, text)
+    fun key(word: String) = word.replace('ё', 'е')
+    fun read(words: List<String>) = runCatching {
+        lines(if (language == "ru") "ru/definitions.bin" else "definitions.bin", words.filter { it !in own }.mapTo(mutableSetOf(), ::key))
+    }.getOrDefault(emptyMap())
+    val found = read(shown)
+    val lines = shown.map { own[it] ?: found[key(it)] }
+    // A folded link names its base without ё; the engine knows how the grids spell it.
+    val bases = shown.zip(lines) { word, line ->
+        line?.takeIf { it.first == "=" }?.second?.let { if (word in own) it else engine?.spelling(it) ?: it }
+    }
+    val texts = read(bases.filterNotNull())
+    return shown.indices.map { i ->
+        val base = bases[i] ?: return@map Definition(shown[i], lines[i]?.second?.ifEmpty { null })
+        Definition("${shown[i]} → $base", (own[base] ?: texts[key(base)])?.second?.ifEmpty { null })
     }
 }
 
@@ -81,7 +91,24 @@ private fun View.accessibilityFocus(): Int? {
 }
 
 // Bounds are in the layer's pixels; `word` is what the card must leave visible, `from` where it still is at the tap.
-private data class Ask(val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>)
+private data class Ask(
+    val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>, val bonus: Boolean,
+)
+
+// A touch that closed a card. [end] runs once the finger is up and every cue the touch set off turned out silent.
+internal class Gesture(private val end: () -> Unit) {
+    // The finger itself.
+    private var open = 1
+    private var heard = false
+    fun register() { open++ }
+    fun settle(sounded: Boolean) {
+        heard = heard || sounded
+        if (--open == 0 && !heard) end()
+    }
+}
+
+// The touch whose pointer event is being dispatched; main thread only.
+internal var gesture: Gesture? = null
 
 internal class Definitions {
     private var ask by mutableStateOf<Any?>(null)
@@ -89,13 +116,18 @@ internal class Definitions {
     // The card the current touch has just closed.
     internal var dropped: Any? = null
     /** Opens the card of [words], or closes it when it is the one open; returns the sound of that press. */
-    fun show(words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null, from: List<Rect> = word): Beat {
+    fun show(
+        words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null, from: List<Rect> = word,
+        bonus: Boolean = false,
+    ): Beat {
         val same = ((ask ?: dropped) as Ask?)?.words == words
         dropped = null
-        ask = if (same) null else Ask(words, word, keep, from)
-        return if (same) Beat.Back else Beat.Select
+        ask = if (same) null else Ask(words, word, keep, from, bonus)
+        return if (same) Beat.Close else Beat.Tap
     }
-    fun close() { ask = null }
+    fun close() {
+        ask = null
+    }
     internal val current get() = ask
 }
 
@@ -105,7 +137,7 @@ internal class Definitions {
  */
 @Composable
 internal fun DefinitionLayer(
-    definitions: Definitions, language: String, p: Palette, modifier: Modifier = Modifier,
+    definitions: Definitions, language: String, p: Palette, modifier: Modifier = Modifier, engine: Engine? = null,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     val feedback = rememberFeedback()
@@ -115,27 +147,34 @@ internal fun DefinitionLayer(
     var opener by remember { mutableStateOf<Int?>(null) }
     fun close() {
         if (!definitions.open) return
-        feedback(Beat.Back, 0)
+        feedback(Beat.Close, 0)
         definitions.close()
         opener?.let { view.accessibilityNodeProvider?.performAction(it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
     }
+    // A Close still due when the page goes is dropped.
+    var gone by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { gone = true } }
     BoxWithConstraints(modifier.pointerInput(definitions) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (card.contains(down.position)) return@awaitEachGesture
             definitions.dropped = definitions.current
             definitions.close()
-            var answered = false
-            while (true) {
-                // Only what a pointer event itself sets off counts, not a cue an earlier action sends between events.
-                val before = feedbackRequests
-                val event = awaitPointerEvent(PointerEventPass.Final)
-                if (feedbackRequests != before) answered = true
-                if (event.changes.none { it.pressed }) break
-                awaitPointerEvent(PointerEventPass.Initial)
+            val touch = definitions.dropped?.let { Gesture { if (!gone) feedback(Beat.Close, 0) } }
+            try {
+                while (true) {
+                    // Current only while an event passes: a cue sent between events is not this touch's.
+                    gesture = touch
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    gesture = null
+                    if (event.changes.none { it.pressed }) break
+                    awaitPointerEvent(PointerEventPass.Initial)
+                }
+            } finally {
+                gesture = null
             }
-            // The dismissal sounds only if nothing else sounded for this gesture.
-            if (definitions.dropped != null && !answered) feedback(Beat.Back, 0)
+            // A card shown again by this touch has had its own cue.
+            if (definitions.dropped != null) touch?.settle(false)
             definitions.dropped = null
         }
     }) {
@@ -153,7 +192,14 @@ internal fun DefinitionLayer(
             // Asked before the read, while TalkBack is still where the tap was.
             if (ask != null) opener = view.accessibilityFocus()
             // The new card opens finished, so its text is read while the old one leaves.
-            val read = ask?.let { async { offMain { assets.definitions(language, it.words) } } }
+            val read = ask?.let { asked ->
+                async {
+                    offMain { assets.definitions(language, asked.words, engine) }.also {
+                        // The press has sounded; a bonus word without a definition adds its verdict.
+                        if (asked.bonus && it.first().text == null && definitions.current === asked) feedback(Beat.Dead, 0)
+                    }
+                }
+            }
             if (shown != null) withContext(FadeDuration) { motion.animateTo(0f, tween(130)) }
             shown = null
             card = Rect.Zero

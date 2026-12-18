@@ -505,7 +505,7 @@ class F106DefinitionOracleTest {
     }
 
     private fun assertRussianBaseDefinitions(byWord: Map<String, List<String>>) {
-        // Sorted b5854e3 key and first 128 bits of SHA-256 of its UTF-8 displayed text, in unpadded Base64.
+        // Sorted b5854e3 keys (спеть updated for 0.7.4) and first 128 bits of SHA-256 of its UTF-8 displayed text, in unpadded Base64.
         val baseline = GZIPInputStream(requireNotNull(javaClass.getResourceAsStream("/f106-ru-base.tsv.gz")))
             .bufferedReader().useLines { lines ->
                 lines.map { it.substringBefore('\t') to it.substringAfter('\t') }.toMap()
@@ -514,7 +514,7 @@ class F106DefinitionOracleTest {
         val missing = baseline.keys - byWord.keys
         assertTrue("E7 missing ${missing.size} b5854e3 Russian definition keys: ${missing.take(16)}", missing.isEmpty())
 
-        // E7: only дрочить's text may change. бага became a link and must still show its base text.
+        // E7: only дрочить is exempt from the text pins. бага became a link and must still show its base text.
         val allowlist = setOf("дрочить")
         assertEquals("E7 бага must point to баг", listOf("бага", "=", "баг"), byWord["бага"])
         val sha = MessageDigest.getInstance("SHA-256")
@@ -617,8 +617,7 @@ class F106DefinitionOracleTest {
             val entrance = cardEntrance { chip.performTouchInput { click() } }
             expectEntries(listOf(word to message))
             assertTrue("Missing definition uses the existing card entrance motion", entrance.size > 1)
-            assertTrue("Missing definition uses the existing chip sound and haptic cue",
-                runOnIdle { Beat.Back in beats })
+            assertEquals("Missing bonus definition", listOf(Beat.Tap, Beat.Dead), runOnIdle { beats.toList() })
         }
 
     private fun motionAndFeedback(scale: Float) = f101Window(motionScale = scale) { prefs ->
@@ -640,7 +639,7 @@ class F106DefinitionOracleTest {
         val entrance = cardEntrance { tapCell(anchor) }
         expectCard(found.word, "en", data)
         if (scale != 0f) assertTrue("Card entrance has intermediate rendered frames", entrance.size > 1)
-        assertTrue("Opening a card emits the feedback used by other presses", runOnIdle { Beat.Select in beats })
+        assertEquals("Open definition", listOf(Beat.Tap), runOnIdle { beats.toList() })
         val settled = pixels(card)
         mainClock.advanceTimeBy(400)
         assertTrue("Entrance settles", settled.contentEquals(pixels(card)))
@@ -660,7 +659,7 @@ class F106DefinitionOracleTest {
         } finally {
             mainClock.autoAdvance = true
         }
-        assertTrue("Closing a card emits press feedback", runOnIdle { beats.isNotEmpty() })
+        assertEquals("Close definition", listOf(Beat.Close), runOnIdle { beats.toList() })
     }
 
     private fun ComposeUiTest.cardEntrance(open: () -> Unit): Set<Int> {
@@ -814,6 +813,7 @@ class F106AssetOpenShadow : ShadowArscAssetManager14() {
         if (fileName != "definitions.bin" && !fileName.endsWith("/definitions.bin")) return original()
         val read = AssetRead(fileName)
         opens.add(read)
+        gate?.await(15, java.util.concurrent.TimeUnit.SECONDS)
         val stream = original()
         read.size = stream.available().toLong()
         return object : FilterInputStream(stream) {
@@ -835,6 +835,7 @@ class F106AssetOpenShadow : ShadowArscAssetManager14() {
     }
 
     companion object {
+        @Volatile var gate: java.util.concurrent.CountDownLatch? = null
         internal val opens = ConcurrentLinkedQueue<AssetRead>()
     }
 }

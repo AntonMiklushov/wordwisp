@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Project public dictionary dumps into the app's definition assets (see README.md)."""
 import argparse
+import functools
 import gzip
+import hashlib
 import importlib.util
 import io
 import json
@@ -351,6 +353,19 @@ def regular(base):
     return {s, stem + "ed", stem + "ing"}
 
 
+def fold(word):
+    return word.replace("ё", "е")
+
+
+def module(name, file):
+    """A script of design/russian/."""
+    spec = importlib.util.spec_from_file_location(name, REPO / "design/russian" / file)
+    sys.path.insert(0, str(REPO / "design/russian"))
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
 def russian(args, blocked, crude, slurs, overrides):
     with open(args.lexicon, encoding="utf-8") as stream:  # word, marker, surface count, rank, flags
         words = {f[0]: f[1:] for f in (l.rstrip("\n").split("\t") for l in stream)}
@@ -469,7 +484,7 @@ def russian(args, blocked, crude, slurs, overrides):
                 return text
         return None
 
-    rows = {}
+    rows, source = {}, {}  # source: the spelling each R text is about
     for key in sorted(keys):
         if not KEY["ru"].fullmatch(key) or key in slurs:
             continue
@@ -481,7 +496,7 @@ def russian(args, blocked, crude, slurs, overrides):
         for spelling in spellings:
             text = meaning(spelling)
             if text:
-                rows[key] = "R", text
+                rows[key], source[key] = ("R", text), spelling
                 break
     required = answers | args.rare | args.chaos | crude | {w for w, f in flags.items() if f == "H"}
 
@@ -491,10 +506,7 @@ def russian(args, blocked, crude, slurs, overrides):
 
     def link(shipped):
         """A bonus word without a line points to its first lemma (alphabetical) that has one."""
-        spec = importlib.util.spec_from_file_location("ru_morphology", REPO / "design/russian/build.py")
-        sys.path.insert(0, str(REPO / "design/russian"))
-        morphology = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(morphology)
+        morphology = module("ru_morphology", "build.py")
         analysis = morphology.lexicon(morphology.DATA)[0]
         links = {}
         for word in keys:
@@ -507,7 +519,119 @@ def russian(args, blocked, crude, slurs, overrides):
                     links[word] = "=", target
         return links
 
-    return rows, required, order, link
+    return rows, required, order, link, meaning, source
+
+
+def lexicon(path):
+    """The accepted keys of ru/lexicon.bin (the engine's Lexicon format) and those of its grid rows."""
+    data, at = path.read_bytes(), 9
+
+    def word(previous):
+        nonlocal at
+        same, more = data[at:at + 2]
+        at += 2 + more
+        return previous[:same] + "".join("абвгдежзийклмнопрстуфхцчшщъыьэюя"[c] for c in data[at - more:at])
+
+    grid, forms, last = [], [], ""
+    for _ in range(int.from_bytes(data[6:9], "big")):
+        last = word(last)
+        at += 5  # rank, SCOWL, flags
+        if data[at - 1] & 5:  # ANSWER or CHAOS
+            grid.append(last)
+    size, last = int.from_bytes(data[at:at + 4], "big"), ""
+    at += 4 + 4 * ((size + 31) // 32)
+    for _ in range(size):
+        last = word(last)
+        forms.append(last)
+    assert data[:4] == b"WWLR" and at == len(data), path
+    return forms, grid
+
+
+def yo_cards(args, blocked, crude, slurs, meaning, source):
+    """ru/yo-definitions.bin: the lines that make the app show the true card of every ё-on word (README, «ё»)."""
+    def packed(path):
+        with gzip.open(path, "rt", encoding="utf-8") as stream:
+            return {w: (s, t) for w, s, t in (l.rstrip("\n").split("\t", 2) for l in stream)}
+
+    shipped = packed(args.out / "ru/definitions.bin")
+    forms, grid = lexicon(REPO / "app/src/main/assets/ru/lexicon.bin")
+    spell = {k: [k] for k in forms}  # key -> its ё-on words, the grid one first
+    spell.update((k, v) for k, *v in listed(args.yo) if k in spell)
+    words = sorted(w for v in spell.values() for w in v)
+    marks = dict(listed(HERE / "yo.tsv"))
+    assert marks.keys() <= set(words), f"yo.tsv: no ё-on word: {sorted(marks.keys() - set(words))}"
+    lemmas = {}
+    for word, lemma, _, noncommon, _ in module("ru_yo", "yo.py").readings():
+        if not noncommon:
+            lemmas.setdefault(word, set()).add(lemma.lower())
+
+    def own(word, mark):
+        """(source, text) of a text about exactly this spelling."""
+        key = fold(word)
+        kind, text = shipped.get(key, ("=", None))
+        if kind == "=" or key in slurs:
+            return None
+        if mark not in (None, "=", "-"):
+            return "W", mark
+        only = spell.get(key, [key])
+        about = source[key] if kind == "R" else only[0] if len(only) == 1 else None
+        if word == about or mark == "=":
+            return kind, text
+        sense = None if mark == "-" else meaning(word)
+        return ("R", sense) if sense else None
+
+    mine = functools.cache(lambda word: own(word, marks.get(word)))
+
+    def truth(word):
+        """(link base or "", text), or None for no card."""
+        key = fold(word)
+        if row := mine(word):
+            return "", row[1]
+        if key in slurs:
+            return None
+        for base in sorted(lemmas.get(word, ()), key=lambda l: (fold(l), l)):
+            if (base != word and KEY["ru"].fullmatch(fold(base)) and (fold(base) in crude) == (key in crude)
+                    and not (blocked(key) or blocked(fold(base)) or fold(base) in slurs) and mine(base)):
+                return base, mine(base)[1]
+        return None
+
+    for key, pair in spell.items():
+        if len(pair) > 1 and shipped.get(key, ("",))[0] == "W":
+            assert all(w in marks or meaning(w) for w in pair), f"yo.tsv: whose is the W text of {key}? {pair}"
+    for word, mark in marks.items():
+        assert mark != "=" or own(word, "=") != own(word, None), f"yo.tsv: '=' changes nothing for {word}"
+    cards = {w: truth(w) for w in words}
+    for key in grid:
+        assert cards[spell[key][0]], f"grid word without a card: {spell[key][0]}"
+
+    targets = {c[0] for c in cards.values() if c and c[0]}
+    lines = {w: row for w in {*words, *targets} if (row := mine(w)) and row[1] != shipped[fold(w)][1]}
+    for word, card in cards.items():
+        if word in lines:
+            continue
+        kind, text = shipped.get(fold(word), (None, None))
+        if kind == "=":  # the app respells a folded link's base as the grids do
+            base = spell.get(text, [text])[0]
+            got = base, lines.get(base, shipped[text])[1]
+        else:
+            got = ("", text) if kind else None
+        if got != card:
+            lines[word] = ("=", card[0]) if card else ("-", "")
+    path = args.out / "ru/yo-definitions.bin"
+    with open(path, "wb") as out, gzip.GzipFile(filename="", mode="wb", fileobj=out, compresslevel=9, mtime=0) as stream:
+        stream.write("".join(f"{w}\t{s}\t{t}\n" for w, (s, t) in sorted(lines.items())).encode())
+
+    # The app's rule (Definitions.kt) on the written lines, for every word.
+    written = packed(path)
+    for word, card in cards.items():
+        row = written.get(word) or shipped.get(fold(word))
+        if row and row[0] == "=":
+            base = row[1] if word in written else spell.get(row[1], [row[1]])[0]
+            got = base, (written.get(base) or shipped.get(fold(base), ("", None)))[1]
+        else:
+            got = ("", row[1]) if row and row[1] else None
+        assert got == card, f"{word}: the app would show {got}, not {card}"
+    print(f"{path}: {len(written):,} lines, {path.stat().st_size:,} bytes; {len(cards):,} cards checked")
 
 
 def write(path, rows, required, order, limit, link=None, cap=None):
@@ -542,9 +666,11 @@ def main():
                             ("oewn", "Open English WordNet JSON zip"), ("ru", "Russian Wiktionary JSONL"),
                             ("lexicon", "design/russian/data/lexicon-hybrid.tsv"), ("ldnoobw-ru", "Russian LDNOOBW list")):
         parser.add_argument("--" + name, required=True, type=Path, help=help_text)
+    parser.add_argument("--yo", required=True, type=Path, help="design/russian/data/yo-spellings.tsv")
     parser.add_argument("--inflections", type=Path, default=REPO / "tools/data/inflections.tsv")
     parser.add_argument("--out", type=Path, default=REPO / "app/src/main/assets")
     args = parser.parse_args()
+    assert hashlib.sha256(args.yo.read_bytes()).hexdigest() == "1db87f800043222f60ea971de26891ebe9dc3bd41016f57e24f1fd87219814b3", args.yo
     args.data, args.answers = REPO / "tools/data", REPO / "design/russian/answers.tsv"
 
     # tools/data/reviewed.tsv is word<TAB>class; the Russian one is class<TAB>word.
@@ -572,8 +698,9 @@ def main():
         assert tidy(text) == text and not blocked(text), word
         overrides["en" if word.isascii() else "ru"][word] = text
     write(args.out / "definitions.bin", *english(args, blocked, crude, slurs, overrides["en"]), 900_000)
-    rows, required, order, link = russian(args, blocked, crude, slurs, overrides["ru"])
-    write(args.out / "ru/definitions.bin", rows, required, order, 890_000, link, 2_000_000)
+    rows, required, order, link, meaning, source = russian(args, blocked, crude, slurs, overrides["ru"])
+    write(args.out / "ru/definitions.bin", rows, required, order, 890_010, link, 2_000_000)
+    yo_cards(args, blocked, crude, slurs, meaning, source)
 
 
 assert tidy("a small thing.") == "A small thing" and tidy("x " * 100) is None

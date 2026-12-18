@@ -45,10 +45,11 @@ Controls besides tracing:
   picking: empty cells are highlighted, and a tap on one opens its letter.
   Tapping the button again or starting a trace cancels. A cell smaller than
   48 dp also takes a tap within half a cell of it.
-  Hints are free and unlimited in Endless and Custom grid. Each Daily, including
-  an archive puzzle, has one hint per language and difficulty. A badge
-  on the button shows 1 until a cell opens, then 0. Cancelling is free.
-  Starting over and cold starts keep that letter open. Bloom has no hints.
+  Hints are free and unlimited in Endless and Custom grid. In Bloom each
+  one costs HP (see Bloom). Each Daily, including an archive puzzle, has one
+  hint per language and difficulty. A badge on the button shows 1 until a
+  cell opens, then 0. Cancelling is free. Starting over and cold starts keep
+  that letter open. There is no currency.
 - **Tap mode** lets the player tap letters one by one instead of dragging,
   for accessibility.
 
@@ -73,6 +74,11 @@ Controls besides tracing:
 - The archive lists past days at the chosen difficulty and marks days solved
   only at another one. Archive solves count in Played, Completed, and solve
   times.
+- Home offers every day of the current week from Monday through today, also on
+  a first launch. Today is the counted Daily; an earlier day is a replay: the
+  same puzzle (the stored one, else generated), with its own hint and progress.
+  It changes no count, time, calendar or archive state, and says so. Playing a
+  finished replay starts it over; replays of other weeks are removed then.
 - Results of 0.6.5 belong to the difficulty their weekday had then (Monday
   and Tuesday Easy, Wednesday and Thursday Medium, Friday and Saturday Hard,
   Sunday Expert) and open as finished.
@@ -124,9 +130,24 @@ Working name. A survival mode where the grid grows.
   that 0.6.5 could put on a grid (lexicon flag MAIN) restores 50% of the
   grid amount, also if it is bonus-only now. Other accepted bonus words,
   including crude ones, restore 30%.
-  A word found earlier as a bonus restores full grid HP when it later
-  fills a slot and scores only once. A miss costs nothing. There are no
-  hints. Shuffle is free.
+  A word found earlier as a bonus restores grid HP when it later
+  fills a slot and scores only once. A miss costs nothing. Shuffle is
+  free.
+- A hint costs `0.75 / (1 + 0.6 × ln(stage)) / 4` of the bar at every
+  difficulty, taken after the drain up to that moment. The button is
+  disabled while HP is not above the cost, so a hint never ends a run.
+  Picking is cancelled then, and on a stage change, the run's end and the
+  game menu. A hint made on an earlier stage, or one HP no longer covers,
+  opens nothing, sounds like a miss and shakes the «?» button (a short
+  fade with animations removed). The bar flows down and a `−N%` label
+  shows the price. Hinted cells are saved with the run and end with
+  their stage. A word the hints complete is solved with no points, HP,
+  flow or word count; if it was the last one, the stage clears as usual,
+  with the stage-clear points. A traced grid word with hinted cells counts
+  as `length − hinted cells` for its points, HP and flow; below three
+  letters it earns none of them. A hinted crossing cell counts for every
+  word through it. A hint still waiting when the run ends opens nothing
+  and sounds like a miss.
 - Words get longer and rarer with each stage.
 - There is no pause. Time keeps running while the app is in the
   background and while the game menu is open. On return, HP is recomputed
@@ -175,8 +196,9 @@ Points for a grid word:
   multiplier above ×1.0, so hunting obscure short bonus words is not a
   strategy.
 - **Flow** replaces a hard combo counter. A flow meter between 0 and 1
-  decays exponentially (time constant about 10 s) and each word adds
-  `0.035 × (length − 1)` to it, capped at 1. The word is scored with the
+  decays exponentially (time constant about 10 s) and each word that
+  scores adds `0.035 × (length − 1)` to it, capped at 1 (a word scores once
+  per run; with hinted cells, length is the reduced length). The word is scored with the
   flow it arrives into (before its own increment), so the multiplier
   `1 + flow` rewards the rhythm that led to it. Exponential decay makes
   the multiplier graded by pace instead of all-or-nothing: in simulation,
@@ -185,6 +207,9 @@ Points for a grid word:
   it either saturates or sits at ×1.0.
 - **Stage**: `1 + 0.1 × (stage − 1)`, so the score grows along with the
   pressure of the faster HP drain.
+- **Hinted letters** do not count: a grid word with `k` of them earns
+  points (with its own rarity), HP and flow as a word of `length − k`
+  letters, and nothing if that is under 3.
 - **Bonus words** score half, add half the flow, and score once per run. One that a
   later stage gives a grid slot stays listed until that slot is solved.
 - **Stage clear**: `round5(20 × stage × HP share)`.
@@ -216,7 +241,7 @@ generation.
   with one extra letter).
 - If no fill exists, the game says so and highlights the most constrained
   region instead of failing silently.
-- The puzzle is deterministic from (shape, seed), so a shape can be shared
+- The puzzle is deterministic from (shape, seed, dictionary), so a shape can be shared
   as a short text code through the share sheet. A friend who enters the
   code gets the same puzzle. No network is involved. The shared message
   says what the code is, how to open it and where to get the game; Import
@@ -302,7 +327,7 @@ Pure Kotlin. No Android imports.
 
 Invariants that tests must enforce:
 
-- The same seed and generator version give the same level.
+- The same seed, generator version and dictionary (ё on or off) give the same level.
 - Words that insult a group of people are never grid words.
 - Every grid word and every bonus word is in the dictionary.
 - The wheel can spell every grid word.
@@ -370,6 +395,15 @@ All source lists live in `data/` with their licence texts. The `tools` CLI
 builds one compact asset from them: word, frequency rank, and flags. The
 engine is language-agnostic, so another language means another dictionary
 asset.
+
+**Russian ё** is a switch in Settings, not a second language. Off: ё is
+written as е, as before. On: ё is a letter of its own on the wheel, in the
+grid and in play. Endless, Bloom and Custom boards follow the switch when they
+are made. Daily, the archive, a preview and a replay never do; they always use
+the dictionary with ё written as е. A changed switch reaches new boards only:
+a started Endless or Bloom board, and a shared Custom code, keep their own
+dictionary. Endless progress and Bloom records are shared by both settings.
+How often ё appears is left to the words themselves.
 
 ## Visual design
 
@@ -447,15 +481,15 @@ setting and has its own off switch.
 ### Sound
 
 - Synthesized at runtime on a low-latency path, with no audio files.
-- The voice is a deep, soft click: a short low sine body with a fast pitch
-  drop, plus a tiny band-passed noise transient, under a gentle low-pass.
-  The reference is the system click feel of GrapheneOS. Nothing is
-  melodic or bright.
+- The voice is a short, crisp tick: a band-passed noise transient plus a
+  short sine body in the low kHz, in the spirit of the GrapheneOS system
+  clicks. Buttons, toggles and events differ by tick count, spacing, pitch
+  direction, band and a short ring, not by loudness.
 - Each next traced letter clicks a few percent higher, so a word still
   feels like it rises. Backtracking clicks slightly lower and softer.
-- A found word is a deeper double click with a faint warm tail. The
-  completed level is a short cascade of clicks and one low warm chord.
-- A miss is a muted low thump, never a buzzer.
+- A found word is a tick with a short ring. A solved grid is a rising run
+  of such plinks.
+- A miss is a quick low-pitch triple tick, never a buzzer or a thump.
 - Sound uses the media stream and has its own switch.
 - Every sound is paired with a light haptic, and the two are timed
   together.
@@ -486,6 +520,10 @@ setting and has its own off switch.
   settings, and Custom editor drafts are kept.
 - Endless advances to the next level after a short pause, with no
   confirmation dialogs.
+- Choosing Russian asks once, also after an update, whether ё is a letter of
+  its own: a page titled «Буква Ё» with two answers, «С буквой Ё» and «Без Ё».
+  It comes before the tutorial or Home and never again; Settings can change the
+  answer. English never asks.
 - On first launch, choosing a language opens a short interactive tutorial
   before Home. A ghost finger demonstrates the first word twice on a
   three-letter wheel. The player can close the tutorial with the X or
@@ -540,7 +578,10 @@ Candidate metrics, to be tuned against levels the owner rates:
 ## Screens
 
 - **Home:** the W mark of drops, the daily card (number,
-  weekday, silhouette, week), two equal tiles for Endless (level of the
+  weekday, silhouette, a picker of this week's days, Play; an earlier day's
+  weekday line says it is not counted, and the title and silhouette start the
+  shown day too; in portrait the silhouette takes the height left, so the
+  bottom row stays on screen), two equal tiles for Endless (level of the
   chosen tier) and Bloom (best score), the difficulty slider, and a row of
   round buttons: Custom grid, Archive, Stats, Settings. Wide windows put the
   Daily in the left column. The slider is one saved value for both
@@ -548,12 +589,13 @@ Candidate metrics, to be tuned against levels the owner rates:
   release springs to the nearest stop.
 - **Grid editor:** draw a shape, see rule violations live, generate,
   share or enter a shape code.
-- **Game:** grid, current word, wheel, Shuffle, Hint (except in Bloom), bonus counter,
+- **Game:** grid, current word, wheel, Shuffle, Hint, bonus counter,
   and a top-right menu. The menu opens a bottom sheet with Main menu,
   Start over, and Continue. Back or tapping the dimmed area continues
   play. Main menu returns Home and keeps the board. Start over clears
   found words, bonuses and time. Only Daily keeps the chosen hint. In Bloom it
-  records the current run and starts a new one with a fresh seed.
+  records the current run and starts a new one with a fresh seed;
+  the board fades out before the fresh one grows in.
   The tutorial uses its own close button.
 - The **Result** screen puts hints used, bonus count, and time at the top
   as equal tiles that count up. A result always has every word, so it
@@ -581,7 +623,9 @@ Candidate metrics, to be tuned against levels the owner rates:
   started, or unplayed; a corner dot marks a day solved only at another one. The grid
   scrolls with Home pinned below it.
 - **Settings:** two columns of pastel tiles show tap mode, sound, haptics,
-  theme, language, and their current values, alongside How to play. About
+  theme, language and chaos, and their current values, alongside How to play.
+  In Russian the language tile holds a small
+  «Ё» switch: crossed out and grey when off, accent-filled when on. About
   and Licences sit below in smaller tiles, with Home pinned at the bottom.
 - **Store builds:** `fdroid` (F-Droid, GitHub) has chaotic mode. `play`
   (Google Play) shows its switch off and disabled with a note, makes only
@@ -598,6 +642,11 @@ crossing shows each found word through it, never an unfound one. Every listed
 bonus word opens the same card; one without a definition says so. The card leaves the word
 and the wheel visible and closes on any tap, Back, a trace, a solve or the
 menu. The texts are bundled and read only on demand.
+
+With ё on, a word with ё gets its own card when it has one. Otherwise it
+takes the card of its е spelling only when that text is about this word, or
+the card of its lemma (ёлки → ёлка) when that lemma has a text. Else the card
+says «Нет определения».
 
 ## Accessibility
 

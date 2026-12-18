@@ -242,7 +242,7 @@ class F47TutorialOracleTest {
 
     private fun prepareInstall(language: String? = null, tapMode: Boolean = false) {
         check(app.getSharedPreferences("wordwisp-bloom", Context.MODE_PRIVATE).edit().clear().commit())
-        check(prefs.edit().clear().putBoolean("sound", false).putBoolean("haptics", false)
+        check(prefs.edit().clear().putBoolean("yo", false).putBoolean("sound", false).putBoolean("haptics", false)
             .putBoolean("tapMode", tapMode).putString(LANGUAGE_KEY, language).commit())
     }
 

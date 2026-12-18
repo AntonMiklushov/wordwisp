@@ -4,6 +4,10 @@ import com.miklushov.wordwisp.engine.Tier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -62,6 +66,7 @@ private data class Setting(
 internal fun SettingsScreen(
     settings: GameSettings, language: String?, p: Palette, home: () -> Unit,
     update: (GameSettings) -> Unit, chooseLanguage: (String) -> Unit, open: (String) -> Unit,
+    yo: Boolean = false, saveYo: (Boolean) -> Unit = { error("No setter") },
 ) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
   val confirm = remember { GameMenuState() }
   Page("settings-screen", p, stringResource(R.string.settings), home) {
@@ -69,8 +74,13 @@ internal fun SettingsScreen(
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val width = maxWidth
         val dark = settings.dark()
+        // Turning sound on is heard only once it is on, so its cue follows the change.
         val feedback = rememberFeedback()
-        val turnOnFeedback: (Beat, Int) -> Unit = remember(feedback) { { beat, _ -> feedback(beat, 3) } }
+        var soundSwitched by remember { mutableStateOf(false) }
+        LaunchedEffect(settings.sound) {
+            if (soundSwitched && settings.sound) feedback(Beat.On, 0)
+            soundSwitched = false
+        }
         val titleSize = 16
         val words = listOf(R.string.tap_mode, R.string.sound, R.string.haptics, R.string.theme, R.string.game_language,
             R.string.chaos_mode).map { stringResource(it) to titleSize } +
@@ -89,6 +99,7 @@ internal fun SettingsScreen(
                 update(settings.copy(tapMode = !settings.tapMode))
             },
             Setting("sound", R.string.sound, settings.sound) {
+                soundSwitched = true
                 update(settings.copy(sound = !settings.sound))
             },
             Setting("haptics", R.string.haptics, settings.haptics) {
@@ -124,10 +135,17 @@ internal fun SettingsScreen(
                         toggleableState = ToggleableState(on)
                     }
                 }
-                CompositionLocalProvider(LocalFeedback provides if (on == false && control.tag != "chaos") turnOnFeedback else feedback) {
-                    PageTile(modifier.then(tileHeight).then(semantics).alpha(if (control.enabled) 1f else .6f),
+                // The box lets the ё switch lie over the language tile without being part of its button.
+                Box(modifier) {
+                    PageTile(Modifier.fillMaxWidth().then(tileHeight).then(semantics).alpha(if (control.enabled) 1f else .6f),
                         "setting:${control.tag}", control.tag, background, glyph, padding = settingsTilePadding, iconSize = 28,
-                        enabled = control.enabled, onClick = control.onClick) {
+                        enabled = control.enabled,
+                        beat = when (on) {
+                            null -> Beat.Tap
+                            true -> Beat.Off
+                            false -> when (control.tag) { "chaos" -> Beat.Tap; "sound" -> null; else -> Beat.On }
+                        },
+                        onClick = control.onClick) {
                         Label(stringResource(control.label), titleSize, p.ink, bold = true, multiline = true)
                         if (value != null) Box(Modifier.clearAndSetSemantics {}) {
                             if (on == null) Label(value, 13, p.tileDetail, multiline = true)
@@ -136,6 +154,8 @@ internal fun SettingsScreen(
                             }
                         } else Spacer(Modifier.height(16.dp * scale))
                     }
+                    if (control.tag == "language" && language == "ru")
+                        YoSwitch(yo, p, dark, Modifier.align(Alignment.TopEnd)) { saveYo(!yo) }
                 }
             }
             // The chaos tile is last, so the note takes the last column, right under it.
@@ -223,6 +243,32 @@ internal fun ArchiveScreen(
     }
 }
 
+/** «Ё», struck through when off: a 36 dp chip centred in a 48 dp touch area. */
+@Composable
+private fun YoSwitch(on: Boolean, p: Palette, dark: Boolean, modifier: Modifier, flip: () -> Unit) {
+    val title = stringResource(R.string.yo_title)
+    val fill by animateColorAsState(if (on) lerp(p.surface, p.accent, if (dark) .3f else .65f) else p.surface, tween(160))
+    val ink by animateColorAsState(if (on) p.tileGlyph(dark) else p.muted, tween(160))
+    val strike by animateFloatAsState(if (on) 0f else 1f, tween(160))
+    Box(modifier.semantics {
+        contentDescription = title
+        role = Role.Switch
+        toggleableState = ToggleableState(on)
+    }.menuClick("setting:yo", beat = if (on) Beat.Off else Beat.On, onClick = flip).size(48.dp),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).background(fill, RoundedCornerShape(12.dp)).drawWithContent {
+            drawContent()
+            if (strike > 0f) {
+                val from = Offset(7.dp.toPx(), size.height - 7.dp.toPx())
+                val to = Offset(size.width - 7.dp.toPx(), 7.dp.toPx())
+                drawLine(ink, from, lerp(from, to, strike), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+        }.clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+            Label("Ё", 22, ink, bold = true, fixed = true)
+        }
+    }
+}
+
 internal class ResultTile(val caption: Int, val value: Int, val format: (Int) -> String)
 
 @Composable
@@ -279,10 +325,11 @@ private fun PageTileRows(count: Int, columns: Int, tile: @Composable (Int, Modif
 @Composable
 private fun PageTile(
     modifier: Modifier, tag: String, icon: String, fill: Color,
-    glyph: Color, padding: Int, iconSize: Int, mark: Color? = null, enabled: Boolean = true, onClick: () -> Unit,
+    glyph: Color, padding: Int, iconSize: Int, mark: Color? = null, enabled: Boolean = true,
+    beat: Beat? = Beat.Tap, onClick: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.menuClick(tag, enabled, onClick).background(fill, homeTileShape).drawBehind {
+    Column(modifier.menuClick(tag, enabled, beat, onClick).background(fill, homeTileShape).drawBehind {
         // A dot in the corner: solved, but at another difficulty.
         if (mark != null) drawCircle(mark, 5.dp.toPx(), Offset(size.width - 16.dp.toPx(), 16.dp.toPx()))
     }.padding(padding.dp),

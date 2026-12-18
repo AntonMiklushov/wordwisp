@@ -39,7 +39,10 @@ sealed interface CustomResult {
 }
 
 data class Decoded(val cells: Set<Cell>, val seed: Int, val genVersion: Int, val dictVersion: Int, val language: String = "en",
-    val chaotic: Boolean = false)
+    val chaotic: Boolean = false) {
+    /** A Russian board with ё as a letter of its own. */
+    val yo: Boolean get() = language == "ru" && dictVersion == RUSSIAN_YO_DICTIONARY_VERSION
+}
 
 enum class BloomKind { START, GROW, BRIDGE, SWAP, DISSOLVE, SWAP8, RESET }
 
@@ -53,9 +56,11 @@ data class BloomStage(
 // Every phone makes the same Dailies: one salt, never the install's.
 private const val DAILY_SALT = 0x4441494c5bL
 
-class Engine(lexicon: ByteArray, certified: ByteArray) {
-    private val lex = Lexicon(lexicon)
-    val language: String get() = if (lex.alphabet == Alphabet.RUSSIAN) "ru" else "en"
+class Engine(lexicon: ByteArray, certified: ByteArray, yo: ByteArray? = null) {
+    private val lex = Lexicon(lexicon, yo)
+    /** Ё is a letter of its own. */
+    val yo: Boolean get() = lex.alphabet == Alphabet.RUSSIAN_YO
+    val language: String get() = if (lex.alphabet.russian) "ru" else "en"
     private val pools = readCertified(certified, lex)
     private val blooms = listOf(false, true).map { chaotic -> Tier.entries.map { tier -> lazy { Bloom(lex, tier, chaotic = chaotic) } } }
     private var nextBloom: Pair<List<Any>, Lazy<BloomStage>>? = null
@@ -80,8 +85,9 @@ class Engine(lexicon: ByteArray, certified: ByteArray) {
     internal fun normalize(word: String): String = lex.alphabet.normalize(word)
     /** Whether 0.6.5 had the word on grids: Bloom restores more for these. */
     internal fun isMain(normalized: String): Boolean = lex.has(lex.id(normalized), MAIN)
+    fun spelling(folded: String): String = lex.spelling(folded)
     fun wordRank(word: String): Int = lex.rank.getOrElse(
-        lex.id(if (lex.alphabet == Alphabet.RUSSIAN) normalize(word) else word),
+        lex.id(if (lex.alphabet.russian) normalize(word) else word),
     ) { 0 }
     fun shapeErrors(shape: Set<Cell>): List<ShapeError> = findShapeErrors(shape)
     fun custom(shape: Set<Cell>, seed: Int): CustomResult = custom(shape, seed, false)

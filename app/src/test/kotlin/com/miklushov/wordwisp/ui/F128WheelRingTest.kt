@@ -83,7 +83,7 @@ class F128WheelRingTest {
     private val prefs get() = app.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
 
     private fun prepare(route: String, tapMode: Boolean = false): ProgressStore {
-        check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, "ru")
+        check(prefs.edit().clear().putBoolean("yo", false).currentTestInstall().putString(LANGUAGE_KEY, "ru")
             .putLong(ENDLESS_SALT_KEY, 128L).putBoolean("tutorial-done", true).putBoolean("sound", false)
             .putBoolean("haptics", false).putBoolean("tapMode", tapMode).commit())
         val bloomPrefs = app.bloomPreferences(prefs)

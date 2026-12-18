@@ -49,10 +49,10 @@ internal fun DifficultySlider(
     val under = remember { intArrayOf(tier.ordinal) }
 
     fun cross(stop: Int) {
-        // A fast drag passes several stops between two samples: each one ticks.
-        while (under[0] != stop) {
-            under[0] += if (stop > under[0]) 1 else -1
-            feedback(Beat.Select, under[0])
+        // One tick per input: a fast drag may pass several stops, the tick marks the one it lands on.
+        if (under[0] != stop) {
+            under[0] = stop
+            feedback(Beat.Select, stop)
         }
     }
     fun settle(stop: Int) {

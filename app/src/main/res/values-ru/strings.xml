@@ -33,6 +33,7 @@
     <string name="upcoming">предстоит</string>
     <string name="solved_state">решено</string>
     <string name="missed">пропущено</string>
+    <string name="replay_note">Не идёт в статистику</string>
     <string name="daily_preview">Контур дейлика</string>
     <string name="home_best">рекорд %1$d</string>
     <string name="archive_started">Начато</string>
@@ -168,4 +169,8 @@
     <string name="home_level">уровень %1$d</string>
     <string name="difficulty">Сложность</string>
     <string name="open_cell">%1$s, открыть букву</string>
+    <string name="yo_title">Буква Ё</string>
+    <string name="yo_question">Играть с Ё как отдельной буквой? Тогда «ёлка» пишется только через Ё. Ежедневные головоломки всегда без Ё. Можно поменять в настройках.</string>
+    <string name="yo_on">С буквой Ё</string>
+    <string name="yo_off">Без Ё</string>
 </resources>

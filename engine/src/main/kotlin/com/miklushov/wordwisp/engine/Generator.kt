@@ -32,7 +32,7 @@ internal data class Rules(
 
     fun allows(lex: Lexicon, id: Int, rankCap: Int = rank): Boolean {
         val common = lex.answerRank(id, russianPrimary) in 1..rankCap &&
-            (lex.alphabet == Alphabet.RUSSIAN || lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl))
+            (lex.alphabet.russian || lex.scowl[id] <= (if (lex.words[id].length == 3) 35 else scowl))
         // On the rare tiers they are grid words whatever their frequency rank or spelling-list size;
         // a bonus without [rare] (Bloom Hard) only lets them compete under the ordinary cap.
         return if (lex.has(id, RARE) && !(classic && lex.classic(id))) open || rare > 0 || (rareBonus > 0 && common) else common
@@ -59,10 +59,12 @@ private val russianTiers = listOf(
 )
 
 internal fun rulesFor(tier: Tier, alphabet: Alphabet): Rules =
-    if (alphabet == Alphabet.RUSSIAN) russianTiers[tier.ordinal] else tier.rules
+    // Without the е forms of ё words fewer ё wheels certify; a longer search keeps the Expert pool at its floor.
+    if (alphabet == Alphabet.RUSSIAN_YO && tier == Tier.EXPERT) russianTiers[3].copy(budget = 1_200_000)
+    else if (alphabet.russian) russianTiers[tier.ordinal] else tier.rules
 
 private fun wheelOk(word: String, alphabet: Alphabet): Boolean =
-    alphabet != Alphabet.RUSSIAN || ('ъ' !in word && "ьый".all { ch -> word.count { it == ch } <= 1 })
+    !alphabet.russian || ('ъ' !in word && "ьый".all { ch -> word.count { it == ch } <= 1 })
 
 internal fun roots(lex: Lexicon, tier: Tier, chaotic: Boolean = false): List<Int> {
     val t = lex.rules(tier, chaotic)

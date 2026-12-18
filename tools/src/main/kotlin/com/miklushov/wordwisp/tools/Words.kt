@@ -189,9 +189,9 @@ internal fun markGrowable(rows: List<Row>, grow: Set<String>, keyOnly: Set<Strin
     }
 
 internal fun growable(
-    rows: List<Row>, alphabet: CharRange = 'a'..'z', keyOnly: Set<String> = emptySet(),
+    rows: List<Row>, alphabet: Iterable<Char> = 'a'..'z', keyOnly: Set<String> = emptySet(),
 ): Set<String> {
-    val russian = alphabet.first == 'а'
+    val russian = alphabet.first() == 'а'
     val caps = if (russian) intArrayOf(17_000, 25_000, 32_000, 40_000, 40_000)
         else intArrayOf(8_000, 10_000, 15_000, 25_000, 40_000)
     val keys = Array(9) { HashSet<String>() }

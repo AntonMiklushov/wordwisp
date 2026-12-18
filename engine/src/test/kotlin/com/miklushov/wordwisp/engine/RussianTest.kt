@@ -216,6 +216,7 @@ class RussianTest {
         val assets = repo.resolve("app/src/main/assets")
         val files = assets.resolve("ru").walkTopDown().filter(File::isFile).toList()
         assertTrue("No shipped assets under app/src/main/assets/ru", files.isNotEmpty())
+        assertTrue("ru/yo-definitions.bin", assets.resolve("ru/yo-definitions.bin") in files)
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->
             zip.setLevel(Deflater.BEST_COMPRESSION)
@@ -225,7 +226,8 @@ class RussianTest {
                 zip.closeEntry()
             }
         }
-        assertTrue("Deflated Russian assets occupy ${bytes.size()} bytes, over 1,500,000", bytes.size() <= 1_500_000)
+        // Links for eligible Russian bonus forms add about 1.05 MB to the previous 1.34 MB.
+        assertTrue("Deflated Russian assets occupy ${bytes.size()} bytes, over 2,400,000", bytes.size() <= 2_400_000)
     }
 
     private fun checkTierRanges(where: String, level: Level) {

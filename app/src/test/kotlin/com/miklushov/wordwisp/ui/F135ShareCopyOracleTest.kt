@@ -42,7 +42,7 @@ class F135ShareCopyOracleTest {
         runAndroidComposeUiTest<ComponentActivity> {
             val host = requireNotNull(activity)
             val prefs = host.getSharedPreferences("f135", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language)
+            check(prefs.edit().clear().putBoolean("yo", false).currentTestInstall().putString(LANGUAGE_KEY, language)
                 .putBoolean("sound", false).commit())
             val engine = host.assets.readEngine(language)
             val shape = (0..3).flatMap { listOf(Cell(0, it), Cell(it, 0)) }.toSet()

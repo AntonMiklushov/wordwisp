@@ -230,7 +230,7 @@ class F33PlayerTest {
 
     private fun prepare(language: String): SharedPreferences {
         val prefs = context.getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putString(LANGUAGE_KEY, language).putLong(ENDLESS_SALT_KEY, endlessSalt)
+        check(prefs.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, language).putLong(ENDLESS_SALT_KEY, endlessSalt)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
         check(bloomPrefs.edit().clear().commit())
         SystemClock.setCurrentTimeMillis(launchDate.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())

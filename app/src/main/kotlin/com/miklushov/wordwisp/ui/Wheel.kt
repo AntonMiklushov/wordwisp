@@ -30,11 +30,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.zIndex
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.Trace
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.*
 
 @Composable
@@ -42,13 +44,17 @@ internal fun PlayArea(
     incomingLetters: String, side: Dp, width: Dp, wordHeight: Dp, controlsBelow: Boolean,
     bonus: Int, p: Palette, feedback: (Beat, Int) -> Unit,
     modifier: Modifier, onHint: (() -> Unit)?, onBonus: () -> Unit, acceptsInput: () -> Boolean = { true },
-    demoWord: String? = null, picking: Boolean = false, onTrace: () -> Unit = {},
+    demoWord: String? = null, picking: Boolean = false, canHint: Boolean = true, refusedHints: Int = 0, onTrace: () -> Unit = {},
     hintsLeft: Int? = null, submit: (String, List<WheelDeparture>, (Trace) -> Unit) -> Unit,
 ) {
     var letters by rememberSaveable { mutableStateOf(incomingLetters) }
     var order by rememberSaveable { mutableStateOf(ArrayList(letters.indices.toList())) }
     var shuffling by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // With animations removed the springs finish at once, so a copy of the released trail fades in their place.
+    val reducedMotion by rememberUpdatedState(reducedBoardMotion())
+    val refusal = eventMotion(refusedHints.takeIf { it > 0 }, 1f, 0f, tween(if (reducedMotion) 150 else 250),
+        initial = 0f, context = if (reducedMotion) FadeDuration else EmptyCoroutineContext)
     val tapMode = LocalGameSettings.current.tapMode
     val currentTapMode by rememberUpdatedState(tapMode)
     val currentSubmit by rememberUpdatedState(submit)
@@ -83,8 +89,6 @@ internal fun PlayArea(
 
     var selection by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     val path = remember { Path() }
-    // With animations removed the springs finish at once, so a copy of the released trail fades in their place.
-    val reducedMotion by rememberUpdatedState(reducedBoardMotion())
     val ghosts = remember { mutableStateListOf<GhostTrail>() }
     val cap = remember { FingerCap() }
     val fullStrand by remember { derivedStateOf { touching && selection.size > 1 } }
@@ -225,8 +229,9 @@ internal fun PlayArea(
                     }
                 }
                 // The word's beat may come after the release (Bloom, the win); it counts for this gesture.
-                feedbackRequests++
+                val touch = request()
                 currentSubmit(traced, starts) { verdict ->
+                    touch?.settle(true)
                     word.shake = verdict == Trace.None
                     if (currentTapMode && !word.shake && dismissed === word) dismissed = null
                     if (verdict == Trace.Bonus) bonusFlights.add(BonusFlight(traced, starts))
@@ -443,7 +448,9 @@ internal fun PlayArea(
             }
 
             fun changeOrder() {
-                if (!currentAcceptsInput() || shuffling || finger != null || letters.all { it == letters.first() }) return
+                // The running rattle goes on; the press still answers.
+                if (shuffling) return currentFeedback(Beat.Tap, 0)
+                if (!currentAcceptsInput() || finger != null || letters.all { it == letters.first() }) return
                 val next = ArrayList(order.shuffled())
                 if (next.indices.all { letters[next[it]] == letters[order[it]] })
                     java.util.Collections.swap(next, 0, next.indexOfFirst { letters[it] != letters[next[0]] })
@@ -451,11 +458,12 @@ internal fun PlayArea(
                 dismissed = null
                 shuffling = true
                 order = next
-                scope.launch {
-                    launch shuffleTicks@{
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    // The first tick is the press's answer, so it is sent within the press.
+                    launch(start = CoroutineStart.UNDISPATCHED) shuffleTicks@{
                         repeat(pitches) {
                             if (!currentAcceptsInput()) return@shuffleTicks
-                            currentFeedback(Beat.Shuffle, 0)
+                            currentFeedback(Beat.Shuffle, it % 8)
                             delay(35)
                         }
                     }
@@ -667,7 +675,7 @@ internal fun PlayArea(
                 }
             }
             Control("shuffle", stringResource(R.string.shuffle), p, Modifier.align(Alignment.TopCenter)
-                .offset(y = (side - shuffleSize) / 2).size(shuffleSize), inputEnabled, ::changeOrder)
+                .offset(y = (side - shuffleSize) / 2).size(shuffleSize), inputEnabled, ::changeOrder, beat = null)
             Box(Modifier.align(Alignment.BottomStart)) {
                 Control("bonus words", stringResource(R.string.bonus_words), p, Modifier.size(52.dp), inputEnabled, onBonus)
                 Box(Modifier.align(Alignment.TopStart).offset(y = (-4).dp)
@@ -683,8 +691,14 @@ internal fun PlayArea(
                 val label = if (hintsLeft == null) stringResource(R.string.hint)
                     else stringResource(R.string.hints_left, hintsLeft)
                 val opacity by animateFloatAsState(if (hintsLeft == 0) .45f else 1f, tween(160))
-                Control("hint", label, p, Modifier.size(52.dp).graphicsLayer { alpha = opacity },
-                    inputEnabled && hintsLeft != 0, onHint, active = picking)
+                val enabled = inputEnabled && canHint && hintsLeft != 0
+                Control("hint", label, p, Modifier.size(52.dp).graphicsLayer {
+                    val left = refusal.value
+                    alpha = if (reducedMotion) opacity * (1f - .6f * left) else opacity
+                    if (!reducedMotion) translationX = (sin(left * PI * 6) * left * 8.dp.toPx()).toFloat()
+                    // A Daily fades as a whole when spent; elsewhere a disabled button fades its ink.
+                }, enabled, onHint, active = picking, dim = hintsLeft == null && !enabled,
+                    beat = if (picking) Beat.Off else Beat.On)
                 if (hintsLeft != null) {
                     val bump = eventMotion(hintsLeft, .78f, 1f, spring(.52f, 420f))
                     Box(Modifier.align(Alignment.TopEnd).offset(y = (-4).dp)

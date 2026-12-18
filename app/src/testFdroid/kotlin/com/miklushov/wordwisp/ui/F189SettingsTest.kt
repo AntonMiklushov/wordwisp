@@ -68,15 +68,15 @@ class F189SettingsTest {
             }
         }
         f101Tap("setting:chaos")
-        runOnIdle { assertEquals(listOf(Beat.Back to 0), feedback.toList()); feedback.clear() }
+        runOnIdle { assertEquals(listOf(Beat.Tap to 0), feedback.toList()); feedback.clear() }
         f101Tap("chaos-cancel")
-        runOnIdle { assertEquals(listOf(Beat.Back to 0), feedback.toList()); feedback.clear() }
+        runOnIdle { assertEquals(listOf(Beat.Close to 0), feedback.toList()); feedback.clear() }
         f101Tap("setting:chaos")
         runOnIdle { feedback.clear() }
         f101Tap("chaos-on")
         runOnIdle {
             assertTrue(settings.value.chaos)
-            assertEquals(listOf(Beat.Back to 3), feedback.toList())
+            assertEquals(listOf(Beat.On to 0), feedback.toList())
         }
     }
 }

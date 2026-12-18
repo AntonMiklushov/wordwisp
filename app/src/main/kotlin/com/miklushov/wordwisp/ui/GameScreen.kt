@@ -67,6 +67,7 @@ import com.miklushov.wordwisp.engine.*
 import java.time.LocalDate
 import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.*
 import kotlinx.coroutines.*
@@ -100,6 +101,9 @@ internal fun App(
         ProgressStore(prefs, language ?: "en", bloomPrefs, session)
     }
     var settings by remember(prefs) { mutableStateOf(store.settings()) }
+    // Russian asks once, in place of whatever page comes next.
+    var yo by remember(store) { mutableStateOf(store.yo()) }
+    val asking = language == "ru" && yo == null
     // A restored route passes the same check as a stored one.
     var screen by rememberSaveable(stateSaver = Saver<String, String>({ it }, { store.resumable(it) ?: "home" })) {
         mutableStateOf(store.resumeRoute() ?: "home")
@@ -171,6 +175,11 @@ internal fun App(
         settings = next
     }
 
+    fun saveYo(on: Boolean) {
+        store.saveYo(on)
+        yo = on
+    }
+
     fun chooseLanguage(next: String) {
         val firstLaunch = language == null
         if (next != language) takePicture()
@@ -188,12 +197,12 @@ internal fun App(
     val feedback = rememberFeedback(settings)
     SideEffect {
         onBack = {
-            if (language != null) {
-                feedback(Beat.Back, 0)
+            if (language != null && !asking) {
+                feedback(Beat.Close, 0)
                 if (screen == "tutorial") closeTutorial() else home()
             }
         }
-        back.isEnabled = language == null || screen != "home"
+        back.isEnabled = language == null || asking || screen != "home"
     }
     var difficulty by remember(prefs) { mutableStateOf(store.difficulty()) }
     val slider = remember(prefs) { Animatable(difficulty.ordinal.toFloat()) }
@@ -213,7 +222,8 @@ internal fun App(
                 }
             }
         }
-        val entrance = remember(screen, language) { Animatable(if (navigated) 0f else 1f) }
+        val page = if (language == null) "language" else if (asking) "yo" else screen
+        val entrance = remember(page, language) { Animatable(if (navigated) 0f else 1f) }
         val entering by remember(entrance) { derivedStateOf { entrance.value < 1f } }
         // With animations removed the page still fades in briefly, without the rise.
         val reducedMotion = reducedBoardMotion()
@@ -238,25 +248,39 @@ internal fun App(
             }
             val engineResult = language?.let { engineFor(it) }
             // Every page change, a language switch included, disposes the old page.
-            key(screen, language) {
+            key(page, language) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding().deaf(entering).graphicsLayer {
                     alpha = entrance.value
                     translationY = if (reducedMotion) 0f else 12.dp.toPx() * (1f - alpha)
                 }, contentAlignment = Alignment.TopCenter) {
-                    val page = if (language == null) "language" else screen
                     when (page) {
                         "language" -> LanguagePicker(palette, ::chooseLanguage)
+                        "yo" -> YoQuestion(palette) { on ->
+                            takePicture()
+                            saveYo(on)
+                            navigated = true
+                        }
                         "tutorial" -> WithEngine(engineResult, R.string.puzzles_unavailable) { TutorialScreen(it, palette, closeTutorial) }
-                        "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> HomeScreen(engine, store, date, palette, solved = store::hasDailyResult, difficulty = difficulty,
+                        // The day Home is drawn with: a tap compares with it, even when a date change has already set `date`.
+                        "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> val drawn = date; HomeScreen(engine, store, drawn, palette, solved = store::hasDailyResult, difficulty = difficulty,
                             slider = slider, choose = { store.saveDifficulty(it); difficulty = it }) { destination ->
-                            if (destination == "daily") {
-                                val launch = today()
-                                val kind = if (launch < launchDate) "preview" else "daily"
-                                open("$kind:${dailyId(launch.dailyIndex(), difficulty)}")
-                            } else open(destination)
+                            val picked = destination.removePrefix("day:").toIntOrNull()
+                            val launch = today()
+                            when {
+                                picked == null -> open(destination)
+                                // Home shows another date: nothing opens, it picks today again.
+                                launch != drawn -> date = launch
+                                else -> {
+                                    val kind = dailyKind(picked, launch)
+                                    val route = "$kind:${dailyId(picked, difficulty)}"
+                                    if (kind == "replay") store.openReplay(route, launch.dailyIndex())
+                                    open(route)
+                                }
+                            }
                         } }
                         "bloom" -> WithEngine(engineResult, R.string.bloom_unavailable) { engine ->
-                            BloomScreen(engine, store, now, monotonic, bootCount, home, { open("home", dismissBloom = true) }, difficulty)
+                            BloomScreen(engine, store, now, monotonic, bootCount, home, { open("home", dismissBloom = true) }, difficulty,
+                                engines(context, engine))
                         }
                         "custom" -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine -> CustomScreen(engine, onPlay = { level, code ->
                             val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
@@ -265,7 +289,8 @@ internal fun App(
                         }, Modifier, previewFill = true, store = store, enableChaos = { update(settings.copy(chaos = true)) }) }
                         "archive" -> ArchiveScreen(store, date, palette, difficulty, home) { open(it) }
                         "stats" -> StatsScreen(store, date, palette, difficulty, home) { Stamp(now(), monotonic(), bootCount()) }
-                        "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage) { open(it) }
+                        "settings" -> SettingsScreen(settings, language, palette, home, ::update, ::chooseLanguage,
+                            open = { open(it) }, yo = yo == true, saveYo = ::saveYo)
                         "about" -> {
                             fun openSource() {
                                 try {
@@ -306,6 +331,15 @@ internal fun App(
     }
 }
 
+/** The route kind of the Daily that Home shows for [day]. */
+internal fun dailyKind(day: Int, today: LocalDate) =
+    if (today < launchDate) "preview" else if (day == today.dailyIndex()) "daily" else "replay"
+
+/** The page's folded engine, or one loaded for a board of another dictionary. */
+private fun engines(context: Context, page: Engine): suspend (String) -> Engine =
+    { if (it == page.language) page else EngineAssets.load(context, it).await().getOrThrow() }
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 private fun PuzzleScreen(
     engine: Engine, store: ProgressStore, route: String, today: () -> LocalDate,
@@ -322,6 +356,8 @@ private fun PuzzleScreen(
     val dailyTier = if (calendar) parts.getOrNull(2)?.let(Tier::valueOf) ?: weekdayTier(index) else Tier.MEDIUM
     val progressKey = if (day != null) "daily:${dailyId(index, dailyTier)}" else route
     val cached = remember { store.level(progressKey).takeIf { !store.stale(progressKey) } }
+    val context = LocalContext.current
+    val engines = engines(context, engine)
     val loaded by load(engine, Dispatchers.Default, initial = cached, onLoaded = onLoaded@{ level ->
         // A board that arrives after the player has left, before this page is gone, saves nothing.
         if (!current()) return@onLoaded
@@ -330,23 +366,27 @@ private fun PuzzleScreen(
     }) {
         when {
             calendar -> store.daily(engine, dailyTier, index, progressKey)
-            tier != null -> store.endless(engine, tier, index)
+            tier != null -> store.endless(engines, tier, index)
             else -> checkNotNull(store.level(progressKey))
         }
     }
     val board = loaded?.getOrNull()
-    if (tier != null && board != null) LaunchedEffect(engine, tier, index) {
-        try { store.endless(engine, tier, index + 1) }
-        catch (failure: Exception) { if (failure is CancellationException) throw failure }
-    }
     var matching: Result<Engine>? = null
-    val dictionary = if (code != null && board != null && board.language != engine.language) {
-        val context = LocalContext.current
-        matching = load(board.language, Dispatchers.IO) {
-            EngineAssets.load(context, board.language).await().getOrThrow()
+    val wanted = remember(board) { board?.let { store.dictionaryOf(progressKey, it) } }
+    val dictionary = if (wanted != null && wanted != engine.language) {
+        val loading = EngineAssets.load(context, wanted)
+        // An engine already in memory puts the board in the first frame, as a folded one does.
+        matching = load(wanted, Dispatchers.IO,
+            initial = remember(wanted) { if (loading.isCompleted) loading.getCompleted().getOrNull() else null }) {
+            loading.await().getOrThrow()
         }.value
         matching?.getOrNull()
     } else engine
+    // A board that cannot be played makes no next one.
+    if (tier != null && board != null && dictionary != null) LaunchedEffect(engine, tier, index) {
+        try { store.endless(engines, tier, index + 1) }
+        catch (failure: Exception) { if (failure is CancellationException) throw failure }
+    }
 
     val awaited = if (board == null) loaded else matching
     Arriving(board?.let { level -> dictionary?.let { level to it } },
@@ -415,7 +455,7 @@ private fun PuzzleScreen(
                     else store.saveProgress(progressKey, stamped, route, currentElapsed())
                 },
                 onSolved = { if (result == null) finish(progress) },
-                onCelebrated = { showResult = result != null }) { word, found, respond ->
+                onCelebrated = { showResult = result != null }, engine = boardEngine) { word, found, respond ->
                 val bonuses = progress.bonus.map(String::lowercase)
                 respond(boardEngine.classify(level, word, found + bonuses))
             }
@@ -429,7 +469,7 @@ private fun PuzzleScreen(
             val solved = checkNotNull(result)
             val definitions = remember { Definitions() }
             var layer by remember { mutableStateOf<LayoutCoordinates?>(null) }
-            DefinitionLayer(definitions, level.language, palette, Modifier.fillMaxSize().onGloballyPositioned { layer = it }) {
+            DefinitionLayer(definitions, level.language, palette, Modifier.fillMaxSize().onGloballyPositioned { layer = it }, boardEngine) {
             BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
                 alpha = resultMotion.value
                 if (!reducedMotion) translationY = 36.dp.toPx() * (1f - resultMotion.value)
@@ -469,6 +509,8 @@ private fun PuzzleScreen(
                     }
                 }) {
                     Label(subtitle, 17, palette.muted, multiline = true)
+                    if (kind == "replay") Label(stringResource(R.string.replay_note), 14, palette.muted,
+                        Modifier.testTag("replay-note"), multiline = true)
                     // Every result has all its words, so the tiles show what varies.
                     ResultTiles(listOf(
                         ResultTile(R.string.result_hints, hints) { "$it" },
@@ -488,7 +530,7 @@ private fun PuzzleScreen(
                         Modifier.fillMaxWidth().testTag("result-bonus")
                             .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
                         scroll = !scrollBody, wordTag = "result-bonus-word") {
-                        definitions.show(listOf(it))
+                        feedback(definitions.show(listOf(it), bonus = true), 0)
                     }
                     // A short window keeps the bonus words in sight; the grid is a scroll away.
                     if (!roomy) solvedGrid()
@@ -707,7 +749,7 @@ internal fun Page(
         }
         actions(compact)
         if (home != null) ActionRow(only = tiles == null) {
-            ActionTile("home", "home", stringResource(R.string.home), p, onClick = home)
+            ActionTile("home", "home", stringResource(R.string.home), p, beat = Beat.Close, onClick = home)
             tiles?.invoke()
         }
     }
@@ -720,26 +762,29 @@ internal fun Menu(tag: String, text: String, p: Palette, accent: Boolean = false
                  horizontalPadding: Dp = 16.dp, onClick: () -> Unit) {
     val highlighted = accent && enabled
     val semantics = if (description == null) Modifier else Modifier.semantics { contentDescription = description }
-    val surface = modifier.menuClick(tag, enabled, onClick)
+    val surface = modifier.menuClick(tag, enabled, onClick = onClick)
         .background(if (highlighted) p.accent else p.surface, RoundedCornerShape(14.dp))
         .then(semantics).padding(horizontal = horizontalPadding).wrapContentSize(alignment)
     Label(text, 17, if (highlighted) p.onAccent else if (enabled) p.ink else p.muted, surface, multiline = multiline)
 }
 
 @Composable
-internal fun Modifier.menuClick(tag: String, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+internal fun Modifier.menuClick(
+    tag: String, enabled: Boolean = true, beat: Beat? = Beat.Tap, onClick: () -> Unit,
+): Modifier {
     val interaction = remember { MutableInteractionSource() }
     var clicks by remember { mutableIntStateOf(0) }
     val feedback = rememberFeedback()
     return pressScale(interaction, clicks).testTag(tag).clickable(interaction, indication = null, enabled = enabled, role = Role.Button) {
         clicks++
-        feedback(Beat.Back, 0)
+        // Null: the action gives its own beat.
+        if (beat != null) feedback(beat, 0)
         onClick()
     }
 }
 
 @Composable
-private fun Modifier.pressScale(interaction: MutableInteractionSource, clicks: Int): Modifier {
+internal fun Modifier.pressScale(interaction: MutableInteractionSource, clicks: Int): Modifier {
     val pressed by interaction.collectIsPressedAsState()
     val rebound = spring<Float>(.78f, 850f)
     val hold by animateFloatAsState(if (pressed) .96f else 1f, rebound)
@@ -763,6 +808,16 @@ private fun LanguagePicker(p: Palette, choose: (String) -> Unit) {
             HomeGlyph("mark", p.tileGlyph(LocalGameSettings.current.dark()),
                 Modifier.size(minOf(96.dp, maxWidth, maxHeight)).graphicsLayer { uniformScale(pop.value) })
         }
+    }
+}
+
+@Composable
+private fun YoQuestion(p: Palette, answer: (Boolean) -> Unit) {
+    Page("yo-question", p, stringResource(R.string.yo_title), modifier = Modifier.widthIn(max = 360.dp), actions = {
+        Menu("yo:on", stringResource(R.string.yo_on), p, alignment = Alignment.Center) { answer(true) }
+        Menu("yo:off", stringResource(R.string.yo_off), p, alignment = Alignment.Center) { answer(false) }
+    }) {
+        Label(stringResource(R.string.yo_question), 19, p.ink, multiline = true)
     }
 }
 
@@ -817,7 +872,10 @@ internal fun PlayGame(
     hud: (@Composable () -> Unit)? = null, onProgress: (GameProgress, Boolean) -> Unit = { _, _ -> }, onSolved: (() -> Unit)? = null,
     onCelebrated: (() -> Unit)? = null, bloomReset: Boolean = false,
     demoWord: String? = null, onHome: (() -> Unit)? = null, onRestart: () -> Unit = {},
-    bloomMenu: GameMenuState? = null, restartKey: Int = 0, daily: Boolean = false,
+    bloomMenu: GameMenuState? = null, restartKey: Int = 0, daily: Boolean = false, canHint: Boolean = true,
+    // Hints that cost something go to their owner, who replies whether the letter opened and the stage cleared.
+    buyHint: ((Cell, (Boolean, Boolean) -> Unit) -> Unit)? = null,
+    engine: Engine? = null,
     submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
     val timed = hud != null
@@ -836,14 +894,16 @@ internal fun PlayGame(
         }
         val (cols, rows, midpoint) = remember(cells, level.tier) { gridExtent(cells.keys, level.tier, timed) }
         var progress by progressState
-        fun canHint() = !daily || progress.hinted.isEmpty()
+        fun dailySpent() = daily && progress.hinted.isNotEmpty()
         var showBonus by rememberSaveable { mutableStateOf(false) }
         var completed by rememberSaveable { mutableStateOf(false) }
         var picking by rememberSaveable { mutableStateOf(false) }
+        var refusedHints by remember { mutableIntStateOf(0) }
         val definitions = remember { Definitions() }
         var playBounds by remember { mutableStateOf(Rect.Zero) }
         var touching by remember { mutableStateOf(false) }
         LaunchedEffect(level.words, picking, completed, menu.mounted) { definitions.close() }
+        if (timed) LaunchedEffect(level.step, canHint, menu.mounted) { picking = false }
         var pulse by remember(level.words) { mutableStateOf(0 to emptyList<Cell>()) }
         var flights by remember { mutableStateOf(emptyList<Flight>()) }
         var previous by remember { mutableStateOf<ClearedBoard?>(null) }
@@ -861,7 +921,7 @@ internal fun PlayGame(
         val refit by remember(bloomTime) { derivedStateOf { motionFraction(bloomTime.value, 220, 450) } }
         if (growth != null) LaunchedEffect(growth) {
             snapshotFlow { flights.none { it.step == growth.old.step } }.first { it }
-            feedback(Beat.Win, 0)
+            feedback(Beat.Stage, 0)
             val duration = growth.fadeAt?.plus(180) ?:
                 maxOf(670, (growth.delays.values.maxOrNull() ?: 0) + 240)
             withContext(if (reducedMotion) FadeDuration else EmptyCoroutineContext) {
@@ -917,7 +977,7 @@ internal fun PlayGame(
         }
         val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
         DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg).deaf(menu.mounted || bonusOpen)
-            .onGloballyPositioned { origin = it.positionInWindow() }) {
+            .onGloballyPositioned { origin = it.positionInWindow() }, engine) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight
@@ -993,12 +1053,24 @@ internal fun PlayGame(
                 }
             }
             fun finishing() = completed && onCelebrated != null
+            // The cleared board stays for the growth into the next one.
+            fun keepBoard() {
+                flights = flights.filter { it.step == level.step }
+                previous = ClearedBoard(level.step, level.words, cells, currentCamera)
+            }
             // While picking, a tap on an empty cell opens its letter.
             fun cellTapped(cell: Cell) {
-                if (!picking || !canHint() || finishing() || cell in progress.revealed) return
+                if (!picking || dailySpent() || finishing() || cell in progress.revealed) return
                 picking = false
-                update(progress.copy(revealed = progress.revealed + cell, hinted = progress.hinted + cell))
-                feedback(Beat.Hint, 0)
+                fun open(cleared: Boolean) {
+                    update(progress.copy(revealed = progress.revealed + cell, hinted = progress.hinted + cell))
+                    if (cleared) keepBoard()
+                    feedback(Beat.Hint, 0)
+                }
+                if (buyHint == null) open(false)
+                else buyHint(cell) { opened, cleared ->
+                    if (opened) open(cleared) else { picking = false; refusedHints++; feedback(Beat.Miss, 0) }
+                }
             }
             // Reads states only: the cells keep the first `define` they were given.
             fun bounds(cell: Cell, view: BoardCamera) = with(density) {
@@ -1029,7 +1101,7 @@ internal fun PlayGame(
                 picking, ::cellTapped, if (finishing() || touching) null else ::define)
             if (celebrating) WinDots(fit.at(midpoint), grid, p, winTime.asState(), Modifier.matchParentSize())
             fun hint() {
-                if (!finishing() && canHint()) picking = !picking && !progress.revealed.containsAll(cells.keys)
+                if (!finishing() && !dailySpent()) picking = !picking && !progress.revealed.containsAll(cells.keys)
             }
             PlayArea(level.wheel.uppercase(), play.wheel, width - playX, play.word, play.controlsBelow,
                 progress.bonus.size, p, feedback, Modifier.offset(playX, playY).pointerInput(Unit) {
@@ -1042,10 +1114,10 @@ internal fun PlayGame(
                         } finally { touching = false }
                     }
                 },
-                onHint = if (timed || demoWord != null) null else ::hint,
-                hintsLeft = if (!daily) null else if (canHint()) 1 else 0,
+                onHint = if (demoWord != null) null else ::hint, canHint = canHint,
+                hintsLeft = if (!daily) null else if (dailySpent()) 0 else 1,
                 onBonus = { showBonus = true }, acceptsInput = { !finishing() },
-                demoWord = demoWord.takeIf { count == 0 }, picking = picking,
+                demoWord = demoWord.takeIf { count == 0 }, picking = picking, refusedHints = refusedHints,
                 onTrace = { picking = false }) { word, starts, respond ->
                 submit(word, found.names) { verdict ->
                     val result = when {
@@ -1066,10 +1138,7 @@ internal fun PlayGame(
                                 }
                             }
                             update(progress.copy(revealed = progress.revealed + hit))
-                            if (timed && found.names.size == total) {
-                                flights = flights.filter { it.step == level.step }
-                                previous = ClearedBoard(level.step, level.words, cells, currentCamera)
-                            }
+                            if (timed && found.names.size == total) keepBoard()
                             Beat.Grid.takeIf { timed || found.names.size < total }
                         }
                         Trace.Bonus -> {
@@ -1095,13 +1164,12 @@ internal fun PlayGame(
         }
         if (bonusOpen) Overlay({ showBonus = false }) { choose ->
             BonusWords(progress.bonus, p, define = {
-                // The chip has sounded already.
-                choose { definitions.show(listOf(it), keep = playBounds) }
+                choose { feedback(definitions.show(listOf(it), keep = playBounds, bonus = true), 0) }
             }, modifier = Modifier.align(Alignment.Center).widthIn(min = 160.dp, max = 340.dp).heightIn(max = maxHeight * .7f)
                 .graphicsLayer {
                     alpha = bonusShown.value
                     if (!reducedMotion) uniformScale(.92f + .08f * alpha)
-                }.clickable(interactionSource = null, indication = null) { choose { feedback(Beat.Back, 0) } })
+                }.clickable(interactionSource = null, indication = null) { choose { feedback(Beat.Close, 0) } })
         }
     }
     if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart)
@@ -1119,7 +1187,7 @@ internal fun BonusWords(
         if (words.isEmpty()) Label(stringResource(R.string.no_bonus_words), 15, p.muted, multiline = true)
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (word in words) Label(word, 15, p.ink,
-                Modifier.menuClick(wordTag) { define(word) }
+                Modifier.menuClick(wordTag, beat = null) { define(word) }
                     .background(p.bg, RoundedCornerShape(10.dp)).wrapContentSize(Alignment.Center)
                     .padding(horizontal = 9.dp, vertical = 4.dp))
         }
@@ -1477,10 +1545,11 @@ internal fun Label(text: String, size: Int, color: Color, modifier: Modifier = M
 
 @Composable
 internal fun Control(tag: String, label: String, p: Palette, modifier: Modifier, enabled: Boolean,
-                     onClick: () -> Unit, active: Boolean = false) {
+                     onClick: () -> Unit, active: Boolean = false, dim: Boolean = false, beat: Beat? = Beat.Tap) {
     val fill by animateColorAsState(if (active) p.accent else if (tag == "shuffle") p.bg else p.surface, tween(160))
-    val ink by animateColorAsState(if (active) p.onAccent else p.ink, tween(160))
-    Box(modifier.menuClick(tag, enabled, onClick)
+    val ink by animateColorAsState(if (active) p.onAccent else if (dim) p.ink.copy(alpha = .3f) else p.ink,
+        tween(160))
+    Box(modifier.menuClick(tag, enabled, beat, onClick)
         .background(fill, CircleShape)
         .semantics {
             contentDescription = label
@@ -1522,12 +1591,15 @@ internal fun Control(tag: String, label: String, p: Palette, modifier: Modifier,
 
 @Composable
 internal fun eventMotion(
-    event: Any?, from: Float, to: Float, spec: AnimationSpec<Float>, initial: Float = to, finished: () -> Unit = {},
+    event: Any?, from: Float, to: Float, spec: AnimationSpec<Float>, initial: Float = to,
+    context: CoroutineContext = EmptyCoroutineContext, finished: () -> Unit = {},
 ): State<Float> {
     val motion = remember { Animatable(initial) }
     if (event != null) LaunchedEffect(event) {
-        motion.snapTo(from)
-        motion.animateTo(to, spec)
+        withContext(context) {
+            motion.snapTo(from)
+            motion.animateTo(to, spec)
+        }
         finished()
     }
     return motion.asState()

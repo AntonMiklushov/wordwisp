@@ -50,7 +50,7 @@ class HomeVisibilityOracleTest {
         val host = requireNotNull(activity)
         runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
         val prefs = host.getSharedPreferences("home-visibility", Context.MODE_PRIVATE)
-        check(prefs.edit().putString("game-language", language).commit())
+        check(prefs.edit().putBoolean("yo", false).putString("game-language", language).commit())
         val engine = host.assets.readEngine(language)
         val systemBar = 24
         var navInset = 0

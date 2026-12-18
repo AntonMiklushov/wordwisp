@@ -295,7 +295,7 @@ class F45UiOracleTest {
         runOnUiThread { host.enableEdgeToEdge() }
         val engine = host.assets.readEngine(language)
         val prefs = host.getSharedPreferences("f45-player", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putString("game-language", language).putBoolean("sound", false)
+        check(prefs.edit().clear().putBoolean("yo", false).putString("game-language", language).putBoolean("sound", false)
             .putBoolean("haptics", false).also(seed).commit())
         val fixture = Fixture(prefs, engine.daily(Tier.MEDIUM, 0))
         setContent {

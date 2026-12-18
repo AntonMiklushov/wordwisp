@@ -34,6 +34,9 @@ object BloomRules {
         return round5(base[length - 3] * rarity * (1 + flow) * (1 + 0.1 * (stage - 1)) * if (bonus) 0.5 else 1.0)
     }
 
+    /** HP price of one hinted letter: a quarter of a three-letter grid word. */
+    fun hintCost(stage: Int): Double = restore(3, 1.0, stage) / 4
+
     /** round5(20 × stage × hp). */
     fun stageClear(stage: Int, hp: Double): Int = round5(20.0 * stage * hp)
 
@@ -53,7 +56,16 @@ data class BloomRun(
     val score: Int, val found: Set<String>, val solved: Set<Int>,
     val words: Int, val longest: String, val bestFlow: Double, val ended: Long?,
     val tier: Tier = Tier.MEDIUM, val chaotic: Boolean = false,
+    /** Cells of this stage opened by hints. */
+    val hinted: Set<Cell> = emptySet(),
+    /** Made by an engine with ё as a letter of its own. */
+    val yo: Boolean = false,
 ) {
+    private fun advance(engine: Engine, now: Long): BloomRun {
+        require(engine.yo == yo) { "A Bloom run belongs to another dictionary" }
+        return advance(now)
+    }
+
     /** State at [now]: drains HP and decays flow (time constant 10 s); ends the run when HP hits 0. */
     fun advance(now: Long): BloomRun {
         if (ended != null || now < at || (now == at && hp > 0.0)) return this
@@ -71,11 +83,12 @@ data class BloomRun(
     /**
      * Advances to [now], then classifies [word] (any case) against the stage with the run-wide
      * found set. A word scores once and restores HP when it solves a slot, even after a bonus trace.
+     * A grid word counts as shorter by its hinted cells; below three letters it earns nothing.
      * Solving the last slot adds the stage-clear points and moves to `engine.bloomNext`.
      * Submissions after [ended] change nothing.
      */
     fun submit(engine: Engine, word: String, now: Long): Pair<BloomRun, BloomEvent> {
-        val run = advance(now)
+        val run = advance(engine, now)
         if (run.ended != null) return run to BloomEvent(Trace.None, 0, false)
         val text = engine.normalize(word)
         val trace = engine.classify(stage, text, found)
@@ -84,34 +97,58 @@ data class BloomRun(
         val bonus = trace == Trace.Bonus
         if (grid == null && !bonus) return run to BloomEvent(trace, 0, false)
 
-        val scored = text !in found
-        var points = if (scored) BloomRules.points(text.length, engine.wordRank(text), run.flow, stage.stage, bonus) else 0
+        val length = text.length - if (grid == null) 0 else stage.words[grid.index].cells().count { it in run.hinted }
+        val rewarded = length >= 3
+        val scored = rewarded && text !in found
+        val points = if (scored) BloomRules.points(length, engine.wordRank(text), run.flow, stage.stage, bonus) else 0
         val restoreFactor = when {
             grid != null -> 1.0
             engine.isMain(text) -> 0.5
             else -> 0.3
         }
-        val hp = if (scored || grid != null) (run.hp + BloomRules.restore(text.length, restoreFactor, stage.stage)).coerceAtMost(1.0) else run.hp
-        val increment = 0.035 * (text.length - 1) * if (bonus) 0.5 else 1.0
+        val hp = if (rewarded && (scored || grid != null)) (run.hp + BloomRules.restore(length, restoreFactor, stage.stage)).coerceAtMost(1.0) else run.hp
+        val increment = 0.035 * (length - 1) * if (bonus) 0.5 else 1.0
         val flow = if (scored) (run.flow + increment).coerceAtMost(1.0) else run.flow
-        val solvedHere = if (grid == null) solved else {
-            val filled = (solved + grid.index).flatMapTo(HashSet()) { stage.words[it].cells() }
-            stage.words.indices.filterTo(mutableSetOf()) { filled.containsAll(stage.words[it].cells()) }
-        }
-        val foundHere = if (grid == null) found + text else found + (solvedHere - solved).map { stage.words[it].word }
-        val cleared = grid != null && solvedHere.size == stage.words.size
-        val next = if (cleared) engine.bloomNext(seed, stage, tier, chaotic) else stage
-        if (cleared) points += BloomRules.stageClear(stage.stage, hp)
-        return run.copy(stage = next, hp = hp, flow = flow, score = score + points, found = foundHere,
-            solved = if (cleared) next.words.indices.filterTo(HashSet()) { next.words[it].word !in next.added } else solvedHere,
+        val paid = run.copy(hp = hp, flow = flow, score = score + points,
             words = words + if (scored) 1 else 0, longest = if (scored && text.length > longest.length) text else longest,
-            bestFlow = maxOf(bestFlow, flow)) to BloomEvent(trace, points, cleared)
+            bestFlow = maxOf(bestFlow, flow))
+        if (grid == null) return paid.copy(found = found + text) to BloomEvent(trace, points, false)
+        val (next, clearPoints) = paid.solve(engine, grid.index)
+        return next to BloomEvent(trace, points + clearPoints, next.stage != stage)
+    }
+
+    /**
+     * Advances to [now], then opens [cell] for [BloomRules.hintCost]. A slot it completes is solved with
+     * no word reward. A cell that is open or off the grid, or HP at or below the cost, changes nothing more.
+     */
+    fun hint(engine: Engine, cell: Cell, now: Long): Pair<BloomRun, BloomEvent> {
+        val run = advance(engine, now)
+        val cost = BloomRules.hintCost(stage.stage)
+        if (run.ended != null || run.hp <= cost || cell in hinted || stage.words.none { cell in it.cells() } ||
+            solved.any { cell in stage.words[it].cells() }) return run to BloomEvent(Trace.None, 0, false)
+        val (next, points) = run.copy(hp = run.hp - cost, hinted = hinted + cell).solve(engine)
+        return next to BloomEvent(Trace.None, points, next.stage != stage)
+    }
+
+    /**
+     * Solves every slot whose cells are all open (solved, hinted, or the traced slot [index]). The last
+     * one adds the stage-clear points, returned beside the run, and moves to `engine.bloomNext`.
+     */
+    private fun solve(engine: Engine, index: Int? = null): Pair<BloomRun, Int> {
+        val open = (solved + listOfNotNull(index)).flatMapTo(HashSet()) { stage.words[it].cells() } + hinted
+        val all = stage.words.indices.filterTo(mutableSetOf()) { open.containsAll(stage.words[it].cells()) }
+        val run = copy(solved = all, found = found + (all - solved).map { stage.words[it].word })
+        if (all.size < stage.words.size) return run to 0
+        val next = engine.bloomNext(seed, stage, tier, chaotic)
+        val points = BloomRules.stageClear(stage.stage, hp)
+        return run.copy(stage = next, score = score + points, hinted = emptySet(),
+            solved = next.words.indices.filterTo(HashSet()) { next.words[it].word !in next.added }) to points
     }
 
     companion object {
         fun start(engine: Engine, seed: Long, now: Long, tier: Tier = Tier.MEDIUM): BloomRun = start(engine, seed, now, tier, false)
 
         fun start(engine: Engine, seed: Long, now: Long, tier: Tier, chaotic: Boolean): BloomRun =
-            BloomRun(seed, engine.bloomStart(seed, tier, chaotic), now, 0.5, 0.0, now, 0, emptySet(), emptySet(), 0, "", 0.0, null, tier, chaotic)
+            BloomRun(seed, engine.bloomStart(seed, tier, chaotic), now, 0.5, 0.0, now, 0, emptySet(), emptySet(), 0, "", 0.0, null, tier, chaotic, yo = engine.yo)
     }
 }

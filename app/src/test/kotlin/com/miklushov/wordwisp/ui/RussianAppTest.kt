@@ -92,7 +92,7 @@ class RussianAppTest {
         test: AndroidComposeUiTest<MainActivity>.(ProgressStore) -> Unit,
     ) {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("wordwisp", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putLong(ENDLESS_SALT_KEY, 1L)
+        check(prefs.edit().clear().putBoolean("yo", false).putLong(ENDLESS_SALT_KEY, 1L)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
         val store = ProgressStore(prefs, "ru")
         val launch = LocalDate.of(2026, 11, 30).atTime(12, 0).atZone(ZoneId.systemDefault())

@@ -111,7 +111,8 @@ internal abstract class F191StoreFixture {
             check(app.bloomPreferences(it).edit().clear().commit())
             check(it.edit().clear().currentTestInstall().putString("game-language", language)
                 .putLong("endless-salt", salt).putInt("index:MEDIUM", index).putBoolean("chaos", chaos)
-                .putBoolean("tutorial-done", true).putBoolean("sound", false).putBoolean("haptics", false).commit())
+                .putBoolean("tutorial-done", true).putBoolean("sound", false).putBoolean("haptics", false)
+                .apply { if (language == "ru") putBoolean("yo", false) }.commit())
         }
 
     protected fun launch(

@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import androidx.test.core.app.ActivityScenario
@@ -180,6 +181,27 @@ class F169BloomPersistenceTest {
             expect("new run after restart with Easy selected", Tier.EASY)
         }
         assertTrue(errors.joinToString("\n"), errors.isEmpty())
+    }
+
+    @Test fun bloomKeepsTheHintedLetterAfterReturningFromHome() = f101Window { prefs ->
+        f101App(prefs)
+        f101Tap("mode:bloom")
+        await("wheel")
+        assertTrue("Bloom needs a hint before its persistence can be tested", motionTagExists("hint"))
+        f101Tap("hint")
+        val target = f101Cells().first { hasClickAction().matches(it) }.config[SemanticsProperties.TestTag]
+        f101Tap(target)
+        waitUntil("Bloom opens the selected letter before leaving", 10_000) {
+            f101Letters()[target]?.isNotEmpty() == true
+        }
+        val revealed = f101Letters()
+        f101Tap("game-menu")
+        await("menu-home")
+        f101Tap("menu-home")
+        await("home-screen")
+        f101Tap("mode:bloom")
+        await("wheel")
+        assertEquals("Returning to the same Bloom run must restore the hinted letter", revealed, f101Letters())
     }
 
     @Test fun legacyScoresAndLiveRunsLandOnlyInMediumInBothLanguages() {

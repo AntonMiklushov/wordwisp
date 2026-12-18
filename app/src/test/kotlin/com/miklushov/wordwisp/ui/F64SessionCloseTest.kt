@@ -324,7 +324,7 @@ class F64SessionCloseTest {
     }
 
     private fun returningPlayer(language: String = "en") {
-        check(boardPrefs.edit().putString(LANGUAGE_KEY, language).putBoolean("tutorial-done", true)
+        check(boardPrefs.edit().putBoolean("yo", false).putString(LANGUAGE_KEY, language).putBoolean("tutorial-done", true)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
     }
 

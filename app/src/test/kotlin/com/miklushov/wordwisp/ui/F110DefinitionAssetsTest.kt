@@ -15,6 +15,7 @@ import com.miklushov.wordwisp.LANGUAGE_KEY
 import com.miklushov.wordwisp.MainActivity
 import com.miklushov.wordwisp.PROGRESS_PREFS
 import com.miklushov.wordwisp.ProgressStore
+import com.miklushov.wordwisp.engine.Engine
 import com.miklushov.wordwisp.engine.Level
 import com.miklushov.wordwisp.engine.Placed
 import com.miklushov.wordwisp.engine.Tier
@@ -46,6 +47,92 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowArscAssetManager14
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
+private const val YO_CARDS = "ru/yo-definitions.bin"
+private const val FOLDED = "ru/definitions.bin"
+private val definitionClass get() = Class.forName("com.miklushov.wordwisp.ui.DefinitionsKt")
+private fun definitionLookup() = definitionClass.getDeclaredMethod("definitions", AssetManager::class.java,
+    String::class.java, List::class.java, Engine::class.java).apply { isAccessible = true }
+
+private fun AssetManager.yoEngine(): Engine {
+    fun bytes(file: String) = open("ru/$file.bin").use { it.readBytes() }
+    return Engine(bytes("lexicon"), bytes("yo-certified"), bytes("yo"))
+}
+
+private data class Card(val heading: String, val text: String?)
+private fun AssetManager.lookup(words: List<String>, engine: Engine?): List<Card> {
+    val entries = definitionLookup().invoke(null, this, "ru", words, engine) as List<*>
+    assertEquals(words.size, entries.size)
+    fun field(name: String) = entries.first()!!.javaClass.getDeclaredField(name).apply { isAccessible = true }
+    val heading = field("heading")
+    val text = field("text")
+    return entries.map { Card(heading.get(it) as String, text.get(it) as String?) }
+}
+
+private fun AssetManager.rows(path: String) = GZIPInputStream(open(path)).bufferedReader().useLines { lines ->
+    lines.map { it.split('\t') }.toList()
+}
+
+private fun ByteArray.sha256() = java.security.MessageDigest.getInstance("SHA-256").digest(this)
+    .joinToString("") { "%02x".format(it) }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@ResourcesMode(ResourcesMode.Mode.BINARY)
+class F28AllCardsTest {
+    @Test fun everySpellingHasItsOwnCardInBulkAndOverlayRowsAlsoWorkAlone() {
+        val assets = RuntimeEnvironment.getApplication().assets
+        val engine = assets.yoEngine()
+        val repo = generateSequence(java.io.File(".").canonicalFile) { it.parentFile }
+            .first { it.resolve("tools/data").isDirectory }
+        val data = repo.resolve("design/russian/data")
+        val excluded = repo.resolve("tools/data/grid/insult-ru.txt").readLines().toSet()
+        val changed = data.resolve("yo-spellings.tsv").readLines().associate {
+            val row = it.split('\t')
+            row.first() to row.drop(1)
+        }
+        val words = buildList {
+            data.resolve("lexicon-hybrid.tsv").forEachLine {
+                val key = it.substringBefore('\t')
+                if (key !in excluded) addAll(changed[key] ?: listOf(key))
+            }
+        }.sorted()
+        assertEquals(447538, words.size)
+        val result = assets.lookup(words, engine)
+        // Regenerate with .omnigent/oracles/yo-cards/generate.py. The optional table identifies individual mismatches.
+        val table = System.getenv("YO_CARD_TABLE")?.let { java.io.File(it) }
+            ?: repo.resolve(".omnigent/oracles/yo-cards/table.tsv")
+        val groups = javaClass.getResourceAsStream("/yo-card-groups.tsv")!!.bufferedReader().readLines()
+        var offset = 0
+        table.takeIf { it.isFile }?.bufferedReader().use { full ->
+            for (group in groups) {
+                val (first, last, digest) = group.split('\t')
+                val end = minOf(offset + 1024, words.size)
+                val differences = mutableListOf<String>()
+                val actual = buildString {
+                    for (i in offset until end) {
+                        val (heading, text) = result[i]
+                        assertNotEquals(words[i], "", text)
+                        val row = "${words[i]}\t$heading\t${text.orEmpty()}"
+                        appendLine(row)
+                        if (full != null) {
+                            val expected = full.readLine()
+                            if (expected != row && differences.size < 4) differences.add("$expected vs $row")
+                        }
+                    }
+                }
+                assertEquals("$first..$last $differences", digest, actual.toByteArray().sha256())
+                offset = end
+            }
+        }
+        assertEquals(words.size, offset)
+        for ((word) in assets.rows(YO_CARDS)) {
+            val index = words.binarySearch(word)
+            assertTrue(word, index >= 0)
+            assertEquals(word, result[index], assets.lookup(listOf(word), engine).single())
+        }
+    }
+}
+
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w390dp-h844dp-port-notnight-mdpi",
@@ -57,7 +144,7 @@ class F110DefinitionAssetsTest {
     private val bonus = ("ens eon eons nest net nets noes nos nose not notes oes one ones ons onset ose sen sent " +
         "set seton snot son sone sot steno ten tens toe toes").split(' ').map(String::uppercase)
 
-    @Test fun dailyDefinitionReadsWaitForBonusListAndRunOffMain() = withColdApp { prefs, assets ->
+    @Test fun dailyDefinitionReadsWaitForBonusCardAndRunOffMain() = withColdApp { prefs, assets ->
         val engine = assets.readEngine("en")
         val level = stone.copy(words = listOf(words.first(), Placed("note", 0, 3, 1)))
         assertEquals(30, bonus.distinct().size)
@@ -78,13 +165,13 @@ class F110DefinitionAssetsTest {
         motionTag("definition").assertDoesNotExist()
         val chip = onNode(hasTestTag("bonus-word") and hasText("NOTES"), useUnmergedTree = true)
         chip.assertHasClickAction()
-        val listOpens = assertBackgroundReads("Daily bonus list")
+        assertNoOpens("Daily bonus list")
         chip.performScrollTo().performTouchInput { click() }
         waitForDefinition("notes → note")
-        assertBackgroundReads("Daily bonus card", after = listOpens)
+        assertBackgroundReads("Daily bonus card")
     }
 
-    @Test fun endlessDefinitionReadsWaitForResultBonusListAndRunOffMain() = withColdApp { prefs, assets ->
+    @Test fun endlessDefinitionReadsWaitForResultBonusCardAndRunOffMain() = withColdApp { prefs, assets ->
         val store = ProgressStore(prefs)
         val route = "endless:MEDIUM:0"
         val level = stone.copy(words = listOf(words.first(), Placed("note", 0, 3, 1)))
@@ -101,10 +188,10 @@ class F110DefinitionAssetsTest {
         motionTag("definition").assertDoesNotExist()
         val chip = onNode(hasTestTag("result-bonus-word") and hasText("TONE"), useUnmergedTree = true)
         chip.assertIsDisplayed().assertHasClickAction()
-        val listOpens = assertBackgroundReads("Result bonus list")
+        assertNoOpens("Result bonus list")
         chip.performTouchInput { click() }
         waitForDefinition("tone")
-        assertBackgroundReads("Result bonus card", after = listOpens)
+        assertBackgroundReads("Result bonus card")
     }
 
     private fun withColdApp(verify: ComposeUiTest.(SharedPreferences, AssetManager) -> Unit) =
@@ -142,12 +229,11 @@ class F110DefinitionAssetsTest {
     private fun assertNoOpens(screen: String) =
         assertEquals("W6 opened definition files on $screen", emptyList<String>(), openedPaths())
 
-    private fun assertBackgroundReads(screen: String, after: Int = 0): Int {
+    private fun assertBackgroundReads(screen: String) {
         val opens = F110DefinitionAssetShadow.opens.toList()
-        assertTrue("Fixture must read definitions for $screen", opens.size > after)
+        assertTrue("Fixture must read definitions for $screen", opens.any { it.wasRead.get() })
         val mainThread = opens.filter { it.openedOnMain || it.readOnMain.get() }
         assertTrue("W6 opened or read definition files on the main thread for $screen: $mainThread", mainThread.isEmpty())
-        return opens.size
     }
 
     private fun openedPaths() = F110DefinitionAssetShadow.opens.map { it.path }
@@ -206,27 +292,150 @@ class F110DefinitionAssetsTest {
         assertEquals(listOf("ru/definitions.bin"), openedPaths())
     }
 
+    private val packaged get() = RuntimeEnvironment.getApplication().assets
+
+    @Test fun yoRowsAreSortedUniqueFoldableAndWellFormed() {
+        assertEquals("af7f9496d7fae24eef4fa9e0f6e572564eb5d4c66b3d770923809d6bda9833d2",
+            packaged.open(YO_CARDS).use { it.readBytes() }.sha256())
+        assertEquals("a92c90ddce884436d51a2f180d46356827c3e3debb7f67895a35bb9354b68c10",
+            packaged.open(FOLDED).use { it.readBytes() }.sha256())
+        val keys = packaged.rows(FOLDED).mapTo(hashSetOf()) { it.first() }
+        var previous = ""
+        val rows = packaged.rows(YO_CARDS)
+        assertTrue(YO_CARDS, rows.isNotEmpty())
+        for (row in rows) {
+            assertEquals(row.toString(), 3, row.size)
+            val (key, kind, text) = row
+            assertTrue(key, key > previous && key.replace('ё', 'е') in keys)
+            assertTrue(key, kind in listOf("R", "W", "=", "-"))
+            if (kind == "-") assertEquals(key, "", text) else assertTrue(key, text.isNotBlank())
+            previous = key
+        }
+    }
+
+    @Test fun everyEffectiveLinkEndsAtDirectText() {
+        val engine = packaged.yoEngine()
+        val overlay = packaged.rows(YO_CARDS).associateBy { it.first() }
+        val folded = packaged.rows(FOLDED).associateBy { it.first() }
+        fun checkTarget(word: String, target: String) {
+            val row = overlay[target] ?: folded[target.replace('ё', 'е')]
+            assertTrue("$word → $target → $row", row != null && row[1] in listOf("R", "W") && row[2].isNotBlank())
+        }
+        for ((word, kind, target) in overlay.values) if (kind == "=") checkTarget(word, target)
+        for ((word, kind, target) in folded.values) if (kind == "=" && engine.spelling(word) !in overlay)
+            checkTarget(word, engine.spelling(target))
+    }
+
+    @Test fun homographsAndInflectionsKeepTheirExactMeanings() {
+        val engine = packaged.yoEngine()
+        val off = listOf("споем", "споет", "спою", "спеет")
+        val on = listOf("споём", "споёт", "спеет")
+        val both = "Исполнить голосом песню или мелодию; также становиться спелым, зрелым"
+        assertEquals((off + on).map { Card("$it → спеть", both) },
+            packaged.lookup(off, null) + packaged.lookup(on, engine))
+        val pair = packaged.lookup(listOf("НЕБУ", "НЁБУ"), engine)
+        assertEquals(listOf("небу → небо", "нёбу → нёбо"), pair.map { it.heading })
+        assertTrue(pair[0].text!!.startsWith("Пространство над поверхностью"))
+        assertTrue(pair[1].text!!.contains("полость рта"))
+        val links = "льну:лён ёлки:ёлка все:весь черт:черта полет:полоть стёк:стечь сём:сей лётом:лёт ведёт:вести " +
+            "солитеру:солитер солитёру:солитёр вахтёра:вахтер"
+        val expected = links.split(' ').associate { it.substringBefore(':') to it.substringAfter(':') }
+        val cards = packaged.lookup(expected.keys.toList(), engine)
+        val direct = packaged.lookup(expected.values.toList(), engine)
+        expected.entries.forEachIndexed { i, (word, target) ->
+            assertNotNull(target, direct[i].text)
+            assertEquals(Card("$word → $target", direct[i].text), cards[i])
+        }
+        assertTrue(cards.first().text!!.startsWith("Растение"))
+        assertEquals("Крупный бриллиант, вставленный отдельно", cards[9].text)
+        assertTrue(cards[10].text!!.startsWith("Ленточный червь"))
+        val others = listOf("лену", "недалёко", "ёбаный", "квело", "чёркать")
+        assertEquals(others.take(3).map { Card(it, null) } + listOf(Card("квело", "Слабо, хило"),
+            Card("чёркать", "Быстро, размашисто писать")), packaged.lookup(others, engine))
+    }
+
+    @Test fun nullAndFoldedEnginesReadOnlyTodaysRussianCards() {
+        val sky = "Пространство над поверхностью Земли или другого астрономического объекта, панорама"
+        for (engine in listOf(null, packaged.readEngine("ru"))) {
+            F110DefinitionAssetShadow.opens.clear()
+            assertEquals(listOf(Card("нёбо", sky), Card("нёбу → небо", sky)),
+                packaged.lookup(listOf("нёбо", "нёбу"), engine))
+            assertEquals(listOf(FOLDED, FOLDED), openedPaths())
+        }
+    }
+
+    @Test fun unreadableYoFileCannotLeakFoldedTextEvenForSky() {
+        val engine = packaged.yoEngine()
+        val words = listOf("небо", "нёбо", "нёбу", "ёлки", "дом")
+        F110DefinitionAssetShadow.opens.clear()
+        F110DefinitionAssetShadow.override = { path ->
+            if (path == YO_CARDS) throw IOException("Injected unreadable $path")
+            null
+        }
+        try {
+            assertEquals(words.map { null }, packaged.lookup(words, engine).map { it.text })
+            assertTrue(YO_CARDS in openedPaths())
+        } finally {
+            F110DefinitionAssetShadow.override = null
+        }
+    }
+
+    @Test fun yoLayerReadsBothAssetsOffMain() = f101Window {
+        val layer = definitionClass.declaredMethods.firstOrNull {
+            it.name == "DefinitionLayer" && Engine::class.java in it.parameterTypes
+        } ?: error("Missing DefinitionLayer with Engine")
+        val engine = packaged.yoEngine()
+        val definitions = Definitions()
+        F110DefinitionAssetShadow.opens.clear()
+        setContent {
+            val content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.BoxWithConstraintsScope.() -> Unit = {}
+            val palette = rememberPalette()
+            val composer = androidx.compose.runtime.currentComposer
+            layer.invoke(null, *layer.parameterTypes.map { type ->
+                when (type) {
+                    Definitions::class.java -> definitions
+                    String::class.java -> "ru"
+                    Palette::class.java -> palette
+                    Modifier::class.java -> Modifier.fillMaxSize()
+                    Engine::class.java -> engine
+                    androidx.compose.runtime.Composer::class.java -> composer
+                    Int::class.javaPrimitiveType -> 0
+                    else -> content
+                }
+            }.toTypedArray())
+        }
+        runOnIdle { definitions.show(listOf("небу")) }
+        waitForDefinition("небу → небо")
+        assertEquals(setOf(FOLDED, YO_CARDS), openedPaths().toSet())
+        assertBackgroundReads("Russian ё card")
+    }
+
     @Test fun timesLastRecordInEachPackagedFile() {
         val assets = RuntimeEnvironment.getApplication().assets
-        val lookup = Class.forName("com.miklushov.wordwisp.ui.DefinitionsKt")
-            .getDeclaredMethod("definitions", AssetManager::class.java, String::class.java, List::class.java)
-            .apply { isAccessible = true }
-        for ((language, path) in listOf("en" to "definitions.bin", "ru" to "ru/definitions.bin")) {
-            val (word, source, text) = GZIPInputStream(assets.open(path)).bufferedReader()
-                .useLines { it.last().split('\t', limit = 3) }
-            assertNotEquals("Last row is a direct lookup", "=", source)
-            F110DefinitionAssetShadow.opens.clear()
-            fun read(): Any {
-                val result = (lookup.invoke(null, assets, language, listOf(word)) as List<*>).single()!!
+        val lookup = definitionLookup()
+        fun time(language: String, path: String, word: String, expected: String, opens: Int) {
+            fun read() {
+                F110DefinitionAssetShadow.opens.clear()
+                val result = (lookup.invoke(null, assets, language, listOf(word), null) as List<*>).single()!!
                 val actual = result.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(result)
-                assertEquals("Last record reached", text, actual)
-                return result
+                assertEquals("Definition for $word", expected, actual)
+                assertEquals("Asset opens for $word", List(opens) { path }, openedPaths())
             }
             val first = measureNanoTime { read() }
             val samples = List(11) { measureNanoTime { read() } }.sorted()
-            assertEquals(List(12) { path }, openedPaths())
             println("F110 JVM $language $word: first=${first / 1e6}ms, median=${samples[5] / 1e6}ms, " +
-                "range=${samples.first() / 1e6}..${samples.last() / 1e6}ms, one open per lookup")
+                "range=${samples.first() / 1e6}..${samples.last() / 1e6}ms, opens per lookup=$opens")
+        }
+        for ((language, path) in listOf("en" to "definitions.bin", "ru" to "ru/definitions.bin")) {
+            val rows = GZIPInputStream(assets.open(path)).bufferedReader().readLines()
+            val (word, _, text) = rows.last { !it.contains("\t=\t") }.split('\t', limit = 3)
+            time(language, path, word, text, 1)
+            val (last, source, lemma) = rows.last().split('\t', limit = 3)
+            if (source == "=") {
+                val (_, origin, definition) = rows.single { it.startsWith("$lemma\t") }.split('\t', limit = 3)
+                assertNotEquals("The lemma must have its own definition", "=", origin)
+                time(language, path, last, definition, 2)
+            }
         }
     }
 
@@ -262,17 +471,18 @@ class F110DefinitionAssetShadow : ShadowArscAssetManager14() {
     fun open(fileName: String, accessMode: Int): InputStream {
         fun original(): InputStream = Shadow.directlyOn(assets, AssetManager::class.java, "open",
             ClassParameter.from(String::class.java, fileName), ClassParameter.from(Int::class.javaPrimitiveType, accessMode))
-        if (fileName != "definitions.bin" && fileName != "ru/definitions.bin") return original()
+        if (fileName != "definitions.bin" && fileName != FOLDED && fileName != YO_CARDS) return original()
 
         val access = AssetAccess(fileName, Thread.currentThread().name, isMainThread())
         opens.add(access)
         val stream = override?.invoke(fileName) ?: original()
         return object : FilterInputStream(stream) {
-            override fun read() = super.read().also { markThread() }
+            override fun read() = super.read().also { markThread(it >= 0) }
             override fun read(buffer: ByteArray, offset: Int, length: Int) =
-                super.read(buffer, offset, length).also { markThread() }
+                super.read(buffer, offset, length).also { markThread(it > 0) }
 
-            private fun markThread() {
+            private fun markThread(read: Boolean) {
+                if (read) access.wasRead.set(true)
                 if (isMainThread()) access.readOnMain.set(true)
             }
         }
@@ -281,11 +491,12 @@ class F110DefinitionAssetShadow : ShadowArscAssetManager14() {
     private fun isMainThread() = Looper.myLooper() == Looper.getMainLooper()
 
     data class AssetAccess(val path: String, val openingThread: String, val openedOnMain: Boolean) {
+        val wasRead = AtomicBoolean()
         val readOnMain = AtomicBoolean()
     }
 
     companion object {
         val opens = ConcurrentLinkedQueue<AssetAccess>()
-        @Volatile var override: ((String) -> InputStream)? = null
+        @Volatile var override: ((String) -> InputStream?)? = null
     }
 }

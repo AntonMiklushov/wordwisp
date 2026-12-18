@@ -311,7 +311,7 @@ class LanguageTest {
         val host = requireNotNull(activity)
         runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
         val prefs: SharedPreferences = host.getSharedPreferences("language-oracle", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().commit())
+        check(prefs.edit().clear().putBoolean("yo", false).commit())
         val engines = listOf("en", "ru").associateWith(host.assets::readEngine)
         val mounted = mutableStateOf(true)
         val today = mutableStateOf(date)

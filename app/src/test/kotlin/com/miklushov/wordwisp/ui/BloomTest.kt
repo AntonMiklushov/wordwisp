@@ -4,7 +4,9 @@ import com.miklushov.wordwisp.engine.Tier
 import android.content.Context
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -14,7 +16,13 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -41,6 +49,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToLong
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +57,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 internal fun BloomRun.msUntilEmpty() = ceil(hp / BloomRules.drainPerSecond(stage.stage, tier) * 1_000).toLong()
 
@@ -163,8 +173,167 @@ class BloomTest {
         assertEquals(dailyStats, readStats())
     }
 
-    private class Clock(@Volatile var now: Long, @Volatile var date: LocalDate)
-    private class Session(val engine: Engine, val clock: Clock, val remount: (Long, LocalDate) -> Unit) {
+    @Test fun bloomHintOpensOnlyTheTappedEmptyCell() = withApp { _ ->
+        openBloomForHints()
+        val before = f101Letters()
+        click("hint")
+        assertEquals("Entering Bloom hint picking must leave the grid unchanged", before, f101Letters())
+        val target = before.entries.first { it.value.isEmpty() }.key
+        tag(target).performTouchInput { click() }
+        waitUntil("Bloom hint opens the tapped cell", 10_000) { f101Letters()[target]?.isNotEmpty() == true }
+        assertEquals("A Bloom hint must open only the tapped cell", setOf(target),
+            f101Letters().filter { (key, letter) -> before[key] != letter }.keys)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun bloomHintChargesHpAndAnimatesTheVisibleBarDown() = withApp { _ ->
+        openBloomForHints()
+        click("hint")
+        val target = f101Letters().entries.first { it.value.isEmpty() }.key
+        val before = hp()
+        val targetHp = before - 0.75 / 4
+        val full = hpFillWidth()
+        val frames = mutableListOf<Int>()
+        mainClock.autoAdvance = false
+        try {
+            tag(target).performTouchInput { click() }
+            waitUntil("Bloom hint must charge the stage-one cost", 10_000) {
+                mainClock.advanceTimeByFrame()
+                frames += hpFillWidth()
+                abs(hp() - targetHp) < .001
+            }
+            repeat(60) {
+                mainClock.advanceTimeByFrame()
+                frames += hpFillWidth()
+            }
+        } finally {
+            mainClock.autoAdvance = true
+        }
+        val lower = frames.last()
+        assertEquals("The visible bar must settle at the paid HP", full * targetHp / before,
+            lower.toDouble(), 3.0)
+        assertTrue("Bloom hint HP must pass through intermediate widths: $frames",
+            frames.distinct().count { it in (lower + 2)..(full - 2) } >= 2)
+        assertTrue("Bloom hint HP must not jump straight to the lower value: $frames",
+            frames.first { it < full - 2 } > lower + 2)
+    }
+
+    @Test fun bloomHintShowsItsHpLossLabel() = withApp { _ ->
+        openBloomForHints()
+        click("hint")
+        val target = f101Letters().entries.first { it.value.isEmpty() }.key
+        mainClock.autoAdvance = false
+        try {
+            tag(target).performTouchInput { click() }
+            waitUntil("The paid stage-one hint shows a −19% HP loss", 10_000) {
+                mainClock.advanceTimeByFrame()
+                onAllNodes(hasText("−19%"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            mainClock.advanceTimeByFrame()
+            onNodeWithText("−19%", useUnmergedTree = true).assertIsDisplayed()
+        } finally {
+            mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun bloomHintPlaysTheHintBeat() = withApp { session ->
+        openBloomForHints()
+        f101RevealHint()
+        waitUntil("Paying for a Bloom hint must emit Beat.Hint", 10_000) {
+            runOnUiThread { mainClock.scheduler.runCurrent() }
+            Beat.Hint in session.beats
+        }
+    }
+
+    @Test fun lowBloomHpCancelsPickingAndDisablesTheHintControl() = withApp { session ->
+        openBloomForHints()
+        val before = f101Letters()
+        click("hint")
+        assertTrue("Affordable Bloom hint must make an empty cell actionable", f101Cells().any { hasClickAction().matches(it) })
+        val beforeDrain = session.beats.size
+        moveClock(session.clock, session.clock.now + 93_750)
+        waitUntil("Bloom drains to the stage-one hint cost", 10_000) { hp() <= .1875 }
+        tag("hint").assertIsNotEnabled()
+        tag("hint").performTouchInput { click() }
+        tag(before.keys.first()).performTouchInput { click() }
+        assertEquals("A disabled Bloom hint must spend no HP and reveal no letter", before, f101Letters())
+        assertEquals(.1875, hp(), .0001)
+        assertTrue("Low HP must cancel picking", f101Cells().none { hasClickAction().matches(it) })
+        assertEquals("Crossing 20% cancels picking silently and warns once", listOf(Beat.Warn), session.beats.drop(beforeDrain))
+    }
+
+    @Test fun expiryDoesNotWarnOnFadingBoard() = withApp { session ->
+        openBloomForHints()
+        val before = session.beats.size
+        moveClock(session.clock, session.clock.now + 151_000)
+        await("bloom-result")
+        waitForIdle()
+        val beats = session.beats.drop(before)
+        assertTrue("Expected expiry: $beats", Beat.End in beats)
+        assertFalse("Warning after expiry: $beats", Beat.Warn in beats.dropWhile { it != Beat.End })
+    }
+
+    @Test fun rapidCrossingsKeepAllThreeWarningsSpacedBeforeEnd() = withApp { session ->
+        openBloomForHints()
+        val start = session.clock.now
+        val before = session.beats.size
+        mainClock.autoAdvance = false
+        try {
+            // Jump through 20% and 10%, then cross 5% before the second warning.
+            session.clock.now = start + 121_000
+            mainClock.advanceTimeBy(80)
+            assertEquals("First band only", listOf(Beat.Warn), session.beats.drop(before))
+            session.clock.now = start + 136_000
+            mainClock.advanceTimeBy(80)
+            assertTrue("Still alive below 5%", hp() in 0.001..0.05)
+            mainClock.advanceTimeBy(800)
+            assertEquals("One per crossed band", List(3) { Beat.Warn }, session.beats.drop(before))
+            assertTrue("Warnings must be spaced: ${session.warnings}", session.warnings.zipWithNext().all { (a, b) -> b > a })
+        } finally { mainClock.autoAdvance = true }
+        moveClock(session.clock, start + 151_000)
+        await("bloom-result")
+        waitForIdle()
+        assertEquals("No replay at expiry", List(3) { Beat.Warn } + Beat.End,
+            session.beats.drop(before).filter { it == Beat.Warn || it == Beat.End })
+    }
+
+    @Test fun lowBandsWarnOnceEachWithoutRepeatingWithinABand() = withApp { session ->
+        openBloomForHints()
+        val start = session.clock.now
+        val beforeDrain = session.beats.size
+        for (seconds in listOf(91, 92, 121, 122, 136, 137)) {
+            moveClock(session.clock, start + seconds * 1000L)
+            waitUntil("HP after $seconds seconds", 10_000) { abs(hp() - (.5 - seconds / 300.0)) < .001 }
+            waitForIdle()
+        }
+        assertEquals("20%, 10%, 5%", List(3) { Beat.Warn }, session.beats.drop(beforeDrain))
+    }
+
+    private fun ComposeUiTest.openBloomForHints() {
+        click("mode:bloom")
+        awaitBoard()
+        waitForIdle()
+        assertTrue("Bloom must expose the shared question-mark control", exists("hint"))
+    }
+
+    private fun ComposeUiTest.hpFillWidth(): Int {
+        val image = tag("hp").captureToImage().toPixelMap()
+        val y = image.height / 2
+        val ink = image[8, y]
+        return (8 until image.width).first { image[it, y] != ink }
+    }
+
+    private class Clock(start: Long, @Volatile var date: LocalDate) {
+        private val time = mutableStateOf(start)
+        var now: Long
+            get() = time.value
+            set(value) { time.value = value }
+    }
+    private class Session(
+        val engine: Engine, val clock: Clock, val beats: List<Beat>, val warnings: List<Long>,
+        val remount: (Long, LocalDate) -> Unit,
+    ) {
         fun restart(now: Long, date: LocalDate = clock.date) = remount(now, date)
     }
 
@@ -178,10 +347,18 @@ class BloomTest {
             val engine = Engine(asset("lexicon"), asset("certified"))
             val mounted = mutableStateOf(true)
             val clock = Clock(bloomLaunchDate.noonMillis(), bloomLaunchDate)
-            setContent {
-                if (mounted.value) App(engine = engine, prefs = prefs, today = { clock.date }, now = { clock.now })
+            val beats = java.util.concurrent.CopyOnWriteArrayList<Beat>()
+            val warnings = mutableListOf<Long>()
+            val record: (Beat, Int) -> Unit = { beat, _ ->
+                if (beat == Beat.Warn) warnings.add(mainClock.currentTime)
+                beats.add(beat)
             }
-            test(Session(engine, clock) { next, date ->
+            setContent {
+                CompositionLocalProvider(LocalFeedback provides record) {
+                    if (mounted.value) App(engine = engine, prefs = prefs, today = { clock.date }, now = { clock.now })
+                }
+            }
+            test(Session(engine, clock, beats, warnings) { next, date ->
                 runOnIdle { mounted.value = false }
                 waitForIdle()
                 runOnIdle { clock.now = next; clock.date = date; mounted.value = true }
@@ -300,7 +477,6 @@ class BloomTest {
             (if (allowLowerHp) delta < .001 else abs(delta) < .001) && text("score") == expected.score.toString() &&
                 number(expected.stage.stage).containsMatchIn(text("stage"))
         }
-        tag("hint").assertDoesNotExist()
         val shown = expected.solved.flatMap { expected.stage.words[it].cells() }.toSet()
         assertBoard(expected.stage.words, expected.stage.wheel, shown)
     }

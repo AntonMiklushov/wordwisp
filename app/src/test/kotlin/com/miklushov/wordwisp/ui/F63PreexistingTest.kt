@@ -43,7 +43,7 @@ class F63PreexistingTest {
     private val bloom get() = app.getSharedPreferences("wordwisp-bloom", Context.MODE_PRIVATE)
 
     @Before fun returningPlayer() {
-        check(prefs.edit().putString(LANGUAGE_KEY, "en").putBoolean("tutorial-done", true)
+        check(prefs.edit().putBoolean("yo", false).putString(LANGUAGE_KEY, "en").putBoolean("tutorial-done", true)
             .putBoolean("sound", false).putBoolean("haptics", false).commit())
     }
 

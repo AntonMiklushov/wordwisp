@@ -7,6 +7,7 @@ from urllib.request import urlopen
 from build import INPUT_SHA, build
 from ngrams import DATA, aggregate
 from quality import NOUNS_SHA, NOUNS_URL, SUBTITLES_SHA, SUBTITLES_URL, file_sha
+import yo
 
 URLS = {
     "opencorpora.whl": "https://files.pythonhosted.org/packages/3a/79/bea0021eeb7eeefde22ef9e96badf174068a2dd20264b9a378f2be1cdd9e/pymorphy2_dicts_ru-2.4.417127.4579844-py2.py3-none-any.whl",
@@ -41,6 +42,7 @@ def main():
             aggregate(part)
         paths = [DATA / f"counts-{part}.tsv.gz" for part in (0, 1)]
     build(paths)
+    yo.main()
 
 
 if __name__ == "__main__":
