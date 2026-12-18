@@ -75,12 +75,15 @@ class F162NoticesFileOracleTest {
             baseEntry.take(2))
         assertEquals("Excluded span holds only the entry: title, URL, copyright, 3 licence lines", 6, baseEntry.size)
         assertEquals("Excluded span in NOTICES.txt must be the same size", 6, fontEntry(asset.readLines()).size)
-        val expected = tokens(base)
+        val definitions = "The Russian file ru/definitions.bin is distributed under CC BY-SA 4.0."
+        val expected = tokens(base
+            .replaceFirst("from these sources.", "from these sources. The optional Russian dictionary distinguishes е and ё.")
+            .replaceFirst(definitions, "$definitions The Russian file ru/yo-definitions.bin is distributed under CC BY-SA 4.0."))
         val actual = tokens(asset.readText())
         val firstDifference = expected.zip(actual).indexOfFirst { (before, after) -> before != after }
         assertEquals("First differing token (zero-based)", -1, firstDifference)
         assertEquals("Token count", expected.size, actual.size)
-        println("${actual.size} licence tokens match 0904164 in order")
+        println("${actual.size} licence tokens match 0904164 plus the ё notices in order")
     }
 
     @Test fun fontEntryIsExactlyPinnedGolosText() = assertEquals(GolosPin.noticeEntry, fontEntry(asset.readLines()))
