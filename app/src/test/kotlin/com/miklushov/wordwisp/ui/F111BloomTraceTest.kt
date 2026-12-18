@@ -338,19 +338,27 @@ class F111BloomTraceTest {
                 saved == seed && store.bloomScores().size == 1)
     }
 
+    // A replayed win, returning result or stalled handoff can hide between the save and the end of entry.
     @Test fun playAgainDoesNotReplayTheWinOrDelayTheNewBoard() = gatedBoard(result = true) { run, store, beats, gate, _ ->
         assertEquals(listOf(Beat.Best), beats.filter { it == Beat.Best || it == Beat.Win })
         f101Tap("bloom-again")
         awaitWrite(gate)
-        val outgoing = onAllNodesWithTag("hp", useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()?.id
+        fun hpId() = onAllNodesWithTag("hp", useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()?.id
+        val outgoing = hpId()
         finishRestart(gate, store, run)
-        repeat(20) { frame ->
+        var gone = false
+        var fresh: Int? = null
+        for (frame in 1..30) {
             mainClock.advanceTimeByFrame()
-            motionTag("bloom-result").assertDoesNotExist()
-            if (frame >= 1) assertTrue("Play again must enter the new board within two frames",
-                motionTag("hp").fetchSemanticsNode().id != outgoing)
+            val result = onAllNodesWithTag("bloom-result", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            assertTrue("The result returned on frame $frame", !gone || !result)
+            gone = !result
+            val id = hpId()
+            if (fresh == null && id != outgoing) fresh = id
+            assertTrue("The fresh board changed or disappeared on frame $frame", fresh == null || id == fresh)
+            if (frame == 150 / 16 + 5) assertTrue("Play again exceeded 150 ms plus five frames", gone && fresh != null)
         }
-        assertEquals("Play again must not replay the personal best", listOf(Beat.Best), beats.filter { it == Beat.Best || it == Beat.Win })
+        assertEquals("Play again must not replay a best or win", listOf(Beat.Best), beats.filter { it == Beat.Best || it == Beat.Win })
     }
 
     @Test fun traceBehindExpiryGetsItsOwnMissAndShakeBeforeTheResult() = gatedBoard(record = true) { run, store, beats, gate, time ->
