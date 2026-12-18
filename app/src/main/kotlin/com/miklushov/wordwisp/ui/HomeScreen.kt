@@ -3,9 +3,16 @@ package com.miklushov.wordwisp.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,18 +23,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,32 +71,39 @@ private data class DailyPreview(val cells: Set<Cell>, val filled: Set<Cell>)
 internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, palette: Palette,
                         solved: (Int) -> Boolean, difficulty: Tier, slider: Animatable<Float, AnimationVector1D>,
                         choose: (Tier) -> Unit, open: (String) -> Unit) {
-    val day = date.dailyIndex()
-    val key = (if (date < launchDate) "preview:" else "daily:") + dailyId(day, difficulty)
+    val today = date.dailyIndex()
+    var picked by remember(date) { mutableIntStateOf(today) }
+    // Read once: the loader must save under the key of the day it makes.
+    val day = picked
+    val kind = dailyKind(day, date)
+    val replay = kind == "replay"
+    val key = "$kind:" + dailyId(day, difficulty)
     // What is stored shows in the first frame; only a puzzle not made yet is waited for, and only for the silhouette.
     val level by key(engine, store, key) {
         load(Unit, Dispatchers.Default, initial = remember { store.level(key) }) {
             store.daily(engine, difficulty, day, key)
         }
     }
+    // A finished replay starts over, so its card shows neither its time nor its letters.
+    val result = remember(store, key) { store.result(key) }
     val daily = level?.getOrNull()?.let { board ->
         remember(board, store, key) {
             val words = board.words.map { it.cells() }
             val cells = words.flatten().toSet()
             val progress = store.progress(key, board)
             val found = progress.revealed - board.reveal.toSet()
-            DailyPreview(cells, if (store.result(key) != null) cells
+            DailyPreview(cells, if (store.result(key) != null) { if (replay) emptySet() else cells }
                 else found + words.filter { progress.revealed.containsAll(it) }.flatten())
         }
     }
-    val result = remember(store, key) { store.result(key) }
-    // Every solve time the card of this day can show, so that its row can reserve the widest.
+    // Every solve time the card of today can show, so that its button can reserve the widest.
     val times = remember(store, date) {
-        Tier.entries.mapNotNull { store.result(key.substringBefore(':') + ":" + dailyId(day, it))?.seconds?.minutesSeconds() }
+        val counted = if (date < launchDate) "preview:" else "daily:"
+        Tier.entries.mapNotNull { store.result(counted + dailyId(today, it))?.seconds?.minutesSeconds() }
     }
     val status = when {
-        result != null -> stringResource(R.string.solved_time, result.seconds.minutesSeconds())
-        remember(store, key) { store.started(key) } -> stringResource(R.string.continue_game)
+        result != null && !replay -> stringResource(R.string.solved_time, result.seconds.minutesSeconds())
+        result == null && remember(store, key) { store.started(key) } -> stringResource(R.string.continue_game)
         else -> stringResource(R.string.play)
     }
     val best = remember(store, difficulty) { store.bloomScores(difficulty).firstOrNull()?.score }
@@ -97,48 +112,85 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
     LaunchedEffect(entrance) { entrance.animateTo(1f, tween(240, easing = LinearEasing)) }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("home-screen"), contentAlignment = Alignment.TopCenter) {
         val wide = maxWidth >= 600.dp
-        val hero: @Composable (Modifier) -> Unit = { modifier ->
+        val viewport = maxHeight
+        // Null: the silhouette takes the height that is left.
+        val hero: @Composable (Modifier, Dp?) -> Unit = { modifier, preview ->
             Box(modifier.testTag("daily-card").tileEnter(entrance, 0f)) {
-                DailyCard(day, key, daily, status, times, if (wide) minOf(236.dp, this@BoxWithConstraints.maxHeight * .35f) else 164.dp, palette, dark, solved) { open("daily") }
+                DailyCard(day, daily, status, times, preview, palette, dark, { dailyKind(it, date) == "replay" },
+                    { colors, oneRow -> WeekPicker(today, day, colors, solved, oneRow) { chosen -> picked = chosen } }) { open("day:$day") }
             }
         }
-        val modes: @Composable (Modifier) -> Unit = { modifier ->
+        val tiles: @Composable (Modifier, Dp) -> Unit = { modifier, floor ->
             val index = store.endlessIndex(difficulty)
-            Column(modifier, Arrangement.spacedBy(16.dp)) {
-                Row(Modifier.height(IntrinsicSize.Max).tileEnter(entrance, .1f), Arrangement.spacedBy(12.dp)) {
-                    ModeTile("endless", R.string.endless, stringResource(R.string.home_level, index + 1), palette, dark,
-                        Modifier.weight(1f)) { open("endless:${difficulty.name}:$index") }
-                    ModeTile("bloom", R.string.bloom, best?.let { stringResource(R.string.home_best, it) }, palette, dark,
-                        Modifier.weight(1f)) { open("bloom") }
-                }
-                DifficultySlider(difficulty, slider, palette, dark, Modifier.tileEnter(entrance, .22f), choose)
+            Row(modifier.tileEnter(entrance, .1f), Arrangement.spacedBy(12.dp)) {
+                ModeTile("endless", R.string.endless, stringResource(R.string.home_level, index + 1), palette, dark,
+                    Modifier.weight(1f).heightIn(min = floor)) { open("endless:${difficulty.name}:$index") }
+                ModeTile("bloom", R.string.bloom, best?.let { stringResource(R.string.home_best, it) }, palette, dark,
+                    Modifier.weight(1f).heightIn(min = floor)) { open("bloom") }
             }
+        }
+        val choice: @Composable () -> Unit = {
+            DifficultySlider(difficulty, slider, palette, dark, Modifier.tileEnter(entrance, .22f), choose)
         }
         val utilities: @Composable () -> Unit = {
             Utilities(palette, Modifier.tileEnter(entrance, .34f), open)
         }
-        Column(Modifier.widthIn(max = 1080.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .heightIn(min = this@BoxWithConstraints.maxHeight).padding(horizontal = if (wide) 32.dp else 22.dp, vertical = if (wide) 38.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        val header: @Composable () -> Unit = {
             Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 HomeGlyph("mark", if (dark) palette.accent else palette.strong, Modifier.size(32.dp))
                 Label(stringResource(R.string.wordmark), 31, palette.ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, 31.sp))
             }
-            if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                hero(Modifier.weight(1f))
+        }
+        val page = Modifier.widthIn(max = 1080.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+        if (wide) Column(page.heightIn(min = viewport).padding(horizontal = 32.dp, vertical = 38.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            header()
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                hero(Modifier.weight(1f), minOf(236.dp, viewport * .35f))
                 Column(Modifier.weight(1f), Arrangement.spacedBy(16.dp)) {
-                    modes(Modifier.fillMaxWidth())
+                    tiles(Modifier.height(IntrinsicSize.Max), TILE_HEIGHT)
+                    choice()
                     utilities()
                 }
-            } else {
-                hero(Modifier.fillMaxWidth())
-                modes(Modifier.fillMaxWidth())
-                Spacer(Modifier.weight(1f))
-                utilities()
+            }
+        } else Layout({
+            header()
+            hero(Modifier.fillMaxWidth(), null)
+            tiles(Modifier, TILE_FLOOR)
+            choice()
+            utilities()
+        }, page.padding(horizontal = 22.dp, vertical = 12.dp)) { (top, card, modes, stops, bottom), constraints ->
+            val free = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+            val gap = 16.dp.roundToPx()
+            val head = top.measure(free)
+            val slider = stops.measure(free)
+            val row = bottom.measure(free)
+            val screen = (viewport - 24.dp).roundToPx()
+            // What the card and the mode tiles share.
+            val room = screen - head.height - slider.height - row.height - 4 * gap
+            val floor = modes.maxIntrinsicHeight(constraints.maxWidth)
+            // The card reads its share from the height limit, less what the tiles cannot give up.
+            val hero = card.measure(free.copy(maxHeight =
+                (ROOM + room - (floor - TILE_FLOOR.roundToPx())).coerceAtLeast(0)))
+            val tile = (room - hero.height).coerceAtMost(TILE_HEIGHT.roundToPx()).coerceAtLeast(floor)
+            val pair = modes.measure(Constraints.fixed(constraints.maxWidth, tile))
+            val height = maxOf(screen, head.height + hero.height + tile + slider.height + row.height + 4 * gap)
+            layout(constraints.maxWidth, height) {
+                var y = 0
+                for (part in listOf(head, hero, pair, slider)) {
+                    part.placeRelative(0, y)
+                    y += part.height + gap
+                }
+                row.placeRelative(0, height - row.height)
             }
         }
     }
 }
+
+private val TILE_HEIGHT = 168.dp
+private val TILE_FLOOR = 136.dp
+// Added to a height limit so that a card larger than its share is still measured in full.
+private const val ROOM = 10_000
 
 private fun Modifier.tileEnter(entrance: Animatable<Float, *>, delay: Float) = graphicsLayer {
     alpha = ((entrance.value - delay) / .66f).coerceIn(0f, 1f)
@@ -146,48 +198,52 @@ private fun Modifier.tileEnter(entrance: Animatable<Float, *>, delay: Float) = g
 }
 
 @Composable
-private fun HomeRow(modifier: Modifier = Modifier, arrangement: Arrangement.Horizontal = Arrangement.SpaceBetween,
-                    lastWidth: Int = 0, content: @Composable () -> Unit) {
-    Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
-        val children = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-        val width = constraints.maxWidth
-        val gap = 8.dp.roundToPx()
-        val gaps = gap * children.lastIndex
-        val reserved = maxOf(lastWidth - children.last().width, 0)
-        val stacked = children.sumOf { it.width } + reserved + gaps > width
-        val height = constraints.constrainHeight(if (stacked) children.sumOf { it.height } + gaps
-            else children.maxOf { it.height })
-        layout(width, height) {
-            if (stacked) {
-                var top = 0
-                for (child in children) {
-                    child.placeRelative(0, top)
-                    top += child.height + gap
+private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List<String>, preview: Dp?, p: Palette, dark: Boolean,
+                      replay: (Int) -> Boolean, picker: @Composable (DayColors, Boolean) -> Unit, play: () -> Unit) {
+    val ink = if (dark) p.ink else p.onAccent
+    val surface = if (dark) lerp(p.surface, p.accent, .19f) else p.accent
+    val start by rememberUpdatedState(play)
+    val feedback by rememberUpdatedState(rememberFeedback())
+    // Touch only, so TalkBack meets one Play action, the pill. The whole card gives way under the finger.
+    val interaction = remember { MutableInteractionSource() }
+    var taps by remember { mutableIntStateOf(0) }
+    val tap = Modifier.pointerInput(Unit) {
+        detectTapGestures(onPress = {
+            val press = PressInteraction.Press(it)
+            interaction.emit(press)
+            interaction.emit(if (tryAwaitRelease()) PressInteraction.Release(press) else PressInteraction.Cancel(press))
+        }) { taps++; feedback(Beat.Tap, 0); start() }
+    }
+    val note = stringResource(R.string.replay_note).replaceFirstChar(Char::lowercase)
+    val names = (0..6).map { weekday(it, DateTextStyle.FULL_STANDALONE) }
+    val longest = names.maxBy { it.length } + " · " + note
+    val oneLine = LocalDensity.current.fontScale <= 1f
+    val line: @Composable (String, Modifier) -> Unit = { text, modifier ->
+        Label(text, 15, ink.copy(alpha = .87f), modifier, multiline = !oneLine,
+            autoSize = if (oneLine) TextAutoSize.StepBased(11.sp, 15.sp) else null)
+    }
+    Layout({
+        val side = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+        Crossfade(day, tap.then(side).testTag("daily-title"), tween(145)) { shown ->
+            Column(Modifier.fillMaxWidth()) {
+                val number = stringResource(R.string.daily_number, shown + 1)
+                Box {
+                    // Holds the line's height at full size, so a shrunk number moves nothing below it.
+                    Label(number, 34, ink, Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {}, bold = true)
+                    Label(number, 34, ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, 34.sp))
                 }
-            } else {
-                val widths = IntArray(children.size) { children[it].width }
-                val positions = IntArray(children.size)
-                with(arrangement) { arrange(width, widths, layoutDirection, positions) }
-                children.forEachIndexed { index, child ->
-                    child.place(positions[index], Alignment.CenterVertically.align(child.height, height))
+                val name = weekday(shown, DateTextStyle.FULL_STANDALONE)
+                Box {
+                    // Holds the line's height for every day, while a long note shrinks or, with larger text, wraps.
+                    Label(if (oneLine) name else longest, 15, ink,
+                        Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {}, multiline = !oneLine)
+                    line(if (replay(shown)) "$name · $note" else name, Modifier)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun DailyCard(day: Int, key: String, data: DailyPreview?, status: String, times: List<String>, preview: Dp, p: Palette, dark: Boolean,
-                      solved: (Int) -> Boolean, play: () -> Unit) {
-    val ink = if (dark) p.ink else p.onAccent
-    val surface = if (dark) lerp(p.surface, p.accent, .19f) else p.accent
-    Column(Modifier.fillMaxWidth().menuClick("daily", onClick = play)
-        .background(surface, RoundedCornerShape(28.dp)).padding(20.dp)) {
-        Label(stringResource(R.string.daily_number, day + 1), 34, ink, bold = true, multiline = true)
-        Label(weekday(day, DateTextStyle.FULL_STANDALONE), 15, ink.copy(alpha = .87f), multiline = true)
         // The old silhouette fades out while the new one fades in, whether it was waited for or stored.
         val previewDescription = stringResource(R.string.daily_preview)
-        Crossfade(data, Modifier.fillMaxWidth().height(preview).testTag("daily-preview")
+        Crossfade(data, tap.then(side).testTag("daily-preview")
             .semantics { contentDescription = previewDescription }, tween(145)) { shown ->
             Canvas(Modifier.fillMaxSize()) {
                 drawGridPreview(shown?.cells.orEmpty(), ink, 35.dp.toPx(), .61f) { cell, _ ->
@@ -195,50 +251,115 @@ private fun DailyCard(day: Int, key: String, data: DailyPreview?, status: String
                 }
             }
         }
-        // The row wraps for the widest status or not at all, so a tier change never moves the card.
+        // The button keeps its place for the widest status, so a tier change never moves the card.
         val measurer = rememberTextMeasurer()
         val pillStyle = TextStyle(fontFamily = appFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        val widest = ((times + "59:59").map { stringResource(R.string.solved_time, it) } +
+        // The widest part that cannot wrap: a solve time may go to a second line.
+        val widest = ((times + "59:59") + stringResource(R.string.solved_time, "").trim() +
             stringResource(R.string.continue_game) + stringResource(R.string.play))
             .maxOf { measurer.measure(it, pillStyle).size.width } +
-            with(LocalDensity.current) { 32.dp.roundToPx() }
-        HomeRow(Modifier.heightIn(min = 48.dp), lastWidth = widest) {
-            Row(Modifier.testTag("week"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(7) { offset ->
-                    val index = day - day % 7 + offset
-                    val todaySolved = index == day && solved(index)
-                    val state = when {
-                        index == day -> R.string.today
-                        index > day -> R.string.upcoming
-                        solved(index) -> R.string.solved_state
-                        else -> R.string.missed
-                    }
-                    val dayLabel = weekday(index)
-                    val dayStatus = if (todaySolved) stringResource(state) + ", " + stringResource(R.string.solved_state)
-                        else stringResource(state)
-                    Canvas(Modifier.size(12.dp).semantics {
-                        contentDescription = dayLabel
-                        stateDescription = dayStatus
-                    }) {
-                        val radius = size.minDimension / 2
-                        when (state) {
-                            R.string.solved_state -> drawCircle(ink, radius * .73f)
-                            R.string.today -> {
-                                // Solved today: the solved dot's fill, inside a ring moved out to stay apart.
-                                val ring = if (todaySolved) 1.dp.toPx() else 1.5.dp.toPx()
-                                drawCircle(ink, radius - if (todaySolved) ring / 2 else 1.dp.toPx(), style = Stroke(ring))
-                                drawCircle(ink, radius * if (todaySolved) .73f else .33f)
-                            }
-                            R.string.missed -> drawCircle(ink.copy(alpha = .52f), radius * .62f, style = Stroke(1.dp.toPx()))
-                            else -> drawCircle(ink.copy(alpha = .25f), radius * .63f)
-                        }
+            with(LocalDensity.current) { 24.dp.roundToPx() }
+        // Every status the pill can show; stacked invisibly, they hold its width and height for all of them.
+        val statuses = (times + "59:59").map { stringResource(R.string.solved_time, it) } +
+            stringResource(R.string.continue_game) + stringResource(R.string.play)
+        val description = stringResource(R.string.daily,
+            stringResource(R.string.daily_title, day + 1, weekday(day))) + ", " + status
+        // Narrower than the text above it: seven 48 dp days fit one row from 411 dp on.
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+            val oneRow = maxWidth >= DAY_SIZE * 7
+            val room = maxWidth - DAY_SIZE * 3 - 8.dp - 6.dp
+            val beside = !oneRow && with(LocalDensity.current) { widest <= room.roundToPx() }
+            val pill: @Composable (Modifier) -> Unit = { modifier ->
+                val limit = if (beside) room else maxWidth
+                Box(modifier.padding(end = 6.dp).widthIn(max = limit)
+                    .menuClick("daily", onClick = play).background(ink, CircleShape)
+                    .semantics { contentDescription = description }.padding(horizontal = 12.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center) {
+                    for (text in statuses) Label(text, 14, surface, Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {},
+                        bold = true, multiline = true, autoSize = WholeWords(14), textAlign = TextAlign.Center)
+                    Crossfade(status, animationSpec = tween(145)) { text ->
+                        Label(text, 14, surface, bold = true, multiline = true, autoSize = WholeWords(14),
+                            textAlign = TextAlign.Center)
                     }
                 }
             }
-            Crossfade(status, animationSpec = tween(145)) { text ->
-                Label(text, 14, surface, Modifier.background(ink, CircleShape)
-                    .padding(horizontal = 16.dp, vertical = 10.dp), bold = true, multiline = true)
+            val colors = DayColors(ink, surface)
+            if (beside) Box(Modifier.fillMaxWidth()) {
+                picker(colors, oneRow)
+                pill(Modifier.align(Alignment.BottomEnd))
+            } else Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                picker(colors, oneRow)
+                pill(Modifier.align(Alignment.End))
             }
+        }
+    }, Modifier.fillMaxWidth().pressScale(interaction, taps).background(surface, RoundedCornerShape(28.dp)).padding(vertical = 20.dp)) { (title, grid, bottom), constraints ->
+        val free = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+        val top = title.measure(free)
+        val low = bottom.measure(free)
+        val height = preview?.roundToPx() ?: run {
+            // Full tiles first; below 110 dp the tiles give way, then the silhouette again.
+            val left = constraints.maxHeight - ROOM - top.height - low.height
+            (left - TILE_HEIGHT.roundToPx()).coerceAtLeast(minOf(110.dp.roundToPx(), left - TILE_FLOOR.roundToPx()))
+                .coerceIn(72.dp.roundToPx(), 164.dp.roundToPx())
+        }
+        val middle = grid.measure(Constraints.fixed(constraints.maxWidth, height))
+        layout(constraints.maxWidth, top.height + height + low.height) {
+            top.placeRelative(0, 0)
+            middle.placeRelative(0, top.height)
+            low.placeRelative(0, top.height + height)
+        }
+    }
+}
+
+private val DAY_SIZE = 48.dp
+
+private class DayColors(val ink: Color, val surface: Color)
+
+/** The one day picker: this week's days, up to today. Today is outlined, the picked day filled. */
+@Composable
+private fun WeekPicker(today: Int, picked: Int, colors: DayColors, solved: (Int) -> Boolean, oneRow: Boolean, pick: (Int) -> Unit) {
+    val columns = if (oneRow) 7 else 4
+    Column(Modifier.testTag("week")) {
+        for (row in (today - today % 7 until today - today % 7 + 7).chunked(columns)) {
+            Row { for (index in row) Day(index, today, index == picked, colors, solved) { pick(index) } }
+        }
+    }
+}
+
+@Composable
+private fun Day(index: Int, today: Int, picked: Boolean, colors: DayColors, solved: (Int) -> Boolean, pick: () -> Unit) {
+    val future = index > today
+    val done = !future && solved(index)
+    val state = when {
+        index == today -> stringResource(R.string.today) +
+            if (done) ", " + stringResource(R.string.solved_state) else ""
+        future -> stringResource(R.string.upcoming)
+        done -> stringResource(R.string.solved_state)
+        else -> stringResource(R.string.missed)
+    }
+    val name = weekday(index, DateTextStyle.FULL_STANDALONE)
+    val fill by animateColorAsState(if (picked) colors.ink else colors.ink.copy(alpha = 0f), tween(145))
+    val text by animateColorAsState(if (picked) colors.surface else colors.ink.copy(alpha = if (future) .35f else 1f), tween(145))
+    Column(Modifier.size(DAY_SIZE).menuClick("day:$index", enabled = !future, onClick = pick)
+        .semantics {
+            contentDescription = name
+            stateDescription = state
+            selected = picked
+        }
+        .drawBehind {
+            // Today's fill stays inside its outline, so that the two show at once.
+            val outer = 2.dp.toPx()
+            val inner = if (index == today) 5.dp.toPx() else outer
+            val radius = CornerRadius(12.dp.toPx())
+            drawRoundRect(fill, Offset(inner, inner), Size(size.width - 2 * inner, size.height - 2 * inner), radius)
+            if (index == today) drawRoundRect(colors.ink, Offset(outer, outer),
+                Size(size.width - 2 * outer, size.height - 2 * outer), radius, style = Stroke(2.dp.toPx()))
+        }.padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Label(weekday(index), 14, text, Modifier.weight(1f).wrapContentHeight(), bold = true, autoSize = WholeWords(14))
+        Canvas(Modifier.size(6.dp)) {
+            // Solved: a dot; not solved: a ring; a day still to come has no mark.
+            if (done) drawCircle(text) else if (!future) drawCircle(text, style = Stroke(1.dp.toPx()))
         }
     }
 }
@@ -268,10 +389,14 @@ internal fun DrawScope.drawGridPreview(
 @Composable
 private fun ModeTile(name: String, label: Int, detail: String?, p: Palette, dark: Boolean, modifier: Modifier,
                      open: () -> Unit) {
-    Column(modifier.fillMaxHeight().heightIn(min = 168.dp).menuClick("mode:$name", onClick = open)
-        .background(p.tileSurface(dark), RoundedCornerShape(26.dp)).padding(horizontal = 14.dp, vertical = 16.dp),
-        Arrangement.SpaceBetween) {
-        HomeGlyph(name, p.tileGlyph(dark), Modifier.size(60.dp))
+    Column(modifier.fillMaxHeight().menuClick("mode:$name", onClick = open)
+        .background(p.tileSurface(dark), RoundedCornerShape(26.dp)).padding(horizontal = 14.dp, vertical = 16.dp)) {
+        // A tight tile gives up glyph size, never its words.
+        val glyph = p.tileGlyph(dark)
+        Spacer(Modifier.weight(1f).width(60.dp).heightIn(min = 32.dp).drawBehind {
+            val side = minOf(size.width, size.height)
+            inset(0f, 0f, size.width - side, size.height - side) { drawGlyph(name, glyph) }
+        })
         Column(Modifier.padding(top = 8.dp)) {
             Label(stringResource(label), 20, p.ink, bold = true, multiline = true, autoSize = WholeWords(20))
             Crossfade(detail, animationSpec = tween(145)) {

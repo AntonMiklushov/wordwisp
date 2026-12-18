@@ -33,6 +33,7 @@
     <string name="upcoming">предстоит</string>
     <string name="solved_state">решено</string>
     <string name="missed">пропущено</string>
+    <string name="replay_note">Не идёт в статистику</string>
     <string name="daily_preview">Контур дейлика</string>
     <string name="home_best">рекорд %1$d</string>
     <string name="archive_started">Начато</string>

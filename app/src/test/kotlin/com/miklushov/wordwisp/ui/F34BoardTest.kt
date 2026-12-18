@@ -125,4 +125,30 @@ class F34BoardTest {
         }
         mainClock.autoAdvance = true
     }
+
+    @Test fun yoOnGeneratesFoldedReplay() = replay(false)
+    @Test fun yoOnReplaysWithoutChangingDaily() = replay(true)
+
+    private fun replay(saved: Boolean) = f101Window { prefs ->
+        prefs.edit().putString(LANGUAGE_KEY, "ru").putBoolean("yo", true).apply()
+        val store = ProgressStore(prefs, "ru")
+        val board = ru.daily(Tier.MEDIUM, 9)
+        if (saved) store.rememberLevel("daily:9", board)
+        fun daily() = prefs.all.filterKeys { it.endsWith(":daily:9") }
+        val before = daily()
+        val mounted = Mounted()
+        setContent { mounted.watch(); App(prefs, today = { dailyDate(12) }) { Result.success(ru) } }
+        f101Tap("day:9")
+        f101Tap("daily")
+        await34("game")
+        runOnIdle {
+            assertEquals(board, mounted.level())
+            assertFalse(mounted.engine().yo)
+        }
+        assertEquals(board, store.level("replay:9"))
+        assertTrue(prefs.raw("replay:9").length() <= 11)
+        f101RevealHint()
+        assertEquals(1, store.progress("replay:9", board).hinted.size)
+        assertEquals(before, daily())
+    }
 }
