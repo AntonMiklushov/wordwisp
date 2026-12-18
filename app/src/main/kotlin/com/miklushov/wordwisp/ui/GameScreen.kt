@@ -248,14 +248,15 @@ internal fun App(
                     when (page) {
                         "language" -> LanguagePicker(palette, ::chooseLanguage)
                         "tutorial" -> WithEngine(engineResult, R.string.puzzles_unavailable) { TutorialScreen(it, palette, closeTutorial) }
-                        "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> HomeScreen(engine, store, date, palette, solved = store::hasDailyResult, difficulty = difficulty,
+                        // The day Home is drawn with: a tap compares with it, even when a date change has already set `date`.
+                        "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> val drawn = date; HomeScreen(engine, store, drawn, palette, solved = store::hasDailyResult, difficulty = difficulty,
                             slider = slider, choose = { store.saveDifficulty(it); difficulty = it }) { destination ->
                             val picked = destination.removePrefix("day:").toIntOrNull()
                             val launch = today()
                             when {
                                 picked == null -> open(destination)
                                 // Home shows another date: nothing opens, it picks today again.
-                                launch != date -> date = launch
+                                launch != drawn -> date = launch
                                 else -> {
                                     val kind = dailyKind(picked, launch)
                                     val route = "$kind:${dailyId(picked, difficulty)}"
