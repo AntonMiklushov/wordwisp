@@ -69,7 +69,7 @@ class F62PagesFinalTest {
 
     @Test fun settingsCycleAndSurviveActivityRecreation() = runEmptyComposeUiTest {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").putBoolean("sound", false).commit())
+        check(prefs.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, "en").putBoolean("sound", false).commit())
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("settings")
             await("settings-screen")
@@ -320,7 +320,7 @@ class F62PagesFinalTest {
         val host = requireNotNull(activity)
         runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
         val prefs = host.getSharedPreferences("f62", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putString(LANGUAGE_KEY, language).commit())
+        check(prefs.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, language).commit())
         val store = ProgressStore(prefs, language)
         store.saveSettings(GameSettings(sound = feedbackEnabled, haptics = feedbackEnabled, theme = theme))
         if (mixArchive) {

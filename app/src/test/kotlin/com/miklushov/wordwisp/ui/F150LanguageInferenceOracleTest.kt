@@ -33,7 +33,7 @@ class F150LanguageInferenceOracleTest {
                 if (key.endsWith("bloom-top")) putString(key, "[]") else putInt(key, 1)
             }
         }
-        check(main.edit().clear().seed(mainKey).putString(LANGUAGE_KEY, stored).commit())
+        check(main.edit().clear().putBoolean("yo", false).seed(mainKey).putString(LANGUAGE_KEY, stored).commit())
         check(bloom.edit().clear().seed(bloomKey).commit())
         runAndroidComposeUiTest<MainActivity> {
             waitUntilAtLeastOneExists(hasTestTag(if (expected == null) "lang:ru" else "home-screen"), 10_000,

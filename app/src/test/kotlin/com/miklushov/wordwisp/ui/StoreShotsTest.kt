@@ -71,7 +71,7 @@ class StoreShotsTest(private val locale: String) {
         val word = checkNotNull(store.level(endlessKey)).words.maxBy { it.word.length }.word
         trace(word.dropLast(1), toward = word.last())
     }) { engine, store ->
-        val level = store.endless(engine, Tier.MEDIUM, 23)
+        val level = store.endless({ engine }, Tier.MEDIUM, 23)
         // The longest word stays open for the finger; every other one of the rest is filled.
         val open = level.words.maxBy { it.word.length }
         val found = (level.words - open).filterIndexed { i, _ -> i % 2 == 0 }.flatMap { it.cells() }.toSet()

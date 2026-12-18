@@ -59,7 +59,7 @@ class F117RestoreTest {
         assertTrue(scores.edit().clear()
             .putString("bloom-top", """[[9999,"2026-12-01"]]""")
             .putString("ru:bloom-top", """[[9998,"2026-12-01"]]""").commit())
-        val edit = board.edit().clear().putString("game-language", language).putBoolean("tutorial-done", true)
+        val edit = board.edit().clear().putBoolean("yo", false).putString("game-language", language).putBoolean("tutorial-done", true)
             .putBoolean("sound", false).putBoolean("haptics", false).putString("theme", "dark")
             .putLong("endless-salt", 104)
         for (code in listOf("en", "ru")) {
@@ -207,7 +207,7 @@ class F117RestoreTest {
     }
 
     @Test fun freshInstallStartsWithLanguageAndTutorial() = runEmptyComposeUiTest {
-        assertTrue(board.edit().clear().commit())
+        assertTrue(board.edit().clear().putBoolean("yo", false).commit())
         assertTrue(scores.edit().clear().commit())
         Robolectric.buildActivity(MainActivity::class.java).setup().use {
             waitForTag("language-picker")

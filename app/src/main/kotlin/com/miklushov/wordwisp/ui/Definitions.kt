@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import com.miklushov.wordwisp.R
+import com.miklushov.wordwisp.engine.Engine
 import java.util.zip.GZIPInputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -36,30 +37,39 @@ import kotlinx.coroutines.withContext
 
 private data class Definition(val heading: String, val text: String?)
 
-/** Reads the sorted `word, source, text` lines only as far as the last wanted word; absent words are absent. */
-private fun AssetManager.lines(language: String, wanted: Set<String>): Map<String, Pair<String, String>> {
-    val last = wanted.maxOrNull() ?: return emptyMap()
-    val path = if (language == "ru") "ru/definitions.bin" else "definitions.bin"
+/** Reads the sorted `word, source, text` lines only as far as the last wanted word; absent words are absent. Null wants all. */
+private fun AssetManager.lines(path: String, wanted: Set<String>?): Map<String, Pair<String, String>> {
+    val last = if (wanted == null) null else wanted.maxOrNull() ?: return emptyMap()
     // The outer `use` closes the asset even when the gzip header cannot be read.
     return open(path).use { file ->
         GZIPInputStream(file).bufferedReader().useLines { lines ->
-            lines.map { it.split('\t', limit = 3) }.takeWhile { it[0] <= last }
-                .filter { it[0] in wanted }.associate { it[0] to (it[1] to it[2]) }
+            lines.map { it.split('\t', limit = 3) }.takeWhile { last == null || it[0] <= last }
+                .filter { wanted == null || it[0] in wanted }.associate { it[0] to (it[1] to it[2]) }
         }
     }
 }
 
 /** The entry of every word, in the given order; a link names its base word and takes its text. */
-private fun AssetManager.definitions(language: String, words: List<String>): List<Definition> {
+private fun AssetManager.definitions(language: String, words: List<String>, engine: Engine? = null): List<Definition> {
     val shown = words.map(String::lowercase)
+    // With ё on: the words whose card is not the one of their folded key. Unreadable means no text, never another word's.
+    val own = if (engine?.yo != true) emptyMap() else
+        runCatching { lines("ru/yo-definitions.bin", null) }.getOrElse { return shown.map { Definition(it, null) } }
     // The data keys fold ё to е.
-    val keys = shown.map { it.replace('ё', 'е') }
-    val found = runCatching { lines(language, keys.toSet()) }.getOrDefault(emptyMap())
-    val bases = runCatching { lines(language, found.values.filter { it.first == "=" }.mapTo(mutableSetOf()) { it.second }) }
-        .getOrDefault(emptyMap())
-    return shown.zip(keys) { word, key ->
-        val (source, text) = found[key] ?: return@zip Definition(word, null)
-        if (source == "=") Definition("$word → $text", bases[text]?.second) else Definition(word, text)
+    fun key(word: String) = word.replace('ё', 'е')
+    fun read(words: List<String>) = runCatching {
+        lines(if (language == "ru") "ru/definitions.bin" else "definitions.bin", words.filter { it !in own }.mapTo(mutableSetOf(), ::key))
+    }.getOrDefault(emptyMap())
+    val found = read(shown)
+    val lines = shown.map { own[it] ?: found[key(it)] }
+    // A folded link names its base without ё; the engine knows how the grids spell it.
+    val bases = shown.zip(lines) { word, line ->
+        line?.takeIf { it.first == "=" }?.second?.let { if (word in own) it else engine?.spelling(it) ?: it }
+    }
+    val texts = read(bases.filterNotNull())
+    return shown.indices.map { i ->
+        val base = bases[i] ?: return@map Definition(shown[i], lines[i]?.second?.ifEmpty { null })
+        Definition("${shown[i]} → $base", (own[base] ?: texts[key(base)])?.second?.ifEmpty { null })
     }
 }
 
@@ -127,8 +137,8 @@ internal class Definitions {
  */
 @Composable
 internal fun DefinitionLayer(
-    definitions: Definitions, language: String, p: Palette, modifier: Modifier = Modifier, onGridCard: () -> Unit = {},
-    cardInset: Int = 0, content: @Composable BoxWithConstraintsScope.() -> Unit,
+    definitions: Definitions, language: String, p: Palette, modifier: Modifier = Modifier, engine: Engine? = null,
+    onGridCard: () -> Unit = {}, cardInset: Int = 0, content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     val feedback = rememberFeedback()
     var card by remember { mutableStateOf(Rect.Zero) }
@@ -184,7 +194,7 @@ internal fun DefinitionLayer(
             // The new card opens finished, so its text is read while the old one leaves.
             val read = ask?.let { asked ->
                 async {
-                    offMain { assets.definitions(language, asked.words) }.also {
+                    offMain { assets.definitions(language, asked.words, engine) }.also {
                         // The press has sounded; a bonus word without a definition adds its verdict.
                         if (asked.bonus && it.first().text == null && definitions.current === asked) feedback(Beat.Dead, 0)
                     }

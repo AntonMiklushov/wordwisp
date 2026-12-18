@@ -128,7 +128,7 @@ class F117BloomTest {
         val samples = checkpoints(engine).entries.toList()
         val screens = samples.mapIndexed { index, (_, sample) ->
             val prefs = app.getSharedPreferences("f117-bloom-$language-$index", Context.MODE_PRIVATE)
-            assertTrue(prefs.edit().clear().putString("game-language", language).putString(
+            assertTrue(prefs.edit().clear().putBoolean("yo", false).putString("game-language", language).putString(
                 (if (language == "en") "" else "ru:") + "active-board", "bloom",
             ).putInt("generator", GEN_VERSION).putBoolean("sound", false).putBoolean("haptics", false).commit())
             val stamp = Stamp(sample.run.at, 0, null)

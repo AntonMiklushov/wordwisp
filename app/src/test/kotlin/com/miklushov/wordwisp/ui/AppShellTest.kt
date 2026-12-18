@@ -480,12 +480,12 @@ class BootEngineShadow {
     @RealObject private lateinit var engine: Engine
 
     @Implementation
-    protected fun __constructor__(lexicon: ByteArray, certified: ByteArray) {
+    protected fun __constructor__(lexicon: ByteArray, certified: ByteArray, yo: ByteArray?) {
         val onMain = Looper.myLooper() == Looper.getMainLooper()
         builds.add(Build(onMain, listOf(lexicon, certified)))
         if (!onMain) check(gate?.await(15, TimeUnit.SECONDS) != false) { "Timed out waiting for loading assertion" }
         Shadow.invokeConstructor(Engine::class.java, engine, ClassParameter.from(ByteArray::class.java, lexicon),
-            ClassParameter.from(ByteArray::class.java, certified))
+            ClassParameter.from(ByteArray::class.java, certified), ClassParameter.from(ByteArray::class.java, yo))
     }
 
     data class Build(val onMain: Boolean, val assets: List<ByteArray>)

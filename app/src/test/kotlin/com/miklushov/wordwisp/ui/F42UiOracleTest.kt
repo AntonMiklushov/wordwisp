@@ -450,7 +450,7 @@ class F42UiOracleTest {
         var navBottom = 0
 
         fun open(route: String, language: String? = "en", seed: (SharedPreferences.Editor) -> Unit = {}) {
-            val edit = prefs.edit().currentTestInstall().putString("game-language", language)
+            val edit = prefs.edit().putBoolean("yo", false).currentTestInstall().putString("game-language", language)
             val prefix = if (language == "ru") "ru:" else ""
             if (route == "home") edit.remove("${prefix}active-board") else edit.putString("${prefix}active-board", route)
             seed(edit)
@@ -491,7 +491,7 @@ class F42UiOracleTest {
             val engine = host.assets.readEngine(language)
             val prefs = host.getSharedPreferences("wordwisp", Context.MODE_PRIVATE)
             val bloom = host.getSharedPreferences("wordwisp-bloom", Context.MODE_PRIVATE)
-            check(prefs.edit().clear().putString("game-language", language)
+            check(prefs.edit().clear().putBoolean("yo", false).putString("game-language", language)
                 .putBoolean("sound", false).putBoolean("haptics", false).commit())
             check(bloom.edit().clear().commit())
             val generation = mutableIntStateOf(0)

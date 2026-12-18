@@ -505,7 +505,7 @@ class F106DefinitionOracleTest {
     }
 
     private fun assertRussianBaseDefinitions(byWord: Map<String, List<String>>) {
-        // Sorted b5854e3 key and first 128 bits of SHA-256 of its UTF-8 displayed text, in unpadded Base64.
+        // Sorted b5854e3 keys (спеть updated for 0.7.4) and first 128 bits of SHA-256 of its UTF-8 displayed text, in unpadded Base64.
         val baseline = GZIPInputStream(requireNotNull(javaClass.getResourceAsStream("/f106-ru-base.tsv.gz")))
             .bufferedReader().useLines { lines ->
                 lines.map { it.substringBefore('\t') to it.substringAfter('\t') }.toMap()
@@ -514,7 +514,7 @@ class F106DefinitionOracleTest {
         val missing = baseline.keys - byWord.keys
         assertTrue("E7 missing ${missing.size} b5854e3 Russian definition keys: ${missing.take(16)}", missing.isEmpty())
 
-        // E7: only дрочить's text may change. бага became a link and must still show its base text.
+        // E7: only дрочить is exempt from the text pins. бага became a link and must still show its base text.
         val allowlist = setOf("дрочить")
         assertEquals("E7 бага must point to баг", listOf("бага", "=", "баг"), byWord["бага"])
         val sha = MessageDigest.getInstance("SHA-256")

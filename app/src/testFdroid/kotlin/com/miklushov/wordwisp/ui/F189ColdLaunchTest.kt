@@ -58,7 +58,7 @@ class F189ColdLaunchTest {
         val started = if (startedChaotic) chaotic else normal
         check(normal.displayedBoard() != chaotic.displayedBoard())
         check(bloom.edit().clear().commit())
-        check(prefs.edit().clear().currentTestInstall().putLong(ENDLESS_SALT_KEY, salt)
+        check(prefs.edit().clear().putBoolean("yo", false).currentTestInstall().putLong(ENDLESS_SALT_KEY, salt)
             .putString(LANGUAGE_KEY, language).putInt("${prefix}index:${tier.name}", index)
             .putBoolean("tutorial-done", true).commit())
         store.saveSettings(GameSettings(sound = false, haptics = false, chaos = startedChaotic))

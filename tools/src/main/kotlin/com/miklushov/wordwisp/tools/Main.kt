@@ -14,15 +14,18 @@ fun main(args: Array<String>) {
     val project = generateSequence(File(".").canonicalFile) { it.parentFile }
         .first { it.resolve("tools/data").isDirectory }
     val assets = project.resolve("app/src/main/assets")
+    // First: a refused spelling list must stop the run before buildWords writes anything.
+    val (russian, yo) = buildRussianLexicon(project.resolve("design/russian/data"), project.resolve("tools/data"))
     val rows = buildWords(project.resolve("tools/data"), project.resolve("tools/build/generator"))
-    val russian = buildRussianLexicon(project.resolve("design/russian/data"), project.resolve("tools/data"))
     buildAssets(assets, AssetBuilder.lexicon(rows))
-    buildAssets(assets.resolve("ru"), russian, russian = true)
+    buildAssets(assets.resolve("ru"), russian, "Russian")
+    buildAssets(assets.resolve("ru"), russian, "Russian ё", yo)
 }
 
-private fun buildAssets(assets: File, lexicon: ByteArray, russian: Boolean = false) {
-    println(if (russian) "Russian generator" else "English generator")
-    val builder = AssetBuilder(lexicon)
+/** With [yo] the lexicon is already written: the ё spellings and their own certified roots go beside it. */
+private fun buildAssets(assets: File, lexicon: ByteArray, language: String = "English", yo: ByteArray? = null) {
+    println("$language generator")
+    val builder = AssetBuilder(lexicon, yo)
     val jobs = Executors.newFixedThreadPool(minOf(8, Runtime.getRuntime().availableProcessors()))
     try {
         val certified = Tier.entries.map { tier ->
@@ -49,11 +52,13 @@ private fun buildAssets(assets: File, lexicon: ByteArray, russian: Boolean = fal
         }
         val roots = AssetBuilder.certified(rootOrder(OPENING_LIMIT), certified.map { it.first.size }, chaos)
         val start = System.nanoTime()
-        Engine(lexicon, roots)
+        Engine(lexicon, roots, yo)
         println("Engine asset load: ${(System.nanoTime() - start) / 1_000_000} ms")
 
         assets.mkdirs()
-        for ((name, bytes) in listOf("lexicon.bin" to lexicon, "certified.bin" to roots)) {
+        val files = if (yo == null) listOf("lexicon.bin" to lexicon, "certified.bin" to roots)
+            else listOf("yo.bin" to yo, "yo-certified.bin" to roots)
+        for ((name, bytes) in files) {
             assets.resolve(name).writeBytes(bytes)
             println("$name: ${bytes.size} bytes")
         }

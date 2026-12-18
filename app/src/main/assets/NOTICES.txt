@@ -42,7 +42,7 @@ CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
 
 Source dates, revisions and SHA-256 hashes are recorded in the source repository, design/russian/README.md.
 
-Wordwisp folds Ё into Е, selects and ranks noun lemmas, and filters and encodes eligible forms from these sources. The adapted Russian word data and derived Russian puzzle assets are distributed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+Wordwisp folds Ё into Е, selects and ranks noun lemmas, and filters and encodes eligible forms from these sources. The optional Russian dictionary distinguishes е and ё. The adapted Russian word data and derived Russian puzzle assets are distributed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
 
 # SCOWL 2020.12.07
 https://sourceforge.net/projects/wordlist/files/SCOWL/2020.12.07/
@@ -607,7 +607,7 @@ https://github.com/globalwordnet/english-wordnet
 CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 
 The English file definitions.bin mixes CC BY 4.0 and CC BY-SA 4.0 lines and as a whole is distributed under CC BY-SA 4.0.
-The Russian file ru/definitions.bin is distributed under CC BY-SA 4.0.
+The Russian file ru/definitions.bin is distributed under CC BY-SA 4.0. The Russian file ru/yo-definitions.bin is distributed under CC BY-SA 4.0.
 
 Open English WordNet licence (WNDB_License.txt, release 2025-edition)
 

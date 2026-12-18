@@ -101,6 +101,9 @@ internal fun App(
         ProgressStore(prefs, language ?: "en", bloomPrefs, session)
     }
     var settings by remember(prefs) { mutableStateOf(store.settings()) }
+    // Russian asks once, in place of whatever page comes next.
+    var yo by remember(store) { mutableStateOf(store.yo()) }
+    val asking = language == "ru" && yo == null
     // A restored route passes the same check as a stored one.
     var screen by rememberSaveable(stateSaver = Saver<String, String>({ it }, { store.resumable(it) ?: "home" })) {
         mutableStateOf(store.resumeRoute() ?: "home")
@@ -189,12 +192,12 @@ internal fun App(
     val feedback = rememberFeedback(settings)
     SideEffect {
         onBack = {
-            if (language != null) {
+            if (language != null && !asking) {
                 feedback(Beat.Close, 0)
                 if (screen == "tutorial") closeTutorial() else home()
             }
         }
-        back.isEnabled = language == null || screen != "home"
+        back.isEnabled = language == null || asking || screen != "home"
     }
     var difficulty by remember(prefs) { mutableStateOf(store.difficulty()) }
     val slider = remember(prefs) { Animatable(difficulty.ordinal.toFloat()) }
@@ -214,7 +217,8 @@ internal fun App(
                 }
             }
         }
-        val entrance = remember(screen, language) { Animatable(if (navigated) 0f else 1f) }
+        val page = if (language == null) "language" else if (asking) "yo" else screen
+        val entrance = remember(page, language) { Animatable(if (navigated) 0f else 1f) }
         val entering by remember(entrance) { derivedStateOf { entrance.value < 1f } }
         // With animations removed the page still fades in briefly, without the rise.
         val reducedMotion = reducedBoardMotion()
@@ -239,14 +243,19 @@ internal fun App(
             }
             val engineResult = language?.let { engineFor(it) }
             // Every page change, a language switch included, disposes the old page.
-            key(screen, language) {
+            key(page, language) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding().deaf(entering).graphicsLayer {
                     alpha = entrance.value
                     translationY = if (reducedMotion) 0f else 12.dp.toPx() * (1f - alpha)
                 }, contentAlignment = Alignment.TopCenter) {
-                    val page = if (language == null) "language" else screen
                     when (page) {
                         "language" -> LanguagePicker(palette, ::chooseLanguage)
+                        "yo" -> YoQuestion(palette) { on ->
+                            takePicture()
+                            store.saveYo(on)
+                            yo = on
+                            navigated = true
+                        }
                         "tutorial" -> WithEngine(engineResult, R.string.puzzles_unavailable) { TutorialScreen(it, palette, closeTutorial) }
                         // The day Home is drawn with: a tap compares with it, even when a date change has already set `date`.
                         "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> val drawn = date; HomeScreen(engine, store, drawn, palette, solved = store::hasDailyResult, difficulty = difficulty,
@@ -266,7 +275,8 @@ internal fun App(
                             }
                         } }
                         "bloom" -> WithEngine(engineResult, R.string.bloom_unavailable) { engine ->
-                            BloomScreen(engine, store, now, monotonic, bootCount, home, { open("home", dismissBloom = true) }, difficulty)
+                            BloomScreen(engine, store, now, monotonic, bootCount, home, { open("home", dismissBloom = true) }, difficulty,
+                                engines(context, engine))
                         }
                         "custom" -> WithEngine(engineResult, R.string.puzzle_unavailable) { engine -> CustomScreen(engine, onPlay = { level, code ->
                             val route = if (level.language == language) "custom:$code" else "custom:${level.language}:$code"
@@ -320,6 +330,11 @@ internal fun App(
 internal fun dailyKind(day: Int, today: LocalDate) =
     if (today < launchDate) "preview" else if (day == today.dailyIndex()) "daily" else "replay"
 
+/** The page's folded engine, or one loaded for a board of another dictionary. */
+private fun engines(context: Context, page: Engine): suspend (String) -> Engine =
+    { if (it == page.language) page else EngineAssets.load(context, it).await().getOrThrow() }
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 private fun PuzzleScreen(
     engine: Engine, store: ProgressStore, route: String, today: () -> LocalDate,
@@ -336,6 +351,8 @@ private fun PuzzleScreen(
     val dailyTier = if (calendar) parts.getOrNull(2)?.let(Tier::valueOf) ?: weekdayTier(index) else Tier.MEDIUM
     val progressKey = if (day != null) "daily:${dailyId(index, dailyTier)}" else route
     val cached = remember { store.level(progressKey).takeIf { !store.stale(progressKey) } }
+    val context = LocalContext.current
+    val engines = engines(context, engine)
     val loaded by load(engine, Dispatchers.Default, initial = cached, onLoaded = onLoaded@{ level ->
         // A board that arrives after the player has left, before this page is gone, saves nothing.
         if (!current()) return@onLoaded
@@ -344,23 +361,27 @@ private fun PuzzleScreen(
     }) {
         when {
             calendar -> store.daily(engine, dailyTier, index, progressKey)
-            tier != null -> store.endless(engine, tier, index)
+            tier != null -> store.endless(engines, tier, index)
             else -> checkNotNull(store.level(progressKey))
         }
     }
     val board = loaded?.getOrNull()
-    if (tier != null && board != null) LaunchedEffect(engine, tier, index) {
-        try { store.endless(engine, tier, index + 1) }
-        catch (failure: Exception) { if (failure is CancellationException) throw failure }
-    }
     var matching: Result<Engine>? = null
-    val dictionary = if (code != null && board != null && board.language != engine.language) {
-        val context = LocalContext.current
-        matching = load(board.language, Dispatchers.IO) {
-            EngineAssets.load(context, board.language).await().getOrThrow()
+    val wanted = remember(board) { board?.let { store.dictionaryOf(progressKey, it) } }
+    val dictionary = if (wanted != null && wanted != engine.language) {
+        val loading = EngineAssets.load(context, wanted)
+        // An engine already in memory puts the board in the first frame, as a folded one does.
+        matching = load(wanted, Dispatchers.IO,
+            initial = remember(wanted) { if (loading.isCompleted) loading.getCompleted().getOrNull() else null }) {
+            loading.await().getOrThrow()
         }.value
         matching?.getOrNull()
     } else engine
+    // A board that cannot be played makes no next one.
+    if (tier != null && board != null && dictionary != null) LaunchedEffect(engine, tier, index) {
+        try { store.endless(engines, tier, index + 1) }
+        catch (failure: Exception) { if (failure is CancellationException) throw failure }
+    }
 
     val awaited = if (board == null) loaded else matching
     Arriving(board?.let { level -> dictionary?.let { level to it } },
@@ -429,7 +450,7 @@ private fun PuzzleScreen(
                     else store.saveProgress(progressKey, stamped, route, currentElapsed())
                 },
                 onSolved = { if (result == null) finish(progress) },
-                onCelebrated = { showResult = result != null }) { word, found, respond ->
+                onCelebrated = { showResult = result != null }, engine = boardEngine) { word, found, respond ->
                 val bonuses = progress.bonus.map(String::lowercase)
                 respond(boardEngine.classify(level, word, found + bonuses))
             }
@@ -443,7 +464,7 @@ private fun PuzzleScreen(
             val solved = checkNotNull(result)
             val definitions = remember { Definitions() }
             var layer by remember { mutableStateOf<LayoutCoordinates?>(null) }
-            DefinitionLayer(definitions, level.language, palette, Modifier.fillMaxSize().onGloballyPositioned { layer = it }) {
+            DefinitionLayer(definitions, level.language, palette, Modifier.fillMaxSize().onGloballyPositioned { layer = it }, boardEngine) {
             BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
                 alpha = resultMotion.value
                 if (!reducedMotion) translationY = 36.dp.toPx() * (1f - resultMotion.value)
@@ -786,6 +807,16 @@ private fun LanguagePicker(p: Palette, choose: (String) -> Unit) {
 }
 
 @Composable
+private fun YoQuestion(p: Palette, answer: (Boolean) -> Unit) {
+    Page("yo-question", p, stringResource(R.string.yo_title), modifier = Modifier.widthIn(max = 360.dp), actions = {
+        Menu("yo:on", stringResource(R.string.yo_on), p, alignment = Alignment.Center) { answer(true) }
+        Menu("yo:off", stringResource(R.string.yo_off), p, alignment = Alignment.Center) { answer(false) }
+    }) {
+        Label(stringResource(R.string.yo_question), 19, p.ink, multiline = true)
+    }
+}
+
+@Composable
 internal fun weekday(index: Int, style: DateTextStyle = DateTextStyle.SHORT) = dailyDate(index).dayOfWeek.getDisplayName(style,
     LocalResources.current.configuration.locales[0])
 
@@ -839,6 +870,7 @@ internal fun PlayGame(
     bloomMenu: GameMenuState? = null, restartKey: Int = 0, daily: Boolean = false, canHint: Boolean = true,
     // Hints that cost something go to their owner, who replies whether the letter opened and the stage cleared.
     buyHint: ((Cell, (Boolean, Boolean) -> Unit) -> Unit)? = null,
+    engine: Engine? = null,
     // A card opened from the grid is on screen.
     onGridCard: () -> Unit = {},
     cardInset: Int = 0, // px at the bottom that a definition card keeps clear
@@ -943,7 +975,7 @@ internal fun PlayGame(
         }
         val bonusOpen by remember { derivedStateOf { showBonus || bonusShown.value > 0f } }
         DefinitionLayer(definitions, level.language, p, modifier.fillMaxSize().background(p.bg).deaf(menu.mounted || bonusOpen)
-            .onGloballyPositioned { origin = it.positionInWindow() }, onGridCard, cardInset) {
+            .onGloballyPositioned { origin = it.positionInWindow() }, engine, onGridCard, cardInset) {
             val density = LocalDensity.current
             val width = maxWidth
             val height = maxHeight

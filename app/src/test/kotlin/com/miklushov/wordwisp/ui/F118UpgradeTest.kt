@@ -44,7 +44,7 @@ class F118UpgradeTest {
                 val label = "$language/$mode/failed commit=$failure"
                 val p = if (language == "en") "" else "ru:"
                 assertTrue(scores.edit().clear().putString("${p}bloom-top", """[[321,"2026-12-02"]]""").commit())
-                assertTrue(board.edit().clear().putString("game-language", language).putBoolean("tutorial-done", true)
+                assertTrue(board.edit().clear().putBoolean("yo", false).putString("game-language", language).putBoolean("tutorial-done", true)
                     .putBoolean("sound", false).putBoolean("haptics", false).putLong("endless-salt", 118)
                     .putInt("${p}index:MEDIUM", 5).putString("${p}result:daily:0", "[12,1]").commit())
                 val store = ProgressStore(board, language, scores)

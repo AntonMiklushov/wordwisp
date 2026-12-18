@@ -163,7 +163,7 @@ internal fun check(st: State, word: Candidate, start: Int, dir: Int, rules: Rule
         var q = top
         while (q == p || cells[q] != 0.toByte()) {
             if (cells[q].toInt() and bit(1 - dir) != 0) return null
-            run.append(if (q == p) letter else st.alphabet.base + ((cells[q].toInt() and LETTER) - 1))
+            run.append(if (q == p) letter else st.alphabet.letters[(cells[q].toInt() and LETTER) - 1])
             q += side
         }
         ops.count += run.length

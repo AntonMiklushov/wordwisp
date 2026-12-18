@@ -86,7 +86,7 @@ class F21PlayerTest {
 
     @Test fun russianChoiceSurvivesActivityRecreationAndColdLaunch() {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("wordwisp", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().putBoolean("sound", false).putBoolean("haptics", false).commit())
+        check(prefs.edit().clear().putBoolean("yo", false).putBoolean("sound", false).putBoolean("haptics", false).commit())
         runEmptyComposeUiTest {
             fun russianHome() {
                 await("home-screen")
@@ -255,7 +255,7 @@ class F21PlayerTest {
                 val russian = host.assets.readEngine("ru")
                 val engine = if (language == "ru") russian else english
                 val prefs = host.getSharedPreferences("f21", Context.MODE_PRIVATE)
-                check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language).commit())
+                check(prefs.edit().clear().putBoolean("yo", false).currentTestInstall().putString(LANGUAGE_KEY, language).commit())
                 val store = ProgressStore(prefs, language ?: "en")
                 store.saveSettings(GameSettings(sound = false, haptics = false))
                 seed(store, engine)

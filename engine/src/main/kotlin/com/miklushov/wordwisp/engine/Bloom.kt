@@ -24,7 +24,7 @@ private const val START_MOVES = 48 * 16
 internal class Bloom(
     private val lex: Lexicon, private val tier: Tier = Tier.MEDIUM, gated: Boolean = true, private val chaotic: Boolean = false,
 ) {
-    private val russian = lex.alphabet == Alphabet.RUSSIAN
+    private val russian = lex.alphabet.russian
     private val easy = if (tier == Tier.EASY) 3 else 5
     private fun scaled(rank: Int) = rank * easy / 5
     private val ranks = (if (russian) intArrayOf(17_000, 25_000, 32_000, 40_000, 40_000)
@@ -39,7 +39,7 @@ internal class Bloom(
         }
     }
     private val alphabet = lex.alphabet.letters
-    private val pairs = alphabet.flatMap { a -> (a..alphabet.last).map { b -> "$a$b" } }
+    private val pairs = alphabet.flatMapIndexed { i, a -> alphabet.drop(i).map { b -> "$a$b" } }
     // Not byKey: a wheel may be growable through a form, which no grid holds.
     private val growable = lex.words.indices.filter { lex.has(it, GROWABLE) }.mapTo(HashSet()) { letterKey(lex.words[it]) }
     private val startKeys = growable.filter { it.length == 4 }.sorted()

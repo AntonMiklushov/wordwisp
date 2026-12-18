@@ -54,7 +54,7 @@ class F60SessionVerifyTest {
     @Before fun setup() {
         setWall(today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
         check(Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 42))
-        check(prefs.edit().putString(LANGUAGE_KEY, "en").putBoolean("tutorial-done", true)
+        check(prefs.edit().putBoolean("yo", false).putString(LANGUAGE_KEY, "en").putBoolean("tutorial-done", true)
             .putBoolean("sound", false).putBoolean("haptics", false).putLong(ENDLESS_SALT_KEY, 60L).commit())
     }
 

@@ -51,6 +51,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class F101SliderHomeOracleTest {
     @Test fun accessibleSliderDefaultsToMediumAndPersistsAcrossLanguages() = f101Window { prefs ->
+        prefs.edit().putBoolean("yo", false).apply()
         val mount = mutableIntStateOf(0)
         val engines = listOf("en", "ru").associateWith(requireNotNull(activity).assets::readEngine)
         setContent {
@@ -756,7 +757,9 @@ internal fun f101Window(
             val host = requireNotNull(activity)
             val prefs = host.getSharedPreferences("f101", Context.MODE_PRIVATE)
             check(prefs.edit().clear().currentTestInstall().putString("game-language", window.language)
-                .putLong(ENDLESS_SALT_KEY, 1L).putBoolean("sound", false).putBoolean("haptics", false).commit())
+                .putLong(ENDLESS_SALT_KEY, 1L).putBoolean("sound", false).putBoolean("haptics", false)
+                // A Russian window is an answered player: the ё question does not stand before Home.
+                .apply { if (window.language == "ru") putBoolean("yo", false) }.commit())
             test(prefs)
             assertEquals(finalWidth, host.window.decorView.width)
             assertEquals(window.height, host.window.decorView.height)

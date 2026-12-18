@@ -61,7 +61,7 @@ class D1UpgradeTest {
     @Test fun firstStartDropsOldBoardsAndSecondStartKeepsNewRecords() = runEmptyComposeUiTest {
         val oldPrefs = fixture.getJSONObject("prefs")
         bloomPrefs.edit().clear().commit()
-        val edit = prefs.edit().clear()
+        val edit = prefs.edit().clear().putBoolean("yo", false)
         for (key in oldPrefs.keys()) when (val value = oldPrefs.get(key)) {
             is Boolean -> edit.putBoolean(key, value)
             is Number -> if ("index:" in key) edit.putInt(key, value.toInt()) else edit.putLong(key, value.toLong())
@@ -177,7 +177,7 @@ class D1UpgradeTest {
             if (fresh.genVersion != 2 || GEN_VERSION != 2) problems += "$language generator is ${fresh.genVersion}, expected 2"
             val expectedDict = if (language == "en") 2 else 5
             if (fresh.dictVersion != expectedDict) problems += "$language dictionary is ${fresh.dictVersion}, expected $expectedDict"
-            prefs.edit().clear().putString(LANGUAGE_KEY, language).putBoolean("sound", false).commit()
+            prefs.edit().clear().putBoolean("yo", false).putString(LANGUAGE_KEY, language).putBoolean("sound", false).commit()
             ActivityScenario.launch(MainActivity::class.java).use {
                 tap(f101Route("mode:custom"))
                 await("code-input")

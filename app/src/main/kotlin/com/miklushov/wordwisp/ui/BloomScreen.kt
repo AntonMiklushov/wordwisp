@@ -65,7 +65,13 @@ private fun rememberHpLabel(sum: Double?, applied: Double): HpLabel {
 internal fun BloomScreen(
     engine: Engine, store: ProgressStore, now: () -> Long, monotonic: () -> Long, bootCount: () -> Int?,
     home: () -> Unit, dismiss: () -> Unit, tier: Tier = Tier.MEDIUM,
+    // [engine] is the folded one; a run with ё loads its own.
+    engines: suspend (String) -> Engine = { error("No engine for $it") },
 ) {
+    // Set on the main thread before the state holds a run with ё.
+    val yoEngine = remember { mutableStateOf<Engine?>(null) }
+    suspend fun engineFor(yo: Boolean) = if (!yo) engine else yoEngine.value ?: engines("ru-yo").also { yoEngine.value = it }
+    fun engineOf(run: BloomRun) = if (run.yo) checkNotNull(yoEngine.value) else engine
     val menu = remember { GameMenuState() }
     val chaotic = LocalGameSettings.current.chaos
     var restarting by remember { mutableStateOf(false) }
@@ -82,16 +88,20 @@ internal fun BloomScreen(
     val ready by remember(state) { derivedStateOf { state.value != null } }
     val live by remember(state) { derivedStateOf { state.value?.run?.ended == null } }
 
-    LaunchedEffect(queue, engine) {
+    LaunchedEffect(queue) {
         boot = withContext(Dispatchers.IO) { bootCount() }
-        val start = clock()
-        val loaded = withContext(Dispatchers.Default) {
-            runCatching {
-                val saved = store.bloom()
-                (saved ?: BloomSave(BloomRun.start(engine, start.wall, start.wall, tier, chaotic), start)) to (saved == null)
-            }
+        val (initial, fresh) = try {
+            val saved = withContext(Dispatchers.Default) { store.bloom() }
+            val own = engineFor(saved?.run?.yo ?: (store.newDictionary() == "ru-yo"))
+            // Stamped after the engine is there, so its load drains no new run.
+            val stamp = clock()
+            (saved ?: withContext(Dispatchers.Default) {
+                BloomSave(BloomRun.start(own, stamp.wall, stamp.wall, tier, chaotic), stamp)
+            }) to (saved == null)
+        } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
+            failed = true
+            return@LaunchedEffect
         }
-        val (initial, fresh) = loaded.getOrElse { failed = true; return@LaunchedEffect }
         var persisted = initial.takeUnless { fresh }
         // [before] runs on the writer, ahead of the save: no hop back to this thread comes between the two.
         suspend fun publish(save: BloomSave, acknowledge: (() -> Unit)? = null, before: suspend () -> Boolean = { true }): Boolean {
@@ -130,9 +140,18 @@ internal fun BloomScreen(
             val current = checkNotNull(state.value)
             val run = current.run
             if (input.restart) {
-                val stamp = clock()
-                val seed = if (stamp.wall == run.seed) stamp.wall + 1 else stamp.wall
-                val freshRun = withContext(Dispatchers.Default) { BloomRun.start(engine, seed, stamp.wall, tier, chaotic) }
+                val (stamp, freshRun) = try {
+                    val own = engineFor(store.newDictionary() == "ru-yo")
+                    val stamp = clock()
+                    val seed = if (stamp.wall == run.seed) stamp.wall + 1 else stamp.wall
+                    stamp to withContext(Dispatchers.Default) { BloomRun.start(own, seed, stamp.wall, tier, chaotic) }
+                } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
+                    // The old board stays drawn while the page fades out; its run stays saved.
+                    leaving.value = current
+                    state.value = null
+                    failed = true
+                    break
+                }
                 leaving.value = current
                 if (!publish(BloomSave(freshRun, stamp), before = { store.endBloom({ input.stamp }, current) })) break
                 restarting = false
@@ -143,29 +162,32 @@ internal fun BloomScreen(
                 input.reply?.invoke(run.stage.stage, Trace.None)
                 continue
             }
-            val at = current.time(input.stamp)
+            // An input queued while an engine was loading is older than the run it meets: it must not turn its clock back.
+            val stamp = if (input.stamp.mono < current.stamp.mono) current.stamp else input.stamp
+            val at = current.time(stamp)
             val word = input.word
             val pick = input.pick
             if (word == null && pick == null) {
-                val save = current.update(run.advance(at), input.stamp)
+                val save = current.update(run.advance(at), stamp)
                 if (input.pause || save.run.ended != null) {
                     if (!publish(save)) break
                 } else state.value = save
                 continue
             }
+            val own = engineOf(run)
             val (next, event, rare) = withContext(Dispatchers.Default) {
                 if (word == null) {
                     // A pick made on an earlier board is rejected, even where the new one has an empty cell.
-                    val (next, event) = if (pick!!.stage == run.stage.stage) run.hint(engine, pick.cell, at)
+                    val (next, event) = if (pick!!.stage == run.stage.stage) run.hint(own, pick.cell, at)
                         else run.advance(at) to BloomEvent(Trace.None, 0, false)
                     Triple(next, event, false)
                 } else {
                     val text = word.lowercase()
-                    val (next, event) = run.submit(engine, text, at)
-                    Triple(next, event, event.trace is Trace.Grid && text !in run.found && next.words > run.words && engine.wordRank(text) >= 10_000)
+                    val (next, event) = run.submit(own, text, at)
+                    Triple(next, event, event.trace is Trace.Grid && text !in run.found && next.words > run.words && own.wordRank(text) >= 10_000)
                 }
             }
-            val save = current.update(next, input.stamp)
+            val save = current.update(next, stamp)
             val opened = pick != null && next != run.advance(at)
             fun respond() {
                 input.reply?.invoke(run.stage.stage, event.trace)
@@ -243,8 +265,8 @@ internal fun BloomScreen(
             if (canHint()) queue.trySend(Input(clock(), pick = pick)) else pick.reply(false, false)
         }
         val exited = { restarted = true; leaving.value = null }
-        BloomContent(engine, state, leaving, points, hpChange, store, menu, exiting(), restarted, exited, dismiss, ::restart, ::canHint, ::hint) { word, reply ->
-            if (exiting()) reply(checkNotNull(state.value).run.stage.stage, Trace.None)
+        BloomContent(::engineOf, state, leaving, points, hpChange, store, menu, exiting(), restarted, exited, dismiss, ::restart, ::canHint, ::hint) { word, reply ->
+            if (exiting()) reply((leaving.value ?: checkNotNull(state.value)).run.stage.stage, Trace.None)
             else queue.trySend(Input(clock(), word, reply, touch = gesture))
         }
         GameMenuSheet(rememberPalette(), menu, home, ::restart)
@@ -253,7 +275,7 @@ internal fun BloomScreen(
 
 @Composable
 private fun BloomContent(
-    engine: Engine, runState: State<BloomSave?>, leaving: State<BloomSave?>, points: State<Points>, hpChange: State<HpChange?>,
+    engineOf: (BloomRun) -> Engine, runState: State<BloomSave?>, leaving: State<BloomSave?>, points: State<Points>, hpChange: State<HpChange?>,
     store: ProgressStore, menu: GameMenuState, exiting: Boolean, restarted: Boolean, onExited: () -> Unit,
     dismiss: () -> Unit, again: () -> Unit,
     canHint: () -> Boolean, hint: (Pick) -> Unit,
@@ -261,6 +283,7 @@ private fun BloomContent(
 ) {
     val save = leaving.value ?: runState.value ?: return
     val run = save.run
+    val engine = engineOf(run)
     val p = rememberPalette()
     val end = run.ended
     // A run that ends on screen fades its board out before the result appears.
@@ -273,7 +296,7 @@ private fun BloomContent(
         settled = true
     }
     // Start over: once the fresh run is saved, the old board fades out from where it is.
-    if (leaving.value.let { it != null && it.run.seed != runState.value?.run?.seed }) LaunchedEffect(run.seed) {
+    if (leaving.value.let { old -> old != null && runState.value.let { it != null && it.run.seed != old.run.seed } }) LaunchedEffect(run.seed) {
         if (!settled) withContext(FadeDuration) { boardFade.animateTo(0f, tween(260)) }
         onExited()
     }
@@ -308,7 +331,7 @@ private fun BloomContent(
                         hpChange.value?.takeIf { it.seed == run.seed }, p)
                 },
                 bloomReset = stage.kind == BloomKind.RESET, bloomMenu = menu,
-                canHint = canHint(),
+                canHint = canHint(), engine = engine,
                 buyHint = { cell, reply -> hint(Pick(cell, stage.stage, reply)) }) { word, _, respond ->
                 submit(word) { evaluatedStage, trace ->
                     respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
@@ -328,7 +351,7 @@ private fun BloomContent(
                 .sortedWith(compareBy({ it.r }, { it.c })).map { it.word.uppercase() }
         }
         val definitions = remember { Definitions() }
-        DefinitionLayer(definitions, engine.language, p, Modifier.fillMaxSize()) {
+        DefinitionLayer(definitions, engine.language, p, Modifier.fillMaxSize(), engine) {
         Page("bloom-result", p, stringResource(R.string.bloom) + " · " + run.tier.title(), dismiss, Modifier.align(Alignment.TopCenter).graphicsLayer {
             alpha = (entrance.value * 3f).coerceAtMost(1f)
             translationY = 24.dp.toPx() * (1f - alpha)

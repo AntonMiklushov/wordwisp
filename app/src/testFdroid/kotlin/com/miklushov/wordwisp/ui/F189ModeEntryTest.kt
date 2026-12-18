@@ -27,7 +27,7 @@ class F189ModeEntryTest {
     @Test fun englishEditorAndImportAfterChangingLanguage() = custom("ru", "en")
 
     private fun custom(from: String, language: String) = f101Window(F101Window(390, 844, 1f, from)) { prefs ->
-        check(prefs.edit().putBoolean("tutorial-done", true).commit())
+        check(prefs.edit().putBoolean("yo", false).putBoolean("tutorial-done", true).commit())
         val engine = requireNotNull(activity).assets.readEngine(language)
         val oldEngine = requireNotNull(activity).assets.readEngine(from)
         val store = ProgressStore(prefs, language)
@@ -77,7 +77,7 @@ class F189ModeEntryTest {
         val score = 315
         val engine = requireNotNull(activity).assets.readEngine(language)
         val store = ProgressStore(prefs, language)
-        check(prefs.edit().putBoolean("tutorial-done", true).commit())
+        check(prefs.edit().putBoolean("yo", false).putBoolean("tutorial-done", true).commit())
         store.saveSettings(store.settings().copy(chaos = true))
         val original = BloomRun.start(engine, 104L, stamp.wall, tier, true).copy(score = score)
         runBlocking { checkNotNull(store.saveBloom(BloomSave(original, stamp), false, null)) }

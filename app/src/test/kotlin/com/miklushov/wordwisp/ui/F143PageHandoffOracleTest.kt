@@ -42,6 +42,7 @@ class F143PageHandoffOracleTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun settingsSnapshotKeepsTheEnglishPixelsDuringTheLanguageSwitch() = f101Window { prefs ->
+        prefs.edit().putBoolean("yo", false).apply()
         f101App(prefs)
         f101Tap("settings")
         motionTag("setting:language").performScrollTo()
