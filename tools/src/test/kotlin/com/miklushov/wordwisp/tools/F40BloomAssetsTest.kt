@@ -103,7 +103,7 @@ class F40BloomAssetsTest {
                 assertTrue("Missing $input", project.resolve(input).isDirectory)
                 assertTrue("Could not copy $input", project.resolve(input).copyRecursively(scratch.resolve(input)))
             }
-            val expected = (english + listOf(russianLexicon, "ru/certified.bin"))
+            val expected = (english + listOf(russianLexicon, "ru/certified.bin", "ru/yo.bin", "ru/yo-certified.bin"))
                 .associateWith { committed("HEAD", it) }
 
             val cli = "com.miklushov.wordwisp.tools.MainKt"
@@ -119,7 +119,7 @@ class F40BloomAssetsTest {
             for ((name, bytes) in expected) {
                 assertArrayEquals("Generated $name differs from HEAD", bytes, scratch.resolve("$assets/$name").readBytes())
             }
-            println("O5: all four generated assets match HEAD in ${(System.nanoTime() - start) / 1_000_000} ms")
+            println("O5: all generated assets match HEAD in ${(System.nanoTime() - start) / 1_000_000} ms")
         } finally {
             scratch.deleteRecursively()
         }
