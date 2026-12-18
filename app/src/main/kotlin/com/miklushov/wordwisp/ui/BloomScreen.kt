@@ -153,7 +153,13 @@ internal fun BloomScreen(
                     break
                 }
                 leaving.value = current
-                if (!publish(BloomSave(freshRun, stamp), before = { store.endBloom({ input.stamp }, current) })) break
+                if (!publish(BloomSave(freshRun, stamp), before = { store.endBloom({ input.stamp }, current) })) {
+                    if (run.ended == null) break
+                    failed = false
+                    persisted = current
+                    state.value = current
+                    leaving.value = null
+                }
                 restarting = false
                 continue
             }
@@ -289,18 +295,21 @@ private fun BloomContent(
     // A run that ends on screen fades its board out before the result appears.
     var settled by remember(run.seed) { mutableStateOf(end != null) }
     val boardFade = remember(run.seed) { Animatable(1f) }
+    val resultFade = remember(run.seed) { Animatable(1f) }
     val feedback = rememberFeedback()
     if (end != null && !settled && !menu.mounted && !exiting) LaunchedEffect(run.seed) {
         feedback(Beat.End, 0)
         withContext(FadeDuration) { boardFade.animateTo(0f, tween(260)) }
         settled = true
     }
-    // Start over: once the fresh run is saved, the old board fades out from where it is.
+    // Start over and Play again: once the fresh run is saved, the old board or result fades out from where it is.
     if (leaving.value.let { old -> old != null && runState.value.let { it != null && it.run.seed != old.run.seed } }) LaunchedEffect(run.seed) {
-        if (!settled) withContext(FadeDuration) { boardFade.animateTo(0f, tween(260)) }
+        withContext(FadeDuration) {
+            if (!settled) boardFade.animateTo(0f, tween(260)) else resultFade.animateTo(0f, tween(150))
+        }
         onExited()
     }
-    if (end == null || !settled || menu.mounted || exiting) {
+    if (end == null || !settled || menu.mounted) {
         val view = LocalView.current
         DisposableEffect(view) {
             // The run has no pause, so the screen must not sleep under it.
@@ -308,7 +317,8 @@ private fun BloomContent(
             onDispose { view.keepScreenOn = false }
         }
         val stage = run.stage
-        val entry = eventMotion(run.seed.takeIf { restarted }, .45f, 1f, tween(185))
+        // A board composed after a result has faded must not show one full frame before it enters.
+        val entry = eventMotion(run.seed.takeIf { restarted }, .45f, 1f, tween(185), initial = if (restarted) .45f else 1f)
         LaunchedEffect(engine, run.seed, stage) {
             withContext(Dispatchers.Default) { engine.bloomNext(run.seed, stage, run.tier, run.chaotic) }
         }
@@ -351,7 +361,9 @@ private fun BloomContent(
                 .sortedWith(compareBy({ it.r }, { it.c })).map { it.word.uppercase() }
         }
         val definitions = remember { Definitions() }
-        DefinitionLayer(definitions, engine.language, p, Modifier.fillMaxSize(), engine) {
+        // The result stays up, deaf, while Play again fades it out.
+        DefinitionLayer(definitions, engine.language, p,
+            Modifier.fillMaxSize().deaf(exiting).graphicsLayer { alpha = resultFade.value }, engine) {
         Page("bloom-result", p, stringResource(R.string.bloom) + " · " + run.tier.title(), dismiss, Modifier.align(Alignment.TopCenter).graphicsLayer {
             alpha = (entrance.value * 3f).coerceAtMost(1f)
             translationY = 24.dp.toPx() * (1f - alpha)
@@ -382,6 +394,7 @@ private fun BloomContent(
                 BloomHistoryChart(scores, p, entrance, current = BloomScore(run.score, date.toString()))
             }
         }
+        if (exiting) TouchShield()
         }
     }
 }

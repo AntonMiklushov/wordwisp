@@ -636,7 +636,7 @@ internal fun Modifier.deaf(on: Boolean): Modifier {
 }
 
 @Composable
-private fun BoxScope.TouchShield() = Box(Modifier.matchParentSize().pointerInput(Unit) {
+internal fun BoxScope.TouchShield() = Box(Modifier.matchParentSize().pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) awaitPointerEvent().changes.forEach { it.consume() }
     }
