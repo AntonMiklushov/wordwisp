@@ -229,8 +229,9 @@ internal fun PlayArea(
                     }
                 }
                 // The word's beat may come after the release (Bloom, the win); it counts for this gesture.
-                request()
+                val touch = request()
                 currentSubmit(traced, starts) { verdict ->
+                    touch?.settle(true)
                     word.shake = verdict == Trace.None
                     if (currentTapMode && !word.shake && dismissed === word) dismissed = null
                     if (verdict == Trace.Bonus) bonusFlights.add(BonusFlight(traced, starts))
@@ -462,7 +463,7 @@ internal fun PlayArea(
                     launch(start = CoroutineStart.UNDISPATCHED) shuffleTicks@{
                         repeat(pitches) {
                             if (!currentAcceptsInput()) return@shuffleTicks
-                            currentFeedback(Beat.Shuffle, 0)
+                            currentFeedback(Beat.Shuffle, it % 8)
                             delay(35)
                         }
                     }

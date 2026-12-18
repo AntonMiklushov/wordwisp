@@ -18,31 +18,16 @@ import kotlin.math.*
 import kotlin.random.Random
 
 private const val RATE = 48000
-private const val TICK_FRAMES = RATE * 15 / 1000
 
 internal enum class Beat { Select, Back, Tap, Close, On, Off, Dead, Grid, Bonus, Found, Miss, Shuffle, Hint, Win, Stage, Best, End, Warn }
 
 // Counts requests the lifecycle gate lets through, with sound and haptics on or off.
 internal var feedbackRequests = 0
-// The latest of them, so a gesture can tell whether anything has answered it.
-internal var lastAnswer: Answer? = null
 
-/** One request's claim to have answered a press. A dismissal with no other audible cue plays Close. */
-internal class Answer {
-    var closedCard = false
-    var silent = false
-        private set
-
-    // It will not sound. True when the dismissal's Close is now due: not once anything else, a navigation too, has been asked for.
-    fun lose(): Boolean {
-        silent = true
-        return closedCard && lastAnswer === this
-    }
-}
-
-internal fun request(): Answer {
+// Counts a request and opens it on the touch being dispatched, which the caller then settles.
+internal fun request(): Gesture? {
     feedbackRequests++
-    return Answer().also { lastAnswer = it }
+    return gesture?.also { it.register() }
 }
 
 private val mainThread by lazy { Handler(Looper.getMainLooper()) }
@@ -81,8 +66,9 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
     return remember(view, lifecycle, scope, settings.haptics) {
         feedback@{ beat, index ->
             if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return@feedback
-            request()
-            if (wanted) sound?.play(beat, index)
+            val touch = request()
+            // With no sound to wait for, the cue counts as given.
+            sound.takeIf { wanted }?.play(beat, index) ?: touch?.settle(true)
             if (!settings.haptics) return@feedback
             val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
             val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY
@@ -117,7 +103,7 @@ private class ClickPlayer {
         // Once: the sound switch asks again each time it turns on.
         if (!warmed.compareAndSet(false, true)) return
         val tracks = Beat.entries.associateWith { beat ->
-            List(if (beat == Beat.Select || beat == Beat.Back) 8 else 1) { index ->
+            List(if (beat == Beat.Select || beat == Beat.Back || beat == Beat.Shuffle) 8 else 1) { index ->
                 if (closed) null else loadClip(synthesize(beat, index))
             }
         }
@@ -128,9 +114,10 @@ private class ClickPlayer {
 
     fun play(beat: Beat, index: Int) {
         val asked = SystemClock.uptimeMillis()
-        val answer = lastAnswer
+        val touch = gesture
         audio.execute {
-            if (!start(beat, index, asked) && answer != null) mainThread.post { if (answer.lose()) play(Beat.Close, 0) }
+            val sounded = start(beat, index, asked)
+            if (touch != null) mainThread.post { touch.settle(sounded) }
         }
     }
 

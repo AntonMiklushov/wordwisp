@@ -617,7 +617,7 @@ class F106DefinitionOracleTest {
             val entrance = cardEntrance { chip.performTouchInput { click() } }
             expectEntries(listOf(word to message))
             assertTrue("Missing definition uses the existing card entrance motion", entrance.size > 1)
-            assertEquals("Missing bonus definition", listOf(Beat.Dead), runOnIdle { beats.toList() })
+            assertEquals("Missing bonus definition", listOf(Beat.Tap, Beat.Dead), runOnIdle { beats.toList() })
         }
 
     private fun motionAndFeedback(scale: Float) = f101Window(motionScale = scale) { prefs ->
