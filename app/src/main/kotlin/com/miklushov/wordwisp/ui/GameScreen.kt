@@ -480,7 +480,7 @@ private fun PuzzleScreen(
                         SolvedGrid(level, gridHeight, palette, entrance.asState()) { words, grid, cells ->
                             layer?.let { outer ->
                                 val origin = outer.localBoundingBoxOf(grid, false).topLeft
-                                definitions.show(words, cells.map { it.translate(origin) })?.let { feedback(it, 0) }
+                                feedback(definitions.show(words, cells.map { it.translate(origin) }), 0)
                             }
                         }
                     }
@@ -489,7 +489,7 @@ private fun PuzzleScreen(
                         Modifier.fillMaxWidth().testTag("result-bonus")
                             .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
                         scroll = !scrollBody, wordTag = "result-bonus-word") {
-                        definitions.show(listOf(it), cue = { beat -> feedback(beat, 0) })
+                        feedback(definitions.show(listOf(it), bonus = true), 0)
                     }
                     // A short window keeps the bonus words in sight; the grid is a scroll away.
                     if (!roomy) solvedGrid()
@@ -1043,8 +1043,8 @@ internal fun PlayGame(
                 if (words.isEmpty()) return
                 val shown = words.flatMap { wordCells[it] }
                 // A moving camera carries the cells from here to their resting places.
-                definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
-                    playBounds, shown.map { bounds(it, currentCamera) })?.let { feedback(it, 0) }
+                feedback(definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
+                    playBounds, shown.map { bounds(it, currentCamera) }), 0)
             }
             Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
                 flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,
@@ -1114,7 +1114,7 @@ internal fun PlayGame(
         }
         if (bonusOpen) Overlay({ showBonus = false }) { choose ->
             BonusWords(progress.bonus, p, define = {
-                choose { definitions.show(listOf(it), keep = playBounds, cue = { beat -> feedback(beat, 0) }) }
+                choose { feedback(definitions.show(listOf(it), keep = playBounds, bonus = true), 0) }
             }, modifier = Modifier.align(Alignment.Center).widthIn(min = 160.dp, max = 340.dp).heightIn(max = maxHeight * .7f)
                 .graphicsLayer {
                     alpha = bonusShown.value

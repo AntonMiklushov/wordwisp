@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
@@ -69,7 +70,9 @@ class F200OneTapOracleTest {
         fail("Disposed page feedback still reachable after successful Hint")
     }
 
-    @Test fun shuffleDuringMotionAddsOneTapToTheFullRattle() = board {
+    @Test fun shuffleDuringMotionAddsOneTapToTheFullRattle() = board(
+        puzzle = level.copy(wheel = "keystone", root = "keystone")
+    ) {
         mainClock.autoAdvance = false
         try {
             F200ClickPlayer.requests.clear()
@@ -79,7 +82,8 @@ class F200OneTapOracleTest {
             tap("shuffle")
             mainClock.advanceTimeBy(800)
             val cues = F200ClickPlayer.requests.map { it.first }
-            assertEquals("Full rattle", List(level.wheel.length) { Beat.Shuffle }, cues.filter { it == Beat.Shuffle })
+            assertEquals("Full rattle in pitch order", (0..7).map { Beat.Shuffle to it },
+                F200ClickPlayer.requests.filter { it.first == Beat.Shuffle })
             assertEquals("Second press during rattle: $cues", listOf(Beat.Tap), cues.filter { it != Beat.Shuffle })
         } finally { mainClock.autoAdvance = true }
     }
@@ -96,37 +100,44 @@ class F200OneTapOracleTest {
         tap("bonus words")
         await("bonus-word")
         waitForIdle()
+        pendingChip("bonus-word", if (pause) listOf(Beat.Tap) else listOf(Beat.Tap, Beat.Close)) {
+            if (pause) runOnUiThread {
+                (requireNotNull(activity).lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            } else back()
+        }
+        if (pause) {
+            runOnUiThread {
+                (requireNotNull(activity).lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            }
+            waitForIdle()
+            assertEquals(listOf(Beat.Tap), F200ClickPlayer.requests.map { it.first })
+        } else motionTag("definition").assertDoesNotExist()
+    }
+
+    private fun ComposeUiTest.pendingChip(tag: String, expected: List<Beat>, interrupt: () -> Unit) {
         val gate = CountDownLatch(1)
         F106AssetOpenShadow.opens.clear()
         F106AssetOpenShadow.gate = gate
         F200ClickPlayer.requests.clear()
         mainClock.autoAdvance = false
         try {
-            tap("bonus-word")
+            tap(tag)
+            val press = F200ClickPlayer.requests.map { it.first }
             waitUntil("Lookup started", 5_000) {
                 mainClock.advanceTimeByFrame()
                 F106AssetOpenShadow.opens.isNotEmpty()
             }
-            if (pause) runOnUiThread {
-                (requireNotNull(activity).lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-            } else back()
+            interrupt()
             mainClock.advanceTimeBy(320)
-            if (pause) assertEquals("Before stop with lookup pending", listOf(Beat.Tap),
-                F200ClickPlayer.requests.map { it.first })
+            assertEquals("Before lookup returns", expected, F200ClickPlayer.requests.map { it.first })
+            assertEquals("At press before lookup or interruption", listOf(Beat.Tap), press)
         } finally {
             gate.countDown()
             F106AssetOpenShadow.gate = null
             mainClock.autoAdvance = true
         }
         waitForIdle()
-        if (pause) {
-            runOnUiThread {
-                (requireNotNull(activity).lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-            }
-            waitForIdle()
-        } else motionTag("definition").assertDoesNotExist()
-        val expected = if (pause) listOf(Beat.Tap) else listOf(Beat.Tap, Beat.Close)
-        assertEquals(expected, F200ClickPlayer.requests.map { it.first })
+        assertEquals("No late verdict for a cancelled card", expected, F200ClickPlayer.requests.map { it.first })
     }
 
     @Test fun hintCancel() = board {
@@ -267,6 +278,32 @@ class F200OneTapOracleTest {
     }
 
     @Test fun resultChipOpensOnce() = puzzleResult(daily, "result-bonus-word") {}
+
+    @Test
+    @Config(sdk = [35], shadows = [F200ClickPlayer::class, F106AssetOpenShadow::class])
+    fun accessibleHomeFollowsChipBeforeLookupReturns() = puzzleResult(daily) {
+        pendingChip("result-bonus-word", listOf(Beat.Tap, Beat.Close)) {
+            motionTag("home").performSemanticsAction(SemanticsActions.OnClick)
+        }
+        await("home-screen")
+    }
+
+    @Test
+    @Config(sdk = [35], shadows = [F200ClickPlayer::class, F106AssetOpenShadow::class])
+    fun repeatClosesPendingChipByTouch() = repeatChip(accessible = false)
+
+    @Test
+    @Config(sdk = [35], shadows = [F200ClickPlayer::class, F106AssetOpenShadow::class])
+    fun repeatClosesPendingChipByAccessibility() = repeatChip(accessible = true)
+
+    private fun repeatChip(accessible: Boolean) = puzzleResult(daily) {
+        val tag = "result-bonus-word"
+        pendingChip(tag, listOf(Beat.Tap, Beat.Close)) {
+            if (accessible) motionTag(tag).performSemanticsAction(SemanticsActions.OnClick) else tap(tag)
+        }
+        awaitClosedCard()
+    }
+
     @Test fun resultGridOpensOnce() = puzzleResult(daily, "cell:0:0") {}
     @Test fun unfoundChipOpensOnce() = bloomResult("unfound-word") {}
 
@@ -297,9 +334,11 @@ class F200OneTapOracleTest {
         }
     }
 
-    private fun board(bonus: List<String> = emptyList(), verify: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = f101Window { prefs ->
+    private fun board(
+        bonus: List<String> = emptyList(), puzzle: Level = level, verify: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
+    ) = f101Window { prefs ->
         val store = ProgressStore(prefs)
-        store.rememberLevel(endless, level)
+        store.rememberLevel(endless, puzzle)
         store.saveProgress(endless, GameProgress(stone.cells().toSet(), bonus = bonus), endless, 0)
         launch(prefs)
         await("wheel")
@@ -312,15 +351,18 @@ class F200OneTapOracleTest {
     }
 
     private fun puzzleResult(
-        route: String, action: String, activated: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
+        route: String, action: String? = null, activated: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
     ) = f101Window { prefs ->
         val store = ProgressStore(prefs)
         val isDaily = route == daily
         store.rememberLevel(route, level, route)
+        // A cancelled lookup for NOS (missing in English) must never add a late Dead.
+        val bonus = if (action == null) "NOS" else "TONE"
         store.finish(route, 0.takeIf { isDaily }, launchDate,
-            GameProgress((stone.cells() + note.cells()).toSet(), bonus = listOf("TONE")), 1_000)
+            GameProgress((stone.cells() + note.cells()).toSet(), bonus = listOf(bonus)), 1_000)
         launch(prefs)
         await("result")
+        if (action == null) return@f101Window activated()
         if (action == "result-bonus-word" || action == "cell:0:0") {
             oneRequest(action) { tap(action); awaitCard() }
             return@f101Window

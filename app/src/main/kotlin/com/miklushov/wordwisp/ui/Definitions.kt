@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.Lifecycle
 import com.miklushov.wordwisp.R
 import java.util.zip.GZIPInputStream
 import kotlin.math.roundToInt
@@ -82,40 +81,41 @@ private fun View.accessibilityFocus(): Int? {
 }
 
 // Bounds are in the layer's pixels; `word` is what the card must leave visible, `from` where it still is at the tap.
-private data class Ask(val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>)
+private data class Ask(
+    val words: List<String>, val word: List<Rect>, val keep: Rect?, val from: List<Rect>, val bonus: Boolean,
+)
+
+// A touch that closed a card. [end] runs once the finger is up and every cue the touch set off turned out silent.
+internal class Gesture(private val end: () -> Unit) {
+    // The finger itself.
+    private var open = 1
+    private var heard = false
+    fun register() { open++ }
+    fun settle(sounded: Boolean) {
+        heard = heard || sounded
+        if (--open == 0 && !heard) end()
+    }
+}
+
+// The touch whose pointer event is being dispatched; main thread only.
+internal var gesture: Gesture? = null
 
 internal class Definitions {
     private var ask by mutableStateOf<Any?>(null)
     val open get() = ask != null
     // The card the current touch has just closed.
     internal var dropped: Any? = null
-    /**
-     * Opens the card of [words], or closes it when it is the one open; returns the sound of that press.
-     * Null when a bonus word opens with its [cue]: Tap or Dead, which [answer] gives after the lookup.
-     */
+    /** Opens the card of [words], or closes it when it is the one open; returns the sound of that press. */
     fun show(
         words: List<String>, word: List<Rect> = emptyList(), keep: Rect? = null, from: List<Rect> = word,
-        cue: ((Beat) -> Unit)? = null,
-    ): Beat? {
-        answer()
+        bonus: Boolean = false,
+    ): Beat {
         val same = ((ask ?: dropped) as Ask?)?.words == words
         dropped = null
-        ask = if (same) null else Ask(words, word, keep, from)
-        if (same) return Beat.Close
-        if (cue == null) return Beat.Tap
-        owed = cue
-        // The press counts as answered while the lookup runs.
-        request()
-        return null
-    }
-    private var owed: ((Beat) -> Unit)? = null
-    /** The one cue a bonus word's press still owes: the lookup's, or Tap when anything cuts the lookup short. */
-    fun answer(beat: Beat = Beat.Tap) {
-        owed?.invoke(beat)
-        owed = null
+        ask = if (same) null else Ask(words, word, keep, from, bonus)
+        return if (same) Beat.Close else Beat.Tap
     }
     fun close() {
-        answer()
         ask = null
     }
     internal val current get() = ask
@@ -137,41 +137,40 @@ internal fun DefinitionLayer(
     var opener by remember { mutableStateOf<Int?>(null) }
     fun close() {
         if (!definitions.open) return
-        // Before this Close, what a cut lookup owes.
-        definitions.answer()
         feedback(Beat.Close, 0)
         definitions.close()
         opener?.let { view.accessibilityNodeProvider?.performAction(it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
     }
+    // A Close still due when the page goes is dropped.
+    var gone by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { gone = true } }
     BoxWithConstraints(modifier.pointerInput(definitions) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (card.contains(down.position)) return@awaitEachGesture
             definitions.dropped = definitions.current
             definitions.close()
-            var answer: Answer? = null
-            while (true) {
-                // Only what a pointer event itself sets off counts, not a cue an earlier action sends between events.
-                val before = lastAnswer
-                val event = awaitPointerEvent(PointerEventPass.Final)
-                if (lastAnswer !== before) answer = lastAnswer
-                if (event.changes.none { it.pressed }) break
-                awaitPointerEvent(PointerEventPass.Initial)
+            val touch = definitions.dropped?.let { Gesture { if (!gone) feedback(Beat.Close, 0) } }
+            try {
+                while (true) {
+                    // Current only while an event passes: a cue sent between events is not this touch's.
+                    gesture = touch
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    gesture = null
+                    if (event.changes.none { it.pressed }) break
+                    awaitPointerEvent(PointerEventPass.Initial)
+                }
+            } finally {
+                gesture = null
             }
-            // The dismissal sounds only if nothing else sounded for this gesture.
-            if (definitions.dropped != null) answer.let {
-                if (it == null || it.silent) feedback(Beat.Close, 0) else it.closedCard = true
-            }
+            // A card shown again by this touch has had its own cue.
+            if (definitions.dropped != null) touch?.settle(false)
             definitions.dropped = null
         }
     }) {
         // The card was placed for this size.
         LaunchedEffect(constraints) { definitions.close() }
         content()
-        val lifecycle = activityLifecycle()
-        DisposableEffect(definitions, lifecycle) {
-            observe(lifecycle, dispose = { definitions.answer() }) { if (it == Lifecycle.Event.ON_PAUSE) definitions.answer() }
-        }
         BackHandler(definitions.open, ::close)
         val ask = definitions.current as Ask?
         // The last card stays while it fades out.
@@ -186,8 +185,8 @@ internal fun DefinitionLayer(
             val read = ask?.let { asked ->
                 async {
                     offMain { assets.definitions(language, asked.words) }.also {
-                        if (definitions.current === asked)
-                            definitions.answer(if (it.first().text == null) Beat.Dead else Beat.Tap)
+                        // The press has sounded; a bonus word without a definition adds its verdict.
+                        if (asked.bonus && it.first().text == null && definitions.current === asked) feedback(Beat.Dead, 0)
                     }
                 }
             }

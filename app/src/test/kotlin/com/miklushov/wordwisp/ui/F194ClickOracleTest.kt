@@ -64,6 +64,20 @@ class F194ClickOracleTest {
             assertOffMain(trace)
         }
 
+    @Test fun preparedShufflePlaysEightDistinctClipsWithoutRebuilding() = f101Window {
+        val player = UnpreparedPlayer()
+        try {
+            player.prepare()
+            F194Trace.clear()
+            repeat(8) { player.play(Beat.Shuffle, it) }
+            waitUntil(timeoutMillis = 5_000) { F194Trace.clips.size >= 8 }
+            assertEquals("Distinct Shuffle pitches", 8, F194Trace.clips.toSet().size)
+            assertFalse("Shuffle missed the bank", F194Trace.work.any { it.first == "AudioTrack.Builder.build" })
+        } finally {
+            player.close()
+        }
+    }
+
     @Test fun allBeatsKeepTheirSoundAndHaptics() = f101Window {
         val beats = listOf(
             Triple(Beat.Select, 2, listOf(Haptic.SEGMENT_TICK)),
@@ -232,6 +246,12 @@ class F194ClickOracleTest {
     private class UnpreparedPlayer {
         private val type = Class.forName("com.miklushov.wordwisp.ui.ClickPlayer")
         private val player = type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+
+        fun prepare() {
+            java.util.concurrent.CompletableFuture.runAsync {
+                type.getDeclaredMethod("prepare").apply { isAccessible = true }.invoke(player)
+            }.get(5, TimeUnit.SECONDS)
+        }
 
         fun play(beat: Beat, index: Int = 0) {
             type.getDeclaredMethod("play", Beat::class.java, Int::class.javaPrimitiveType)
