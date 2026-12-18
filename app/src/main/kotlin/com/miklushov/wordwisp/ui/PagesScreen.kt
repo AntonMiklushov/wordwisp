@@ -243,7 +243,7 @@ internal fun ArchiveScreen(
     }
 }
 
-/** «Ё», struck through when off: a 28 dp chip level with the tile's icon inside a 48 dp touch area. */
+/** «Ё», struck through when off: a 36 dp chip centred in a 48 dp touch area. */
 @Composable
 private fun YoSwitch(on: Boolean, p: Palette, dark: Boolean, modifier: Modifier, flip: () -> Unit) {
     val title = stringResource(R.string.yo_title)
@@ -256,16 +256,15 @@ private fun YoSwitch(on: Boolean, p: Palette, dark: Boolean, modifier: Modifier,
         toggleableState = ToggleableState(on)
     }.menuClick("setting:yo", beat = if (on) Beat.Off else Beat.On, onClick = flip).size(48.dp),
         contentAlignment = Alignment.Center) {
-        // Off centre in its touch area, so it sits as far from the tile's corner as the icon does.
-        Box(Modifier.offset(2.dp, (-2).dp).size(28.dp).background(fill, RoundedCornerShape(10.dp)).drawWithContent {
+        Box(Modifier.size(36.dp).background(fill, RoundedCornerShape(12.dp)).drawWithContent {
             drawContent()
             if (strike > 0f) {
-                val from = Offset(6.dp.toPx(), size.height - 6.dp.toPx())
-                val to = Offset(size.width - 6.dp.toPx(), 6.dp.toPx())
-                drawLine(ink, from, lerp(from, to, strike), 2.dp.toPx(), StrokeCap.Round)
+                val from = Offset(7.dp.toPx(), size.height - 7.dp.toPx())
+                val to = Offset(size.width - 7.dp.toPx(), 7.dp.toPx())
+                drawLine(ink, from, lerp(from, to, strike), 1.5.dp.toPx(), StrokeCap.Round)
             }
         }.clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            Label("Ё", 17, ink, bold = true, fixed = true)
+            Label("Ё", 22, ink, bold = true, fixed = true)
         }
     }
 }
