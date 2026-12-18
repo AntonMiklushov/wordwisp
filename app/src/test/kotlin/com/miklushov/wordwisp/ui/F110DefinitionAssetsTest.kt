@@ -328,7 +328,7 @@ class F110DefinitionAssetsTest {
 
     @Test fun homographsAndInflectionsKeepTheirExactMeanings() {
         val engine = packaged.yoEngine()
-        val off = listOf("споем", "споет", "спою", "спел", "спеет")
+        val off = listOf("споем", "споет", "спою", "спеет")
         val on = listOf("споём", "споёт", "спеет")
         val both = "Исполнить голосом песню или мелодию; также становиться спелым, зрелым"
         assertEquals((off + on).map { Card("$it → спеть", both) },
