@@ -544,6 +544,29 @@ class F73GooOracleTest {
         assertTrue(findings.joinToString("\n"), findings.isEmpty())
     }
 
+    // Reordering slots must not teleport a still-visible released disc.
+    @Test fun shuffleDoesNotTeleportReleasedDiscs() = play("stone") {
+        val limit = restingShuffleStep()
+        for (i in points.indices) {
+            if (i == 0) down(points[i]) else move(points[i])
+            repeat(12) { softwareFrame().image?.recycle() }
+        }
+        up()
+        fun discs() = softwareFrame().also { it.image?.recycle() }.discs
+        repeat(2) { discs() }
+        var before = discs()
+        assertEquals(5, before.size)
+        shuffle()
+        repeat(3) { frame ->
+            val after = discs()
+            assertTrue("Released trail must still be visible", after.isNotEmpty())
+            val step = before.zip(after).maxOf { (a, b) -> (a.center - b.center).getDistance() }
+            assertTrue("Shuffle F${frame + 3}→F${frame + 4}: ${releasePx(step)} px, rest max ${releasePx(limit)} px",
+                step <= limit)
+            before = after
+        }
+    }
+
     private fun containsTipDisc(outline: Path, tip: F56WheelPath.Circle, fraction: Float): Boolean {
         val radius = 4 * tip.r * fraction
         val x = 4 * tip.x
@@ -838,6 +861,32 @@ class F73GooOracleTest {
         fun up() = wheel.performTouchInput { up() }
         fun tapAt(at: Offset) = wheel.performTouchInput { click(at) }
         fun submit() = ui.motionTag("submit").performTouchInput { click() }
+        fun shuffle() = ui.motionTag("shuffle").performTouchInput { click() }
+
+        fun restingShuffleStep(): Float {
+            // Follow the letters, since the slot tags change hands at the press.
+            fun centers() = glyphs.map { it.fetchSemanticsNode() }
+                .associate { it.config[SemanticsProperties.Text].single().text to it.boundsInRoot.center }
+            // A five-letter shuffle can move every letter by only one slot. Measure a full two-slot glide.
+            val adjacent = (points[0] - points[1]).getDistance()
+            val far = (points[0] - points[2]).getDistance()
+            var previous = centers()
+            var peak = 0f
+            repeat(12) {
+                val start = previous
+                shuffle()
+                repeat(48) {
+                    ui.mainClock.advanceTimeByFrame()
+                    val next = centers()
+                    for ((letter, point) in previous) peak = maxOf(peak, (next.getValue(letter) - point).getDistance())
+                    previous = next
+                }
+                if (start.any { (letter, point) -> (previous.getValue(letter) - point).getDistance() > (far + adjacent) / 2 })
+                    return peak.also { check(it > 0f) }
+            }
+            error("No two-slot shuffle observed")
+        }
+
         fun softwareFrame(): Frame {
             ui.mainClock.advanceTimeByFrame()
             val selected = glyphs.indices.filter {

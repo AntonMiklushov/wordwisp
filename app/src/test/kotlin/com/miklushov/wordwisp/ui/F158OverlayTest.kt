@@ -1,5 +1,6 @@
 package com.miklushov.wordwisp.ui
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Insets
@@ -19,6 +20,9 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import com.miklushov.wordwisp.BloomSave
+import com.miklushov.wordwisp.LANGUAGE_KEY
+import com.miklushov.wordwisp.MainActivity
+import com.miklushov.wordwisp.PROGRESS_PREFS
 import com.miklushov.wordwisp.ProgressStore
 import com.miklushov.wordwisp.Stamp
 import com.miklushov.wordwisp.engine.BloomRun
@@ -34,6 +38,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
 
@@ -66,6 +71,74 @@ class F158OverlayTest {
         motionTag("definition").assertDoesNotExist()
         assertEquals(route, store.activeRoute())
         word.assertIsDisplayed()
+    }
+
+    // Recreation must discard the old card geometry and allow reopening the bonus definition.
+    @Test fun recreatedBonusCardCanBeOpenedAgain() = runEmptyComposeUiTest {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences(PROGRESS_PREFS, Context.MODE_PRIVATE)
+        check(prefs.edit().clear().putString(LANGUAGE_KEY, "en").currentTestInstall().commit())
+        Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
+            await("mode:endless")
+            ProgressStore(prefs).rememberLevel(route, Level(Tier.MEDIUM, "stone", "stone",
+                listOf(Placed("note", 0, 0, 0), Placed("net", 0, 0, 1)),
+                emptyList(), emptyList(), 0.0, 0, 0))
+            f101Tap("mode:endless")
+            await("wheel")
+            motionTrace("tone")
+            f101Tap("bonus words")
+            f101Tap("bonus-word")
+            waitForDefinition("tone")
+            runOnUiThread { controller.recreate() }
+            await("wheel")
+            motionTag("definition").assertDoesNotExist()
+            if (!motionTagExists("bonus-word")) f101Tap("bonus words")
+            f101Tap("bonus-word")
+            waitForDefinition("tone")
+        }
+    }
+
+    // Play again must leave intermediate frames between the result and the next wheel.
+    @Test fun playAgainFadesTheResult() = replay(1f)
+
+    // Removing animations must not leave the old result covering the new run.
+    @Test fun playAgainRemovesTheResultImmediatelyWithoutMotion() = replay(0f)
+
+    private fun replay(scale: Float) = f101Window(motionScale = scale) { prefs ->
+        val store = ProgressStore(prefs)
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        val ended = BloomRun.start(engine, originalSeed, stamp.wall).advance(stamp.wall + 300_000)
+        check(ended.ended != null)
+        store.openBoard("bloom")
+        checkNotNull(runBlocking { store.saveBloom(BloomSave(ended, stamp), false, null) })
+        setContent { App(engine, prefs, { launchDate }, { stamp.wall }, { stamp.mono }, { stamp.boot }) }
+        await("bloom-result")
+        fun alpha(): Float {
+            val page = onAllNodes(hasTestTag("bloom-result"), useUnmergedTree = true)
+                .fetchSemanticsNodes().singleOrNull() ?: return 0f
+            return runOnUiThread { page.computeEffectiveAlpha() }
+        }
+        assertEquals(1f, alpha(), .001f)
+        mainClock.autoAdvance = false
+        try {
+            motionTag("bloom-again").performClick()
+            mainClock.advanceTimeByFrame()
+            val first = alpha()
+            waitUntil("Fresh run saved", 10_000) {
+                runBlocking { store.bloom() }?.run?.seed?.let { it != originalSeed } == true
+            }
+            val frames = listOf(first) + List(if (scale == 0f) 2 else 20) {
+                mainClock.advanceTimeByFrame()
+                alpha()
+            }
+            if (scale == 0f) assertEquals("First frame after Play again", 0f, first, 0f)
+            else assertTrue("Expected a gradual result fade, alpha=$frames",
+                frames.filter { it > 0f && it < 1f }.distinct().size >= 2 &&
+                    frames.zipWithNext().all { (a, b) -> b <= a })
+            motionTag("bloom-result").assertDoesNotExist()
+        } finally {
+            mainClock.autoAdvance = true
+        }
+        await("wheel")
     }
 
     @Test fun bloomKeepsDrainingAndRecordsExpiryOnceWhileMenuOpen() = f101Window { prefs ->

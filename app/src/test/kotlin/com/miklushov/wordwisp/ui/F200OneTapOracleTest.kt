@@ -2,7 +2,9 @@ package com.miklushov.wordwisp.ui
 
 import android.content.Intent
 import android.content.SharedPreferences
+import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -160,6 +162,150 @@ class F200OneTapOracleTest {
     @Test fun definedBonusOpensOnce() = board(listOf("TONE")) {
         tap("bonus words")
         oneRequest("defined bonus") { tap("bonus-word"); awaitCard() }
+    }
+
+    // A grid card must release Back before recomposition.
+    @Test fun twoBacksLeaveGameCardAndGame() = board {
+        openBoardCard()
+        backsToHome(2)
+    }
+
+    // A result bonus chip has no list to reopen.
+    @Test fun twoBacksLeaveResultCardAndResult() = puzzleResult(daily) {
+        tap("result-bonus-word")
+        awaitCard()
+        backsToHome(2)
+    }
+
+    // A Bloom definition must let the next Back reach the result page.
+    @Test fun twoBacksLeaveBloomCardAndBloom() = bloomResult("doubleBack") { backsToHome(2) }
+
+    // During a live Bloom run a solved grid word must not trap the second Back.
+    @Test fun twoBacksLeaveLiveBloomCardAndGame() = f101Window { prefs ->
+        val engine = requireNotNull(activity).assets.readEngine("en")
+        val run = BloomRun.start(engine, 60, wall)
+        val solved = run.stage.words.first()
+        val saved = run.submit(engine, solved.word, wall).first
+        val store = ProgressStore(prefs)
+        store.openBoard("bloom")
+        checkNotNull(runBlocking { store.saveBloom(BloomSave(saved, Stamp(wall, 0, null)), false, null) })
+        launch(prefs)
+        await("wheel")
+        val cell = solved.cells().first()
+        tap("cell:${cell.r}:${cell.c}")
+        awaitCard()
+        backsToHome(2)
+    }
+
+    // A pending list reopen must consume exactly one Back before the game exits.
+    @Test fun threeBacksInOneTurnCloseCardListAndGame() = bonusFeedback { _, store ->
+        tap("bonus-word")
+        awaitCard()
+        backsToHome(3, store)
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.backsToHome(count: Int, store: ProgressStore? = null) {
+        val host = requireNotNull(activity)
+        runOnUiThread {
+            repeat(count) {
+                host.onBackPressedDispatcher.onBackPressed()
+                if (store != null && it < count - 1) assertEquals("Left early on Back ${it + 1}", endless, store.activeRoute())
+            }
+            assertFalse("Back escaped the app", host.isFinishing)
+        }
+        waitForIdle()
+        motionTag("home-screen").assertExists("Back $count did not return Home")
+        motionTag("definition").assertDoesNotExist()
+        motionTag("bonus-word").assertDoesNotExist()
+    }
+
+    private fun ComposeUiTest.openBonusCard() {
+        tap("bonus words")
+        tap("bonus-word")
+        awaitCard()
+    }
+
+    // A swallowed or doubly handled Back loses or repeats the player's cue.
+    @Test fun eachBonusBackSoundsAndVibratesOnce() = bonusFeedback { haptics, _ ->
+        tap("bonus-word")
+        awaitCard()
+        val host = requireNotNull(activity)
+        runOnUiThread {
+            val cues = List(3) { index ->
+                F200ClickPlayer.requests.clear()
+                haptics.clear()
+                host.onBackPressedDispatcher.onBackPressed()
+                if (index < 2) assertFalse(host.isFinishing)
+                F200ClickPlayer.requests.size to haptics.size
+            }
+            assertEquals("Sound and haptic counts per Back", List(3) { 1 to 1 }, cues)
+        }
+    }
+
+    // One panel tap must not produce separate list and card dismissal cues.
+    @Test fun bonusBackgroundGivesOneCue() = bonusFeedback { haptics, _ ->
+        haptics.clear()
+        oneRequest("bonus list background", Beat.Close) {
+            onNodeWithText("Bonus words", useUnmergedTree = true).performTouchInput { click() }
+        }
+        assertEquals(1, haptics.size)
+        motionTag("bonus-word").assertDoesNotExist()
+    }
+
+    private fun bonusFeedback(checkCues: AndroidComposeUiTest<ComponentActivity>.(MutableList<Int>, ProgressStore) -> Unit) =
+        f101Window { prefs ->
+            val store = ProgressStore(prefs)
+            store.rememberLevel(endless, level)
+            store.saveProgress(endless, GameProgress(emptySet(), bonus = listOf("TONE")), endless, 0)
+            check(prefs.edit().putBoolean("sound", true).putBoolean("haptics", true).commit())
+            val host = requireNotNull(activity)
+            val engine = host.assets.readEngine("en")
+            val haptics = mutableListOf<Int>()
+            val view = object : View(host) {
+                override fun performHapticFeedback(effect: Int) = haptics.add(effect)
+            }
+            setContent {
+                CompositionLocalProvider(LocalView provides view) { App(engine, prefs, { launchDate }) }
+            }
+            await("wheel")
+            tap("bonus words")
+            waitForIdle()
+            checkCues(haptics, store)
+        }
+
+    // A card tap closes it without resurrecting its source panel.
+    @Test fun closingBonusCardByTouchLeavesListClosed() = closeBonus(false)
+
+    // An outside tap must not be mistaken for system Back.
+    @Test fun outsideBonusCardTapLeavesListClosed() = closeBonus(true)
+
+    private fun closeBonus(outside: Boolean) = board(listOf("TONE")) {
+        openBonusCard()
+        oneRequest("dismiss bonus card", Beat.Close) {
+            if (outside) motionTag("game").performTouchInput { click(Offset(8f, 8f)) }
+            else tap("definition")
+        }
+        motionTag("definition").assertDoesNotExist()
+        motionTag("bonus-word").assertDoesNotExist()
+        motionTag("wheel").assertIsDisplayed()
+    }
+
+    // A chip still drawn during list exit must no longer accept a tap.
+    @Test fun fadingChipCannotOpenACard() = board(listOf("TONE")) {
+        tap("bonus words")
+        waitForIdle()
+        mainClock.autoAdvance = false
+        try {
+            back()
+            mainClock.advanceTimeBy(48)
+            motionTag("bonus-word").assertIsDisplayed().performTouchInput { click() }
+        } finally {
+            mainClock.autoAdvance = true
+        }
+        waitForIdle()
+        motionTag("bonus-word").assertDoesNotExist()
+        motionTag("definition").assertDoesNotExist()
+        motionTag("wheel").assertIsDisplayed()
     }
 
     @Test fun menuContinue() = menuChoice("menu-continue", Beat.Close)
@@ -399,6 +545,7 @@ class F200OneTapOracleTest {
         }
         chip.performTouchInput { click() }
         awaitCard()
+        if (action == "doubleBack") return@f101Window activated()
         if (action == "back") {
             tap("definition")
             awaitClosedCard()
