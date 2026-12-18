@@ -2,9 +2,12 @@ package com.miklushov.wordwisp.ui
 
 import android.content.SharedPreferences
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -76,6 +79,77 @@ class F203DismissalFeedbackTest {
     @Config(shadows = [F194Track::class, F194Builder::class])
     fun disablingSoundPlaysOffOnceEvenWhenQueued() = soundToggle(enable = false)
 
+    @Test
+    @Config(shadows = [F194Track::class, F194Builder::class])
+    fun eitherAudibleSelectPreventsExtraClose() {
+        mixedSelects(expireFirst = true)
+        mixedSelects(expireFirst = false)
+    }
+
+    @Test
+    @Config(shadows = [F194Track::class, F194Builder::class])
+    fun disposingPageCancelsCloseWithoutAnotherCue() = mixedSelects(expireFirst = true, leave = true)
+
+    // A single pointer dispatch with two requests. The player survives page disposal, as in App.
+    private fun mixedSelects(expireFirst: Boolean, leave: Boolean = false) = f101Window {
+        val page = mutableStateOf(true)
+        val definitions = Definitions()
+        setContent {
+            val feedback = rememberFeedback(GameSettings(haptics = false))
+            if (page.value) CompositionLocalProvider(LocalFeedback provides feedback) {
+                DefinitionLayer(definitions, "en", rememberPalette(), Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().menuClick("gesture", beat = null) {
+                        feedback(Beat.Select, 1)
+                        if (expireFirst) ShadowSystemClock.advanceBy(Duration.ofMillis(110))
+                        if (!leave) feedback(Beat.Select, 2)
+                    })
+                }
+            }
+        }
+        runOnIdle { definitions.show(listOf("stone")) }
+        waitUntil("card displayed", 5_000) { motionTagExists("definition-text") }
+        waitForIdle()
+        val point = Offset(8f, 8f)
+        outsideCard(point)
+        val audio = audioQueue()
+        fun drain() { audio.submit {}.get(5, SECONDS) }
+        drain()
+        F194Trace.clips.clear()
+        val release = CountDownLatch(1)
+        val blocker = audio.submit { check(release.await(5, SECONDS)) }
+        mainClock.autoAdvance = false
+        try {
+            onRoot().performTouchInput { click(point) }
+            if (leave) {
+                runOnUiThread { page.value = false }
+                mainClock.advanceTimeByFrame()
+                motionTag("gesture").assertDoesNotExist()
+            } else if (!expireFirst) {
+                // Age the second Select only after the first has passed its final expiry check.
+                F194Trace.onStop = {
+                    F194Trace.onStop = null
+                    ShadowSystemClock.advanceBy(Duration.ofMillis(110))
+                }
+            }
+        } finally {
+            release.countDown()
+            mainClock.autoAdvance = true
+        }
+        try {
+            blocker.get(5, SECONDS)
+            drain()
+            waitForIdle()
+            drain()
+            // F194 Select fingerprints distinguish which of the two requests actually played.
+            val expected = when {
+                leave -> emptyList()
+                expireFirst -> listOf(-1232494529)
+                else -> listOf(-1519166913)
+            }
+            assertEquals("leave=$leave expireFirst=$expireFirst", expected, F194Trace.clips.toList())
+        } finally { F194Trace.onStop = null }
+    }
+
     private fun audioQueue() = Class.forName("com.miklushov.wordwisp.ui.FeedbackKt")
         .getDeclaredMethod("getAudio").apply { isAccessible = true }.invoke(null) as ExecutorService
 
@@ -114,8 +188,17 @@ class F203DismissalFeedbackTest {
     @Config(shadows = [F194Track::class, F194Builder::class])
     fun expiredWheelSelectAfterNavigationLeavesOnlyBackClose() = expired(leave = true)
 
-    private fun expired(leave: Boolean) = f101Window { prefs ->
-        openEndless(prefs)
+    @Test
+    @Config(shadows = [F194Track::class, F194Builder::class])
+    fun bloomWarningCannotCancelExpiredWheelDismissal() = expired(leave = false, warn = true)
+
+    private fun expired(leave: Boolean, warn: Boolean = false) = f101Window { prefs ->
+        val elapsed = mutableLongStateOf(0L)
+        val run = if (warn) openBloom(prefs, elapsed = { elapsed.longValue }) else null
+        if (run == null) openEndless(prefs)
+        val cell = run?.stage?.words?.first()?.cells()?.first()
+        val tag = if (cell == null) "cell:0:0" else "cell:${cell.r}:${cell.c}"
+        if (warn) openCard(tag)
         val audio = audioQueue()
         fun settledClips(): List<Int> {
             audio.submit {}.get(5, SECONDS)
@@ -133,7 +216,7 @@ class F203DismissalFeedbackTest {
         waitUntil("fixture plays Close on an ordinary empty-space dismissal", 5_000) { F194Trace.clips.isNotEmpty() }
         val close = settledClips()
         assertEquals("Ordinary dismissal plays once", 1, close.size)
-        openCard("cell:0:0")
+        openCard(tag)
         audio.submit {}.get(5, SECONDS)
         F194Trace.clips.clear()
         val letter = motionTag("letter:0").assertIsNotSelected()
@@ -144,6 +227,11 @@ class F203DismissalFeedbackTest {
         try {
             onRoot().performTouchInput { click(point) }
             letter.assertIsSelected()
+            if (run != null) {
+                runOnIdle { elapsed.longValue = (run.msUntilEmpty() * .83).toLong() }
+                mainClock.advanceTimeBy(650)
+                waitForIdle()
+            }
             if (leave) {
                 runOnUiThread { requireNotNull(activity).onBackPressedDispatcher.onBackPressed() }
                 mainClock.advanceTimeBy(1000)
@@ -154,15 +242,33 @@ class F203DismissalFeedbackTest {
             release.countDown()
         }
         blocker.get(5, SECONDS)
-        assertEquals(if (leave) "Only navigation Close" else "Only dismissal Close", close, settledClips())
+        // PCM hash of Warn from the trial palette.
+        if (warn) assertEquals("Warn then dismissal Close", listOf(472363531) + close, settledClips())
+        else assertEquals(if (leave) "Only navigation Close" else "Only dismissal Close", close, settledClips())
     }
 
     @Test
     @Config(shadows = [F200ClickPlayer::class])
-    fun rejectedBloomSubmitRequestsOnlyDismissalClose() = f101Window { prefs ->
+    fun rejectedBloomSubmitRequestsOnlyDismissalClose() = rejected(drag = false)
+
+    @Test
+    @Config(shadows = [F200ClickPlayer::class])
+    fun rejectedBloomDragAlreadyAnsweredByLetters() = rejected(drag = true)
+
+    private fun AndroidComposeUiTest<ComponentActivity>.openBloom(
+        prefs: SharedPreferences, tapMode: Boolean = true, elapsed: () -> Long = { 0L },
+    ): BloomRun {
         val engine = requireNotNull(activity).assets.readEngine("en")
         val start = BloomRun.start(engine, 0, wall)
         val (run, _) = start.submit(engine, start.stage.words[0].word, wall)
+        val store = ProgressStore(prefs)
+        store.openBoard("bloom")
+        assertNotNull(runBlocking { store.saveBloom(BloomSave(run, Stamp(wall, 0, null)), false, null) })
+        launch(prefs, tapMode, elapsed)
+        return run
+    }
+
+    private fun rejected(drag: Boolean) = f101Window { prefs ->
         val failures = object : SharedPreferences by prefs {
             override fun edit(): SharedPreferences.Editor {
                 val edit = prefs.edit()
@@ -177,10 +283,8 @@ class F203DismissalFeedbackTest {
                 }
             }
         }
-        val store = ProgressStore(prefs)
-        store.openBoard("bloom")
-        assertNotNull(runBlocking { store.saveBloom(BloomSave(run, Stamp(wall, 0, null)), false, null) })
-        launch(failures)
+        val run = openBloom(failures, tapMode = !drag)
+        val path = mutableListOf<Offset>()
         val slots = run.stage.wheel.indices.toMutableSet()
         val letters = slots.associateWith {
             motionTag("letter:$it").fetchSemanticsNode().config[SemanticsProperties.Text].single().text
@@ -188,19 +292,27 @@ class F203DismissalFeedbackTest {
         for (char in run.stage.words[1].word) {
             val slot = slots.first { letters.getValue(it).equals(char.toString(), ignoreCase = true) }
             slots.remove(slot)
-            tap("letter:$slot")
+            if (drag) path += motionTag("letter:$slot").fetchSemanticsNode().boundsInRoot.center
+            else tap("letter:$slot")
         }
         val cell = run.stage.words[0].cells().first()
         openCard("cell:${cell.r}:${cell.c}")
-        val submit = motionTag("submit").assertIsEnabled().fetchSemanticsNode().boundsInRoot.center
+        val submit = if (drag) path.first() else motionTag("submit").assertIsEnabled().fetchSemanticsNode().boundsInRoot.center
         outsideCard(submit)
         F200ClickPlayer.requests.clear()
-        onRoot().performTouchInput { click(submit) }
+        onRoot().performTouchInput {
+            if (drag) {
+                down(submit)
+                path.drop(1).forEach { moveTo(it, 32L) }
+                up()
+            } else click(submit)
+        }
         waitUntil("rejected confirmation makes Bloom unavailable", 5_000) { motionTagExists("bloom-unavailable") }
         mainClock.advanceTimeBy(500)
         waitForIdle()
         motionTag("definition").assertDoesNotExist()
-        assertEquals("Rejected submit must leave exactly one dismissal", listOf(Beat.Close), beats())
+        if (drag) assertEquals("The drag already sounded", List(path.size) { Beat.Select }, beats())
+        else assertEquals("Rejected submit must leave exactly one dismissal", listOf(Beat.Close), beats())
     }
 
     @Test
@@ -247,10 +359,12 @@ class F203DismissalFeedbackTest {
         openCard("cell:0:0")
     }
 
-    private fun AndroidComposeUiTest<ComponentActivity>.launch(prefs: SharedPreferences) {
-        check(prefs.edit().putBoolean("sound", true).putBoolean("tapMode", true).commit())
+    private fun AndroidComposeUiTest<ComponentActivity>.launch(
+        prefs: SharedPreferences, tapMode: Boolean = true, elapsed: () -> Long = { 0L },
+    ) {
+        check(prefs.edit().putBoolean("sound", true).putBoolean("tapMode", tapMode).commit())
         val engine = requireNotNull(activity).assets.readEngine("en")
-        setContent { App(engine, prefs, { launchDate }, { wall }, { 0L }, { null }) }
+        setContent { App(engine, prefs, { launchDate }, { wall + elapsed() }, elapsed, { null }) }
         waitUntil("board ready", 10_000) { motionTagExists("wheel") }
     }
 
