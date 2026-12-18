@@ -257,13 +257,22 @@ internal fun App(
                             navigated = true
                         }
                         "tutorial" -> WithEngine(engineResult, R.string.puzzles_unavailable) { TutorialScreen(it, palette, closeTutorial) }
-                        "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> HomeScreen(engine, store, date, palette, solved = store::hasDailyResult, difficulty = difficulty,
+                        // The day Home is drawn with: a tap compares with it, even when a date change has already set `date`.
+                        "home" -> WithEngine(engineResult, R.string.puzzles_unavailable) { engine -> val drawn = date; HomeScreen(engine, store, drawn, palette, solved = store::hasDailyResult, difficulty = difficulty,
                             slider = slider, choose = { store.saveDifficulty(it); difficulty = it }) { destination ->
-                            if (destination == "daily") {
-                                val launch = today()
-                                val kind = if (launch < launchDate) "preview" else "daily"
-                                open("$kind:${dailyId(launch.dailyIndex(), difficulty)}")
-                            } else open(destination)
+                            val picked = destination.removePrefix("day:").toIntOrNull()
+                            val launch = today()
+                            when {
+                                picked == null -> open(destination)
+                                // Home shows another date: nothing opens, it picks today again.
+                                launch != drawn -> date = launch
+                                else -> {
+                                    val kind = dailyKind(picked, launch)
+                                    val route = "$kind:${dailyId(picked, difficulty)}"
+                                    if (kind == "replay") store.openReplay(route, launch.dailyIndex())
+                                    open(route)
+                                }
+                            }
                         } }
                         "bloom" -> WithEngine(engineResult, R.string.bloom_unavailable) { engine ->
                             BloomScreen(engine, store, now, monotonic, bootCount, home, { open("home", dismissBloom = true) }, difficulty,
@@ -316,6 +325,10 @@ internal fun App(
         }
     }
 }
+
+/** The route kind of the Daily that Home shows for [day]. */
+internal fun dailyKind(day: Int, today: LocalDate) =
+    if (today < launchDate) "preview" else if (day == today.dailyIndex()) "daily" else "replay"
 
 /** The page's folded engine, or one loaded for a board of another dictionary. */
 private fun engines(context: Context, page: Engine): suspend (String) -> Engine =
@@ -491,6 +504,8 @@ private fun PuzzleScreen(
                     }
                 }) {
                     Label(subtitle, 17, palette.muted, multiline = true)
+                    if (kind == "replay") Label(stringResource(R.string.replay_note), 14, palette.muted,
+                        Modifier.testTag("replay-note"), multiline = true)
                     // Every result has all its words, so the tiles show what varies.
                     ResultTiles(listOf(
                         ResultTile(R.string.result_hints, hints) { "$it" },
@@ -764,7 +779,7 @@ internal fun Modifier.menuClick(
 }
 
 @Composable
-private fun Modifier.pressScale(interaction: MutableInteractionSource, clicks: Int): Modifier {
+internal fun Modifier.pressScale(interaction: MutableInteractionSource, clicks: Int): Modifier {
     val pressed by interaction.collectIsPressedAsState()
     val rebound = spring<Float>(.78f, 850f)
     val hold by animateFloatAsState(if (pressed) .96f else 1f, rebound)
