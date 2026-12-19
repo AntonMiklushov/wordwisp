@@ -297,7 +297,7 @@ class F110DefinitionAssetsTest {
     @Test fun yoRowsAreSortedUniqueFoldableAndWellFormed() {
         assertEquals("af7f9496d7fae24eef4fa9e0f6e572564eb5d4c66b3d770923809d6bda9833d2",
             packaged.open(YO_CARDS).use { it.readBytes() }.sha256())
-        assertEquals("a92c90ddce884436d51a2f180d46356827c3e3debb7f67895a35bb9354b68c10",
+        assertEquals("be69bcf31dd6693fc03c9fc4d36f80a16d273c54a1a8c847343594984131ec95",
             packaged.open(FOLDED).use { it.readBytes() }.sha256())
         val keys = packaged.rows(FOLDED).mapTo(hashSetOf()) { it.first() }
         var previous = ""
