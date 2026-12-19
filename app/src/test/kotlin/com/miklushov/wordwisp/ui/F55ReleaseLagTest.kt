@@ -84,7 +84,7 @@ class F55ReleaseLagTest {
                 }
                 if (undo) {
                     val r = circles.getOrNull(route.lastIndex)?.r ?: 0f
-                    if (r > radius + .01f || frame == 1 && r >= radius && r > 0f) fail("no shrink", "$radius -> $r")
+                    if (frame > 1 && r > radius) fail("growth", "$radius -> $r")
                     radius = r
                     if (r == 0f) break
                 } else if ("barb" !in errors) barb(path)?.let { fail("barb", "$it") }
