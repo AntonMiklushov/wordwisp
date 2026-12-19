@@ -282,7 +282,8 @@ internal fun PlayArea(
                     } else {
                         link.growing?.cancel()
                         link.retractFrom = link.reach.value
-                        link.reach.animateTo(0f, retractSpec(link.releasedLinks))
+                        // Start from rest: a still-growing link must not inherit its upward velocity and rewind late.
+                        link.reach.animateTo(0f, retractSpec(link.releasedLinks), initialVelocity = 0f)
                         if (trails[trail] === link) trails.remove(trail)
                         else retaken.remove(trail to link)
                     }
