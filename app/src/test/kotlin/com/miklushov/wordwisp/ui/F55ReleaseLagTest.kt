@@ -35,7 +35,16 @@ class F55ReleaseLagTest {
     @Test fun settledControl() = exercise(listOf(192))
     @Test fun undoGrowingTip() = exercise(listOf(16, 32, 48, 64, 96, 112), undo = true)
 
-    private fun exercise(delays: List<Int>, undo: Boolean = false) = F80TrailContinuityTest().play(letters) { trace ->
+    // A still-retracting undo must not ride its parent off route when the finger lifts.
+    @Test fun releaseAfterSettledUndo() = exercise(undoDelays, hold = 160)
+    @Test fun releaseAfterGrowingUndo() = exercise(undoDelays, hold = 64)
+    @Test fun releaseAfterRetake() = exercise(listOf(32, 96, 160), hold = 160, retake = true)
+
+    private val undoDelays = listOf(16, 48, 96, 160, 240, 320)
+
+    private fun exercise(
+        delays: List<Int>, undo: Boolean = false, hold: Int = 0, retake: Boolean = false
+    ) = F80TrailContinuityTest().play(letters) { trace ->
         fun field(name: String) = trace.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(trace)
         val ui = field("ui") as ComposeUiTest
         @Suppress("UNCHECKED_CAST")
@@ -43,21 +52,35 @@ class F55ReleaseLagTest {
         val clock = ui.mainClock
         val wheel = ui.motionTag("wheel")
         val failures = mutableListOf<String>()
-        for (word in listOf("слваик", "савик", "слв")) for (delay in delays) {
+        val afterUndo = hold > 0
+        val words = if (afterUndo) listOf("слваик", "савик") else listOf("слваик", "савик", "слв")
+        for (word in words) for (delay in delays) {
             val slots = word.map { letters.indexOf(it) }
             val route = slots.map { points[it] }
             trace.select(slots.dropLast(1))
             trace.move(route.last())
-            clock.advanceTimeBy(delay.toLong())
+            clock.advanceTimeBy((if (afterUndo) hold else delay).toLong())
             ui.onRoot().captureToImage()
-            check(ui.motionTag("letter:${slots.last()}").fetchSemanticsNode().config[SemanticsProperties.Selected])
+            fun selected() = ui.motionTag("letter:${slots.last()}").fetchSemanticsNode().config[SemanticsProperties.Selected]
+            check(selected())
             fun discs() = F56WheelPath.latest().filter { it.kind == "disc" }
             var radius = discs().getOrNull(route.lastIndex)?.r ?: 0f
             val start = clock.currentTime
-            if (undo) trace.move(route[route.lastIndex - 1]) else wheel.performTouchInput { up() }
+            if (undo || afterUndo) trace.move(route[route.lastIndex - 1])
+            val lift = if (afterUndo) delay / 16 + (if (retake) 3 else 0) else 0
+            var worst = 0f
+            var offFrames = 0
             val errors = linkedMapOf<String, String>()
             var seen = false
-            for (frame in 1..60) {
+            for (frame in 1..(lift + 60)) {
+                if (retake && frame == 4) {
+                    check(!selected())
+                    trace.move(route.last())
+                }
+                if (!undo && frame == lift + 1) {
+                    if (retake) check(selected())
+                    wheel.performTouchInput { up() }
+                }
                 clock.advanceTimeByFrame()
                 ui.onRoot().captureToImage()
                 val circles = discs()
@@ -67,9 +90,10 @@ class F55ReleaseLagTest {
                 fun fail(kind: String, detail: String) {
                     errors.putIfAbsent(kind, "$kind +${clock.currentTime - start}ms $detail")
                 }
+                var off = false
                 for ((i, disc) in circles.withIndex()) {
                     val p = Offset(disc.x, disc.y)
-                    if (i < circles.lastIndex && route.none { (p - it).getDistance() <= 1.5f })
+                    if (!afterUndo && i < circles.lastIndex && route.none { (p - it).getDistance() <= 1.5f })
                         fail("early", "$p moved before the tip")
                     val distance = route.zipWithNext().minOf { (a, b) ->
                         val v = b - a
@@ -78,10 +102,13 @@ class F55ReleaseLagTest {
                         (d - v * t).getDistance()
                     }
                     if (distance > 2f) {
+                        off = true
+                        worst = maxOf(worst, distance)
                         fail("jump", "$p is $distance px off route")
                         if (distance > 40f) System.getenv("F55_RECORD")?.let { save(path, route, File(it)) }
                     }
                 }
+                if (off) offFrames++
                 if (undo) {
                     val r = circles.getOrNull(route.lastIndex)?.r ?: 0f
                     if (frame > 1 && r > radius) fail("growth", "$radius -> $r")
@@ -91,6 +118,7 @@ class F55ReleaseLagTest {
             }
             check(seen && if (undo) radius == 0f else discs().isEmpty()) { "$word did not rewind" }
             if (undo) trace.up() else clock.advanceTimeBy(600)
+            if (offFrames > 0) errors["jump"] = "${errors["jump"]}, worst $worst px in $offFrames frames"
             val report = "$word ${delay}ms " + errors.values.joinToString().ifEmpty { "OK" }
             println(report)
             if (errors.isNotEmpty()) failures += report
