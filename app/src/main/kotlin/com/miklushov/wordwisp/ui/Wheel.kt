@@ -298,6 +298,7 @@ internal fun PlayArea(
                 tween(2800, delayMillis = 360, easing = LinearEasing), initial = 0f) else null
             val parkedDisc = remember { Path() }
             val discs = remember { mutableMapOf<Trail, Pair<Offset, Float>>() }
+            val rooms = remember { mutableMapOf<Trail, Float>() }
             val goo = remember { Goo() }
             Canvas(Modifier.matchParentSize()) {
                 val offset = wheelOrigin - controlsOrigin
@@ -305,6 +306,7 @@ internal fun PlayArea(
                 path.rewind()
                 goo.shapes = 0
                 discs.clear()
+                rooms.clear()
                 val touch = finger?.takeIf { activeTrail.slots.isNotEmpty() }
                 val retracting = releasedTail
                 val reach = if (touch != null) 1f else retracting?.reach?.value?.coerceIn(0f, 1f) ?: 0f
@@ -322,12 +324,25 @@ internal fun PlayArea(
                     // A released trail rewinds one link at a time: the finger tail first, then from the tip.
                     // No disc is carried sideways, and every link waits long enough to fill its neck.
                     val left = ((amount - link.waitUntil) * link.releasedLinks.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val at = if (previous != null && left < 1f) {
+                    // An undone link folds in before its parent slides, so it never swings off the route.
+                    val stub = link.releasedLinks == 0 && link.retractFrom > 0f
+                    val parentRoom = if (stub) rooms[parent] ?: 1f else 1f
+                    var travel = 1f
+                    val at = if (previous != null && (left < 1f || parentRoom < 1f)) {
                         // Close the subpixel gap while the last outline fades into its parent.
                         val fade = if (touch == null && retracting == null) minOf(1f, radius / 2f) else 1f
-                        val travel = left * fade * fade * fade * fade
+                        travel = left * fade * fade * fade * fade * parentRoom
                         previous.first + (target - positions[slots[slots.lastIndex - 1]]) * travel
                     } else target
+                    // What this link leaves its children: a released one until it moves, a stub its own travel.
+                    val home = if (link.releasedLinks > 0) link.waitUntil + 1f / link.releasedLinks else 0f
+                    val room = when {
+                        parent == null -> 1f
+                        stub -> travel * travel * travel * travel
+                        home > 0f && home < 1f -> ((amount - home) / (1f - home)).coerceIn(0f, 1f)
+                        else -> 1f
+                    }
+                    if (room < 1f) rooms[trail] = minOf(room, rooms[trail] ?: 1f)
                     // A link waiting its turn to rewind has no free disc to depart with.
                     link.radiusAtSlot = if (at == target && (parent == null || amount >= 1f)) radius else 0f
                     discs[trail] = at to radius
