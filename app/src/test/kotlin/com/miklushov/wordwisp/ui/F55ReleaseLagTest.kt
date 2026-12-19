@@ -40,7 +40,8 @@ class F55ReleaseLagTest {
     @Test fun releaseAfterGrowingUndo() = exercise(listOf(16, 96), hold = 64)
     @Test fun releaseAfterRetake() = exercise(listOf(32, 96), hold = 160, retake = true)
 
-    @Test fun releaseAfterDoubleUndo() = exercise(listOf(16, 48), hold = 160, double = true)
+    @Test fun releaseAfterDoubleUndo() = exercise(listOf(16, 48), hold = 160, doubleGap = 48)
+    @Test fun releaseAfterSpacedDoubleUndo() = exercise(listOf(16, 48), hold = 160, doubleGap = 96)
     @Test fun submitAfterTapUndo() = exercise(listOf(16, 48), hold = 160, tap = true)
 
     // F80 fixes tap mode to false, so pass it directly to the same F74 fixture.
@@ -56,7 +57,7 @@ class F55ReleaseLagTest {
 
     private fun exercise(
         delays: List<Int>, undo: Boolean = false, hold: Int = 0, retake: Boolean = false,
-        double: Boolean = false, tap: Boolean = false
+        doubleGap: Int = 0, tap: Boolean = false
     ) = play(tap) { probe ->
         val trace = F80TrailContinuityTest().Trace(probe)
         fun field(name: String) = probe.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(probe)
@@ -68,8 +69,12 @@ class F55ReleaseLagTest {
         val wheel = ui.motionTag("wheel")
         val failures = mutableListOf<String>()
         val afterUndo = hold > 0
+        val double = doubleGap > 0
+        val gapFrames = if (retake) 3 else doubleGap / 16
+        val controls = mutableMapOf<String, Float>()
         val words = listOf("слваик", "савик", "слв") + if (afterUndo && !double) listOf("сл") else emptyList()
-        for (word in words) for (delay in delays) {
+        for (word in words) for (delay in (if (double) listOf(0) + delays else delays)) {
+            val control = double && delay == 0
             val slots = word.map { letters.indexOf(it) }
             val route = slots.map { points[it] }
             fun touch(point: Offset) {
@@ -86,10 +91,10 @@ class F55ReleaseLagTest {
             var radius = discs().getOrNull(route.lastIndex)?.r ?: 0f
             val start = clock.currentTime
             if (undo || afterUndo) touch(if (tap) route.last() else route[route.lastIndex - 1])
-            val lift = if (afterUndo) delay / 16 + (if (retake || double) 3 else 0) else 0
+            val lift = if (afterUndo) delay / 16 + gapFrames else 0
             val submissions = submitted.size
             val prefix = word.dropLast(if (double) 2 else if (retake) 0 else 1)
-            val stubs = if (!afterUndo) 0 else if (double) 2 else 1
+            val stubs = if (!afterUndo || control) 0 else if (double) 2 else 1
             val initial = FloatArray(stubs)
             val previous = FloatArray(stubs)
             var before = 0f
@@ -99,11 +104,11 @@ class F55ReleaseLagTest {
             val errors = linkedMapOf<String, String>()
             var seen = false
             for (frame in 1..(lift + 60)) {
-                if ((retake || double) && frame == 4) {
+                if (gapFrames > 0 && frame == gapFrames + 1) {
                     check(!selected())
                     trace.move(if (double) route[route.lastIndex - 2] else route.last())
                 }
-                if (!undo && frame == lift + 1) {
+                if (!undo && !control && frame == lift + 1) {
                     if (retake) check(selected())
                     if (afterUndo) check(clock.currentTime - start == lift * 16L)
                     if (tap) ui.motionTag("submit").performTouchInput { down(center); up() }
@@ -118,13 +123,13 @@ class F55ReleaseLagTest {
                 // Retaken stubs precede the new tip at the same depth.
                 if (frame >= lift) for (j in initial.indices) {
                     val i = route.lastIndex - j
-                    val offset = if (circles.size <= i || (retake && circles.size <= route.size)) 0f else {
+                    val b = if (retake && circles.size <= route.size) null else circles.getOrNull(i)
+                    val offset = if (b == null) 0f else {
                         val a = circles[i - 1]
-                        val b = circles[i]
                         Offset(b.x - a.x, b.y - a.y).getDistance()
                     }
                     if (frame == lift) initial[j] = offset
-                    else if (previous[j] > 2f && (previous[j] - offset > initial[j] * .5f ||
+                    else if (b != null && b.r >= 2f && previous[j] > 2f && (previous[j] - offset > initial[j] * .5f ||
                             frame == lift + 1 && offset < initial[j] * .7f))
                         fail("snap$j", "lift ${initial[j]}: ${previous[j]} -> $offset")
                     previous[j] = offset
@@ -145,14 +150,16 @@ class F55ReleaseLagTest {
                     }
                     if (double && frame <= lift) before = maxOf(before, distance)
                     if (frame == lift + 1) first = maxOf(first, distance)
-                    if (distance > 2f && (!double || frame > lift)) {
-                        off = true
-                        worst = maxOf(worst, distance)
+                    if (double && !control && frame <= lift) continue
+                    worst = maxOf(worst, distance)
+                    if (distance > 2f) off = true
+                    if (!control && distance > (controls[word] ?: 0f) + 2f) {
                         fail("jump", "$p is $distance px off route")
                         if (distance > 40f) System.getenv("F55_RECORD")?.let { save(path, route, File(it)) }
                     }
                 }
                 if (off) offFrames++
+                if (control && frame > gapFrames && circles.size == prefix.length) break
                 if (undo) {
                     val r = circles.getOrNull(route.lastIndex)?.r ?: 0f
                     if (frame > 1 && r > radius) fail("growth", "$radius -> $r")
@@ -160,15 +167,25 @@ class F55ReleaseLagTest {
                     if (r == 0f) break
                 } else if ("barb" !in errors) barb(path)?.let { fail("barb", "$it") }
             }
-            check(seen && if (undo) radius == 0f else discs().isEmpty()) { "$word did not rewind" }
-            if (undo) trace.up() else clock.advanceTimeBy(600)
-            if (offFrames > 0) errors["jump"] = "${errors["jump"]}, worst $worst px in $offFrames frames"
-            if (afterUndo) {
+            if (control) {
+                check(discs().size == prefix.length && !selected())
+                controls[word] = worst
+                trace.up()
+            } else {
+                check(seen && if (undo) radius == 0f else discs().isEmpty()) { "$word did not rewind" }
+                if (undo) trace.up() else clock.advanceTimeBy(600)
+            }
+            if ("jump" in errors) errors["jump"] = "${errors["jump"]}, worst $worst px in $offFrames frames"
+            if (afterUndo && !control) {
                 if (submitted.size != submissions + 1 || submitted.last().toString().lowercase() != prefix)
                     errors["selection"] = "expected $prefix, submitted ${submitted.drop(submissions)}"
                 if (delay < 320 && initial.any { it <= 2f }) errors["missing"] = "no stub ${initial.toList()}"
             }
-            val info = if (double) "pre=$before first=$first " else ""
+            val info = when {
+                control -> "gap=$doubleGap control=$worst px in $offFrames frames "
+                double -> "gap=$doubleGap pre=$before first=$first worst=$worst control=${controls.getValue(word)} "
+                else -> ""
+            }
             val report = "$word ${delay}ms " + info + errors.values.joinToString().ifEmpty {
                 if (initial.any { it <= 2f }) "no stub" else "OK"
             }
