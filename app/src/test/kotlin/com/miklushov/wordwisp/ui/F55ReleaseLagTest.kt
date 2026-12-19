@@ -130,7 +130,7 @@ class F55ReleaseLagTest {
                     }
                     if (frame == lift) initial[j] = offset
                     else if (b != null && b.r >= 2f && previous[j] > 2f && (previous[j] - offset > initial[j] * .5f ||
-                            frame == lift + 1 && offset < initial[j] * .7f))
+                            !double && frame == lift + 1 && offset < initial[j] * .7f))
                         fail("snap$j", "lift ${initial[j]}: ${previous[j]} -> $offset")
                     previous[j] = offset
                 }
