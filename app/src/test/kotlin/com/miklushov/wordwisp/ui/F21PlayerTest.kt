@@ -17,7 +17,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
 import androidx.core.view.WindowCompat
 import androidx.test.core.app.ActivityScenario
 import com.miklushov.wordwisp.*
@@ -25,6 +24,7 @@ import com.miklushov.wordwisp.engine.BloomRun
 import com.miklushov.wordwisp.engine.Engine
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.ceil
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -207,8 +207,8 @@ class F21PlayerTest {
                     val width = if (input.softWrap) {
                         (0 until layout.lineCount).maxOf(layout::getLineRight).toInt()
                     } else {
-                        val measurer = TextMeasurer(input.fontFamilyResolver, input.defaultLocaleList, input.density, input.layoutDirection)
-                        measurer.measure(input.text, input.style, softWrap = false, maxLines = 1).size.width
+                        // The drawn text, after autoSize.
+                        ceil(layout.multiParagraph.maxIntrinsicWidth).toInt()
                     }
                     if (width > layout.size.width + 1 || layout.multiParagraph.height > layout.size.height + 1) {
                         clipped += "$screen: \"${input.text}\" needs ${width}px, has ${layout.size.width}px"
