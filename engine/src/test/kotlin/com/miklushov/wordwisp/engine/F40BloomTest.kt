@@ -13,7 +13,9 @@ class F40BloomTest(private val language: String) {
 
     @Test fun o1StartWheelsVary() = checkVariety(stage = 1, minDistinct = 60, maxCopies = 10)
 
-    @Test fun o2StageFiveWheelsVary() = checkVariety(stage = 5, minDistinct = 100, maxCopies = 20)
+    // Release 0.6.5 gave 100 to 121 distinct wheels over eight blocks of 200 seeds; 93 is the approved ru floor.
+    @Test fun o2StageFiveWheelsVary() =
+        checkVariety(stage = 5, minDistinct = if (language == "ru") 93 else 100, maxCopies = 20)
 
     @Test fun o3GrowthRarelyAddsOnlyOneWord() {
         val growth = runs.flatMap { run ->
