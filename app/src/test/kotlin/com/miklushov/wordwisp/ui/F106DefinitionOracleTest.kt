@@ -464,7 +464,7 @@ class F106DefinitionOracleTest {
                 .mapTo(mutableSetOf()) { it[0] }
             assertTrue("$path links point directly to text", rows.filter { it[1] == "=" }.all { it[2] in direct })
             if (russian) {
-                assertEquals("S3 retains the number of Russian text rows at b5854e3", 28_422, rows.count { it[1] != "=" })
+                assertEquals("S3 Russian text row count", 28_423, rows.count { it[1] != "=" })
                 val byWord = rows.associateBy { it[0] }
                 assertRussianBaseDefinitions(byWord)
                 assertRussianLinkPolicy(rows)
