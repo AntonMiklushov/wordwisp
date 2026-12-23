@@ -39,7 +39,7 @@ class F52ResultLayoutOracleTest {
         listOf("en", "ru").associateWith(RuntimeEnvironment.getApplication().assets::readEngine)
     }
 
-    @Test fun resultActionsFitAndStayPinnedAcrossWindowAndFontSizes() {
+    @Test fun resultActionsFitAndStayPinnedAcrossWindowAndFontSizes() = watchdog("F52 result", 600) {
         val errors = mutableListOf<String>()
         var checked = 0
         for (height in listOf(400, 640, 900)) for (scale in listOf(1f, 1.5f, 2f)) {
@@ -68,8 +68,10 @@ class F52ResultLayoutOracleTest {
                             val title = titleBounds(fixture)
                             assertTrue("Bonus section extends above the title",
                                 section.getUnclippedBoundsInRoot().top.value >= title.bottom)
-                            row.performScrollTo().assertIsDisplayed()
-                            assertEquals("Buttons moved after scrolling", initial, actionBounds(fixture.action))
+                            if (scale <= 1.3f || motionTagExists("page-dots"))
+                                checkPages(fixture.words, "result-bonus-word", scale > 1.3f)
+                            else row.performScrollTo().assertIsDisplayed()
+                            assertEquals("Buttons moved while reading bonuses", initial, actionBounds(fixture.action))
                         }
                         if (height == 640 && scale == 1f && fixture.mode == "daily" && fixture.words.size == 2) {
                             motionTag("home").performClick()
@@ -146,7 +148,7 @@ class F52ResultLayoutOracleTest {
         }
     }
 
-    private data class Fixture(
+    internal data class Fixture(
         val prefs: SharedPreferences, val language: String, val mode: String,
         val words: List<String>, val action: String, val date: LocalDate,
     )
@@ -162,7 +164,7 @@ class F52ResultLayoutOracleTest {
                 .putBoolean("sound", false).putBoolean("haptics", false).commit())
         }
 
-    private fun seedResult(host: Context, engine: Engine, language: String, mode: String, count: Int): Fixture {
+    internal fun seedResult(host: Context, engine: Engine, language: String, mode: String, count: Int): Fixture {
         val prefs = preferences(host, language, "$mode-$count")
         val store = ProgressStore(prefs, language)
         val daily = if (language == "en") 10 else 2
@@ -171,12 +173,12 @@ class F52ResultLayoutOracleTest {
             val level = engine.daily(Tier.MEDIUM, day)
             val bonuses = spellings(level.wheel).distinct()
                 .filter { engine.classify(level, it, emptySet()) == Trace.Bonus }
-                .take(count).map(String::uppercase).toList()
+                .take(if (count < 0) Int.MAX_VALUE else count).map(String::uppercase).toList()
             Triple(day, level, bonuses)
-        }.first { it.third.size == count }
+        }.first { if (count < 0) it.third.size >= 30 else it.third.size == count }
         val shape = level.words.flatMap { it.cells() }.toSet()
         val route = when (mode) {
-            "daily" -> dailyKey(day, Tier.MEDIUM)
+            "daily", "overlay" -> dailyKey(day, Tier.MEDIUM)
             "endless" -> "endless:${level.tier.name}:0"
             else -> "custom:${ShareCode.encode(shape, seed = 1, language = language)}"
         }
@@ -185,13 +187,13 @@ class F52ResultLayoutOracleTest {
             "endless" -> "next"
             else -> "share-code"
         }
-        check(bonuses.distinct().size == count)
+        check(bonuses.distinct().size == bonuses.size)
         check(bonuses.all { engine.classify(level, it, emptySet()) == Trace.Bonus })
-        if (mode != "daily") store.rememberLevel(route, level, route)
+        if (mode != "daily" && mode != "overlay") store.rememberLevel(route, level, route)
         if (mode == "endless") store.rememberLevel("endless:${level.tier.name}:1", level)
-        val progress = GameProgress(shape, bonus = bonuses)
+        val progress = GameProgress(if (mode == "overlay") emptySet() else shape, bonus = bonuses)
         store.saveProgress(route, progress, route, 65_000)
-        store.finish(route, day = null, now = launchDate, progress = progress, millis = 65_000)
+        if (mode != "overlay") store.finish(route, day = null, now = launchDate, progress = progress, millis = 65_000)
         return Fixture(prefs, language, mode, bonuses, action, launchDate.plusDays(day.toLong()))
     }
     private fun spellings(letters: String, prefix: String = ""): Sequence<String> = sequence {

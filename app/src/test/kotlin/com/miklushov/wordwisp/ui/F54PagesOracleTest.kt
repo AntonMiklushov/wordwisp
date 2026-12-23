@@ -167,26 +167,17 @@ class F54PagesOracleTest {
         }
     }
 
-    // Regression guard: a long Archive scrolls all the way to its oldest entry.
-    @Test fun longArchiveScrollsWithoutMovingHome() =
-        checkMatrix("archive", days = 60, windows = listOf(Window(320, 1.3f, "light"), Window(411, 1f, "dark"))) {
+    @Test fun longArchivePagesWithoutMovingHome() = watchdog("F54 long archive", 600) {
+        checkMatrix("archive", days = 400, windows = listOf(Window(320, 1.3f, "light"), Window(411, 1f, "dark"))) {
             checks, _, _, _ ->
             val home = tag("home").getUnclippedBoundsInRoot()
-            val oldest = hasTestTag("archive:1")
-            val viewport = onNode(
-                hasAnyAncestor(hasTestTag("archive-screen")) and
-                    SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy),
-                useUnmergedTree = true,
-            )
-            checks.verify("Long Archive scrolls from newest to oldest with Home fixed") {
-                tag("archive:60").assertIsDisplayed()
-                assertTrue("Oldest daily already visible", !tag("archive:1").isDisplayed())
-                viewport.performScrollToNode(oldest)
-                tag("archive:1").assertIsDisplayed()
+            checks.verify("Every day reachable newest first with Home fixed") {
+                checkPages((400 downTo 1).map { "archive:$it" }, "archive:")
                 pinnedHome("archive")
-                assertEquals("Home moved on scroll", home, tag("home").getUnclippedBoundsInRoot())
+                assertEquals("Home moved", home, tag("home").getUnclippedBoundsInRoot())
             }
         }
+    }
 
     @Test fun pagesShots() {
         val path = System.getProperty("wordwisp.pagesShotsDir")
