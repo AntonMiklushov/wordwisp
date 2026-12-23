@@ -5,6 +5,6 @@ Connect letters on a wheel to fill a crossword. Find extra words for your bonus 
 • In Bloom, solve words before time runs out. Each cleared stage grows or reshapes the board. A hint there costs energy.
 • In Custom grid, draw a crossword shape and share the resulting puzzle as a short code.
 
-Play in English or Russian. Use drag or tap controls, and choose a light or dark theme.
+Play in English or Russian. Use drag or tap controls, and choose a light or dark theme. Tap a found word to read its definition.
 
-Wordwisp works offline. It has no ads, accounts or tracking.
+Wordwisp works offline. It has no ads, accounts or tracking. It is free and open source (GPL-3.0).
