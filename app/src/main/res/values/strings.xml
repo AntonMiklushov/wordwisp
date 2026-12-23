@@ -61,6 +61,7 @@
     <string name="stats_clean">Completed clean</string>
     <string name="tap_mode">Tap mode</string>
     <string name="sound">Sound</string>
+    <string name="volume">Volume</string>
     <string name="haptics">Haptics</string>
     <string name="lock_portrait">Lock portrait</string>
     <string name="theme">Theme</string>

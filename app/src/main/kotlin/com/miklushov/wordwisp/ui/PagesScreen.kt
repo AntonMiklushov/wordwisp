@@ -77,12 +77,16 @@ internal fun SettingsScreen(
         val width = maxWidth
         val height = maxHeight
         val dark = settings.dark()
-        // Turning sound on is heard only once it is on, so its cue follows the change.
+        // Sound turned on, or to another volume, is heard only after the change, so the cue follows it.
         val feedback = rememberFeedback()
-        var soundSwitched by remember { mutableStateOf(false) }
-        LaunchedEffect(settings.sound) {
-            if (soundSwitched && settings.sound) feedback(Beat.On, 0)
-            soundSwitched = false
+        var cue by remember { mutableStateOf<Beat?>(null) }
+        LaunchedEffect(settings.sound, settings.volume) {
+            cue?.let { if (settings.sound) feedback(it, 0) }
+            cue = null
+        }
+        fun switchSound() {
+            cue = Beat.On
+            update(settings.copy(sound = !settings.sound))
         }
         val words = listOf(R.string.tap_mode, R.string.sound, R.string.haptics, R.string.theme, R.string.game_language,
             R.string.chaos_mode, R.string.lock_portrait).map { stringResource(it) to 16 } +
@@ -97,10 +101,7 @@ internal fun SettingsScreen(
             Setting("tapMode", R.string.tap_mode, settings.tapMode) {
                 update(settings.copy(tapMode = !settings.tapMode))
             },
-            Setting("sound", R.string.sound, settings.sound) {
-                soundSwitched = true
-                update(settings.copy(sound = !settings.sound))
-            },
+            Setting("sound", R.string.sound, settings.sound, onClick = ::switchSound),
             Setting("haptics", R.string.haptics, settings.haptics) {
                 update(settings.copy(haptics = !settings.haptics))
             },
@@ -151,7 +152,7 @@ internal fun SettingsScreen(
                     toggleableState = ToggleableState(on)
                 }
             }
-            // The box lets the ё switch lie over the language tile without being part of its button.
+            // The box lets the ё switch and the volume knob lie over a tile without being part of its button.
             Box(modifier) {
                 PageTile(Modifier.fillMaxWidth().then(tileHeight).then(semantics).alpha(if (setting.enabled) 1f else .6f),
                     "setting:${setting.tag}", setting.tag, background, glyph, padding = settingsTilePadding,
@@ -170,6 +171,13 @@ internal fun SettingsScreen(
                             Label(text, 13, p.tileDetail, multiline = true)
                         }
                     } else if (!compact) Spacer(Modifier.height(16.dp * scale))
+                }
+                // Turning the knob is a wish to hear: it switches the sound on.
+                if (setting.tag == "sound") VolumeKnob(settings.volume, settings.sound,
+                    if (compact || flat || large) 48.dp else 64.dp, p, dark, Modifier.align(Alignment.TopEnd),
+                    tap = { if (settings.sound) feedback(Beat.Off, 0); switchSound() }) {
+                    cue = Beat.Tap
+                    update(settings.copy(sound = true, volume = it))
                 }
                 if (setting.tag == "language" && language == "ru")
                     YoSwitch(yo, p, dark, Modifier.align(Alignment.TopEnd)) { saveYo(!yo) }

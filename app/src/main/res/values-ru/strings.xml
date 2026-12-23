@@ -56,6 +56,7 @@
     <string name="stats_clean">Решено без подсказок</string>
     <string name="tap_mode">Ввод касаниями</string>
     <string name="sound">Звук</string>
+    <string name="volume">Громкость</string>
     <string name="haptics">Виброотклик</string>
     <string name="lock_portrait">Только вертикально</string>
     <string name="theme">Тема</string>

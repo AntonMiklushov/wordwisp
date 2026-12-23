@@ -360,7 +360,7 @@ internal class ProgressStore(
 
     fun settings() = GameSettings(prefs.getBoolean("tapMode", false), prefs.getBoolean("sound", true),
         prefs.getBoolean("haptics", true), prefs.getString("theme", "system") ?: "system", chaos(),
-        prefs.getBoolean(LOCK_KEY, false))
+        prefs.getBoolean(LOCK_KEY, false), prefs.getInt("volume", USUAL_VOLUME).coerceIn(VOLUMES))
 
     /** Chaotic mode: the chaos words may appear on Endless, Custom and Bloom boards. */
     fun chaos() = BuildConfig.CHAOS && prefs.getBoolean(CHAOS_KEY, false)
@@ -381,7 +381,7 @@ internal class ProgressStore(
     fun saveDifficulty(tier: Tier) = prefs.edit().putString(DIFFICULTY_KEY, tier.name).apply()
 
     fun saveSettings(settings: GameSettings) = prefs.edit().putBoolean("tapMode", settings.tapMode)
-        .putBoolean("sound", settings.sound).putBoolean("haptics", settings.haptics)
+        .putBoolean("sound", settings.sound).putInt("volume", settings.volume).putBoolean("haptics", settings.haptics)
         .putString("theme", settings.theme).putBoolean(LOCK_KEY, settings.lockPortrait)
         // A build without chaos keeps the stored switch for one that has it.
         .apply { if (BuildConfig.CHAOS) putBoolean(CHAOS_KEY, settings.chaos) }.apply()

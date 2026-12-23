@@ -30,6 +30,11 @@ internal fun request(): Gesture? {
     return gesture?.also { it.register() }
 }
 
+/** The steps of the volume knob, 2.5 dB each. The clips are made for the top one. */
+internal val VOLUMES = 1..10
+internal const val USUAL_VOLUME = 6
+internal fun gain(volume: Int) = 10f.pow((volume - VOLUMES.last) / 8f)
+
 private val mainThread by lazy { Handler(Looper.getMainLooper()) }
 
 internal val LocalFeedback = staticCompositionLocalOf<((Beat, Int) -> Unit)?> { null }
@@ -45,6 +50,7 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
     val lifecycle = activityLifecycle()
     var sound by remember { mutableStateOf<ClickPlayer?>(null) }
     val wanted by rememberUpdatedState(settings.sound)
+    val volume by rememberUpdatedState(settings.volume)
     // The player outlives the sound switch, so the Off that turns it is not cut short.
     DisposableEffect(lifecycle) {
         fun close() {
@@ -68,7 +74,7 @@ internal fun rememberFeedback(settings: GameSettings = LocalGameSettings.current
             if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return@feedback
             val touch = request()
             // With no sound to wait for, the cue counts as given.
-            sound.takeIf { wanted }?.play(beat, index) ?: touch?.settle(true)
+            sound.takeIf { wanted }?.play(beat, index, volume) ?: touch?.settle(true)
             if (!settings.haptics) return@feedback
             val tick = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_TICK else Haptic.CLOCK_TICK
             val click = if (Build.VERSION.SDK_INT >= 30) Haptic.CONFIRM else Haptic.VIRTUAL_KEY
@@ -112,18 +118,18 @@ private class ClickPlayer {
         }
     }
 
-    fun play(beat: Beat, index: Int) {
+    fun play(beat: Beat, index: Int, volume: Int) {
         val asked = SystemClock.uptimeMillis()
         val touch = gesture
         audio.execute {
-            val sounded = start(beat, index, asked)
+            val sounded = start(beat, index, asked, gain(volume))
             if (touch != null) mainThread.post { touch.settle(sounded) }
         }
     }
 
     @Synchronized
     // False: a Select dropped as late.
-    private fun start(beat: Beat, index: Int, asked: Long): Boolean {
+    private fun start(beat: Beat, index: Int, asked: Long, gain: Float): Boolean {
         if (closed) return true
         if (beat == Beat.Select && SystemClock.uptimeMillis() - asked >= 100) return false
         val clips = bank[beat]
@@ -138,6 +144,7 @@ private class ClickPlayer {
         runCatching {
             track.stop()
             track.reloadStaticData()
+            track.setVolume(gain)
             track.play()
         }
         return true
@@ -260,7 +267,7 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
     when (beat) {
         Beat.Select -> tick(step, 1.0)
         Beat.Back -> tick(step, .70, body = 1334.0, glide = .6)
-        Beat.Tap -> tick(1.0, .85, band = 1800.0, body = 1100.0, glide = 1.4, twiceQ = 1.2)
+        Beat.Tap -> tick(.92, .85, band = 1800.0, body = 1100.0, glide = 1.4, twiceQ = 1.2)
         Beat.Close -> tick(1.0, .60, band = 1500.0, body = 900.0, glide = .7, twiceQ = 1.2)
         Beat.On -> repeat(2) { tick(1.0 + .25 * it, .80, it * 28, glide = 1.3) }
         Beat.Off -> repeat(2) { tick(1.15 - .25 * it, .55, it * 28, glide = .75) }
@@ -283,5 +290,7 @@ private fun synthesize(beat: Beat, index: Int): ShortArray {
         Beat.End -> repeat(3) { tick(1.0 - .14 * it, .60, it * 90, glide = .8) }
         Beat.Warn -> repeat(2) { tick(.8 - .1 * it, .55, it * 110) }
     }
-    return ShortArray(mix.size) { (mix[it].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).roundToInt().toShort() }
+    // The gains above are set by ear for the usual volume.
+    val loud = 1 / gain(USUAL_VOLUME)
+    return ShortArray(mix.size) { ((mix[it] * loud).coerceIn(-1.0, 1.0) * Short.MAX_VALUE).roundToInt().toShort() }
 }

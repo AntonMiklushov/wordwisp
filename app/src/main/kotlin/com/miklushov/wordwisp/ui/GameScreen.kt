@@ -893,6 +893,7 @@ private fun Tier.levelTitle(index: Int) = stringResource(R.string.tier_level, ti
 internal data class GameSettings(
     val tapMode: Boolean = false, val sound: Boolean = true, val haptics: Boolean = true,
     val theme: String = "system", val chaos: Boolean = false, val lockPortrait: Boolean = false,
+    val volume: Int = USUAL_VOLUME,
 ) {
     @Composable fun dark() = when (theme) {
         "light" -> false
