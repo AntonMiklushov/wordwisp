@@ -227,7 +227,15 @@ class CustomScreenTest {
         else tag("generate").assertIsNotEnabled()
         if (errors.isNotEmpty()) {
             val messages = tag("shape-errors").assertIsDisplayed().fetchSemanticsNode().messageText()
-            for (error in errors) assertTrue("Missing '${error.message}' in $messages", error.message in messages)
+            for (error in errors) {
+                val text = when (error.message) {
+                    "empty shape" -> "Draw a grid."
+                    "cell in no run" -> "Every cell must be part of a word."
+                    "not connected" -> "Connect all parts of the grid."
+                    else -> error.message.replace(Regex("run of (\\d+)"), "A row of $1 cells.")
+                }
+                assertTrue("Missing '$text' in $messages", text in messages)
+            }
         }
     }
 

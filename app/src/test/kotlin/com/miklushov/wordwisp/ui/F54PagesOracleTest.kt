@@ -64,7 +64,10 @@ class F54PagesOracleTest {
             equalTileSizes(settings)
         }
         checks.verify("Most Settings columns that keep words whole") {
-            val rows = settings.groupBy { tag(it).getUnclippedBoundsInRoot().top }
+            // Pages lie side by side, so rows of two pages can share a height.
+            val rows = settings.groupBy { name ->
+                tag(name).getUnclippedBoundsInRoot().let { (it.left.value / window.width).toInt() to it.top }
+            }
             // Measured at 16sp in the test renderer: "language" and "Виброотклик" are the widest words.
             val widestWord = if (language == "en") {
                 if (window.scale == 1f) 76 else 95

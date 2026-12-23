@@ -197,14 +197,14 @@ internal fun SettingsScreen(
                     YoSwitch(yo, p, dark, Modifier.align(Alignment.TopEnd)) { saveYo(!yo) }
             }
         }
-        // The chaos note takes the free slot under the chaos tile, or else follows its row.
+        // The chaos note takes the free slot under the chaos tile, or else follows its row up to the edge.
         val noted = controls.indexOfFirst { it.tag == "chaos" }
         val slot = noted % columns
         val below = (noted / columns + 1) * columns + slot
         val inSlot = !BuildConfig.CHAOS && below >= controls.size && below < rows * columns
         val note: @Composable (Modifier) -> Unit = { modifier ->
             Label(stringResource(R.string.chaos_unavailable), 13, p.tileDetail, modifier,
-                multiline = true, textAlign = TextAlign.Center)
+                multiline = true, textAlign = if (inSlot || columns == 1) TextAlign.Center else TextAlign.Start)
         }
         val row: @Composable (Int) -> Unit = { r ->
             Column {
@@ -215,12 +215,8 @@ internal fun SettingsScreen(
                         else Spacer(Modifier.weight(1f))
                     }
                 }
-                if (!BuildConfig.CHAOS && !inSlot && r == noted / columns) Row(Modifier.padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(tileGap)) {
-                    repeat(slot) { Spacer(Modifier.weight(1f)) }
-                    note(Modifier.weight(1f))
-                    repeat(columns - 1 - slot) { Spacer(Modifier.weight(1f)) }
-                }
+                if (!BuildConfig.CHAOS && !inSlot && r == noted / columns)
+                    note(Modifier.fillMaxWidth().padding(start = (width + tileGap) / columns * slot, top = 6.dp))
             }
         }
         // How to play, About and Licences: one row of three.
