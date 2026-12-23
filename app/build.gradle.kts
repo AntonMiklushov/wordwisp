@@ -17,7 +17,7 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = 19
-        versionName = "0.7.5"
+        versionName = "1.0.0"
     }
 
     // "wordwisp" holds the app certificate, "wordwisp.upload" the separate Play upload key.
