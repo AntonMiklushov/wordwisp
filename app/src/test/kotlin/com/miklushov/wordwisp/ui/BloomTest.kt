@@ -185,6 +185,56 @@ class BloomTest {
             f101Letters().filter { (key, letter) -> before[key] != letter }.keys)
     }
 
+    // Owner, 2026-12-23: at stage 3 no cell took a hint. The board kept the tap handlers of the stage it was first drawn with.
+    @Test fun laterStagesTakeHintsAndDefinitions() = withApp { session ->
+        val start = session.clock.now
+        var run = BloomRun.start(session.engine, start, start)
+        openBloomForHints()
+        repeat(2) {
+            val stage = run.stage.stage
+            for (word in run.stage.words.map { it.word }) if (run.stage.stage == stage) {
+                drag(word, run.stage.wheel.length)
+                run = run.submit(session.engine, word, session.clock.now).first
+                waitForIdle()
+            }
+            assertEquals("The fixture clears stage $stage", stage + 1, run.stage.stage)
+            waitUntil("Stage ${stage + 1} is on screen", 10_000) { number(stage + 1).containsMatchIn(text("stage")) }
+            mainClock.advanceTimeBy(2_000)
+            waitForIdle()
+            val before = f101Letters()
+            click("hint")
+            waitForIdle()
+            assertTrue("The hint control offers the cells of stage ${stage + 1}", f101Cells().any { hasClickAction().matches(it) && it.text().isEmpty() })
+            val target = before.entries.first { it.value.isEmpty() }.key
+            tag(target).performTouchInput { click() }
+            waitUntil("A hint opens the tapped cell of stage ${stage + 1}", 10_000) { f101Letters()[target]?.isNotEmpty() == true }
+            val (_, r, c) = target.split(":")
+            run = run.hint(session.engine, Cell(r.toInt(), c.toInt()), session.clock.now).first
+
+            val solved = run.solved.map { run.stage.words[it] }
+            val at = solved.first().cells().first()
+            tag(at.tagName()).performTouchInput { click() }
+            await("definition")
+            assertTrue("The card explains a word of stage ${stage + 1}",
+                solved.any { at in it.cells() && text("definition").contains(it.word, ignoreCase = true) })
+            click("definition")
+            waitUntil("The card closes", 10_000) { !exists("definition") }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theFlowLineStaysInsideTheRoundHpBar() = withApp { session ->
+        val start = session.clock.now
+        val stage = BloomRun.start(session.engine, start, start).stage
+        openBloomForHints()
+        drag(stage.words.first().word, stage.wheel.length)
+        mainClock.advanceTimeBy(2_000)
+        waitForIdle()
+        val bar = tag("hp").captureToImage().toPixelMap()
+        assertEquals("The lower left corner is as round as the upper one", bar[0, 0], bar[0, bar.height - 1])
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun bloomHintChargesHpAndAnimatesTheVisibleBarDown() = withApp { _ ->

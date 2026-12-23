@@ -501,8 +501,10 @@ private fun BloomHud(run: BloomRun, points: Points, change: HpChange?, p: Palett
                 if (change != null && change.fraction > 0 && brighten > 0f) clipRect(left = size.width * change.from.toFloat()) {
                     drawRoundRect(Color.White, size = filled, cornerRadius = radius, alpha = brighten * .35f)
                 }
-                val baseline = size.height - 1.dp.toPx()
-                drawLine(p.strong, Offset(0f, baseline), Offset(size.width * run.flow.toFloat(), baseline), strokeWidth = 2.dp.toPx())
+                // The flow line is the foot of the bar's own shape, so it keeps the round corners.
+                clipRect(top = size.height - 2.dp.toPx(), right = size.width * run.flow.toFloat()) {
+                    drawRoundRect(p.strong, cornerRadius = radius)
+                }
             }
         }
         if (showLoss || showGain) {

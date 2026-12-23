@@ -1161,9 +1161,11 @@ internal fun PlayGame(
                 feedback(definitions.show(words.map { level.words[it].word }, shown.map { bounds(it, currentFit) },
                     playBounds.takeUnless { demoWord != null && found.names.size == total }, shown.map { bounds(it, currentCamera) }), 0)
             }
+            // Lambdas, not references: two references to a local function are equal whatever they capture,
+            // so a kept one would answer for the stage before.
             Crossword(cells, grid, gridTopLeft, camera, found.filled, progress.revealed, pulse,
                 flights, level.step, p, growth, bloomTime.asState(), winTime.asState().takeIf { celebrating }, boardEntry,
-                picking, ::cellTapped, if (finishing() || touching) null else ::define)
+                picking, { cellTapped(it) }, { cell: Cell -> define(cell) }.takeUnless { finishing() || touching })
             if (celebrating) WinDots(fit.at(midpoint), grid, p, winTime.asState(), Modifier.matchParentSize())
             fun hint() {
                 if (!finishing() && !dailySpent()) picking = !picking && !progress.revealed.containsAll(cells.keys)
@@ -1179,9 +1181,9 @@ internal fun PlayGame(
                         } finally { touching = false }
                     }
                 },
-                onHint = if (demoWord != null) null else ::hint, canHint = canHint,
+                onHint = { hint() }.takeIf { demoWord == null }, canHint = canHint,
                 hintsLeft = if (!daily) null else if (dailySpent()) 0 else 1,
-                onBonus = ::openBonus, acceptsInput = { !finishing() },
+                onBonus = { openBonus() }, acceptsInput = { !finishing() },
                 demoWord = demoWord.takeIf { count == 0 }, picking = picking, refusedHints = refusedHints,
                 onTrace = { picking = false }) { word, starts, respond ->
                 submit(word, found.names) { verdict ->
