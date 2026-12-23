@@ -65,7 +65,7 @@ class F105SliderTest {
                 down(Offset(width / 3f, bottom - 16f))
                 moveTo(Offset(width - 24f, bottom - 16f))
             }
-            assertFalse("Dragging must not save an uncommitted tier", prefs.contains("difficulty"))
+            assertEquals("Expert saved before rotation", Tier.EXPERT, ProgressStore(prefs).difficulty())
             runOnUiThread {
                 controller.configurationChange(Configuration(controller.get().resources.configuration).apply {
                     orientation = Configuration.ORIENTATION_LANDSCAPE
@@ -77,8 +77,8 @@ class F105SliderTest {
             slider.performTouchInput { cancel() }
             runOnUiThread { controller.recreate() }
             waitUntilAtLeastOneExists(hasTestTag("difficulty"), 5_000)
-            assertEquals(Tier.MEDIUM, ProgressStore(prefs).difficulty())
-            assertEquals("Medium", slider.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+            assertEquals(Tier.EXPERT, ProgressStore(prefs).difficulty())
+            assertEquals("Expert", slider.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
         }
     }
 
@@ -104,13 +104,13 @@ class F105SliderTest {
                 mainClock.advanceTimeByFrame()
             }
             val drag = runOnUiThread { counts.toList().also { counts.fill(0) } }
-            assertEquals("Drag must leave the saved stop on Medium", 1f,
+            assertEquals("Drag must reach Hard before release", 2f,
                 slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, .01f)
             slider.performTouchInput { up() }
             mainClock.advanceTimeBy(640)
             val spring = runOnUiThread { counts.toList() }
             println("F105 body counts ${names.joinToString()}: drag=$drag; spring=$spring")
-            assertEquals("Release must commit Hard so the probe exercises a settling spring", 2f,
+            assertEquals("Release must retain Hard so the probe exercises a settling spring", 2f,
                 slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, .01f)
         } finally {
             runOnUiThread { Composer.setTracer(null) }

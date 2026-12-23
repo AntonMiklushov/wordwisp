@@ -56,7 +56,7 @@ class F206SliderTickOracleTest {
         assertEquals(listOf(3, 1), ticks)
     }
 
-    @Test fun cancellationTicksSavedStopOnlyIfFingerLeftIt() = slider {
+    @Test fun cancellationNeverTicksBackToTheOldStop() = slider {
         control().performTouchInput {
             down(Offset(24f, center.y))
             moveTo(Offset(48f, center.y))
@@ -68,7 +68,22 @@ class F206SliderTickOracleTest {
             moveTo(Offset(width / 3f, center.y))
             cancel()
         }
-        assertEquals(listOf(1, 0), it)
+        assertEquals(listOf(1), it)
+    }
+
+    @Test fun rapidReversalNeverDropsASaveOrSavesAgainOnRelease() {
+        val saves = mutableListOf<Tier>()
+        slider(onSave = { saves += it }) { ticks ->
+            control().performTouchInput {
+                down(Offset(24f, center.y))
+                moveTo(Offset(width - 24f, center.y))
+                moveTo(Offset(24f, center.y))
+                moveTo(Offset(width * .65f, center.y))
+                up()
+            }
+            assertEquals(listOf(3, 0, 2), ticks)
+            assertEquals(listOf(Tier.EXPERT, Tier.EASY, Tier.HARD), saves)
+        }
     }
 
     @Test fun interruptedTapMustNotSoundAfterQuickRestart() = f101Window { prefs ->
@@ -92,7 +107,7 @@ class F206SliderTickOracleTest {
         assertEquals(stopped, feedbackRequests)
     }
 
-    private fun slider(motionScale: Float = 1f, verify: ComposeUiTest.(List<Int>) -> Unit) =
+    private fun slider(motionScale: Float = 1f, onSave: (Tier) -> Unit = {}, verify: ComposeUiTest.(List<Int>) -> Unit) =
         f101Window(motionScale = motionScale) {
             val tier = mutableStateOf(Tier.EASY)
             val position = Animatable(0f)
@@ -101,7 +116,7 @@ class F206SliderTickOracleTest {
                 CompositionLocalProvider(LocalFeedback provides { beat, stop ->
                     if (beat == Beat.Select) ticks += stop
                 }) {
-                    DifficultySlider(tier.value, position, rememberPalette(), false, Modifier) { tier.value = it }
+                    DifficultySlider(tier.value, position, rememberPalette(), false, Modifier) { onSave(it); tier.value = it }
                 }
             }
             waitForIdle()

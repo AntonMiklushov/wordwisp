@@ -190,6 +190,7 @@ class F101SliderHomeOracleTest {
 
     private fun checkDrag(scale: Float) = f101Window(motionScale = scale) { prefs ->
         val mount = mutableIntStateOf(0)
+        seedHard(prefs)
         val engine = requireNotNull(activity).assets.readEngine("en")
         setContent { key(mount.intValue) { App(engine, prefs, today = { launchDate.plusDays(5) }) } }
         val slider = slider()
@@ -207,20 +208,20 @@ class F101SliderHomeOracleTest {
         val secondSample = hard + (expert - hard) * .38f
         val initialY = slider.fetchSemanticsNode().boundsInRoot.top
         val initial = home.captureToImage().accentHues().peak()
-        val beforeDrag = runOnIdle { prefs.all.toMap() }
-        // Easy has no cached Daily, so a write while crossing it would change the snapshot.
-        assertFalse(beforeDrag.containsKey("level:${dailyKey(5, Tier.EASY)}"))
+        val store = ProgressStore(prefs)
         slider.performTouchInput {
             down(Offset(width * medium, center.y))
             moveTo(Offset(width * .02f, center.y))
         }
+        val firstLanding = store.difficulty()
         slider.performTouchInput { moveTo(Offset(width * firstSample, center.y)) }
         val first = home.captureToImage().accentHues().peak()
         val firstThumb = slider.captureToImage().darkThumbX()
         slider.performTouchInput { moveTo(Offset(width * secondSample, center.y)) }
         val second = home.captureToImage().accentHues().peak()
         val secondThumb = slider.captureToImage().darkThumbX()
-        assertEquals("In-flight hue is transient until release", beforeDrag, runOnIdle { prefs.all.toMap() })
+        assertHardHome(prefs)
+        assertEquals("Easy must be saved while held", Tier.EASY, firstLanding)
         val tolerance = with(density) { 8.dp.toPx() } / slider.fetchSemanticsNode().size.width
         assertEquals("Thumb follows the first finger position", firstSample, firstThumb, tolerance)
         assertEquals("Thumb follows the second finger position before release", secondSample, secondThumb, tolerance)
@@ -274,6 +275,18 @@ class F101SliderHomeOracleTest {
             assertNotEquals("Crossing Hard requests a haptic before release", -1, shadowOf(view).lastHapticFeedbackPerformed())
         }
         control.performTouchInput { up() }
+    }
+
+    @Test fun cancelCannotUndoTheLastHomeSelection() = f101Window { prefs ->
+        seedHard(prefs)
+        f101App(prefs)
+        slider().performTouchInput {
+            down(Offset(width / 3f, center.y))
+            moveTo(Offset(width * .65f, center.y))
+            cancel()
+        }
+        waitForIdle()
+        assertHardHome(prefs)
     }
 
     @Test fun verticalSwipeStartingOnSliderStillScrolls() = f101Window(F101Window(320, 520, 2f, "ru")) { prefs ->
@@ -567,6 +580,52 @@ class WeekCardATest {
         }
     }
 
+    @Test fun lateExpertPreviewCannotReplaceHardAfterRapidReversal() {
+        val gate = PreviewGate()
+        f101Window(effectContext = gate) { prefs ->
+            val engine = requireNotNull(activity).assets.readEngine("en")
+            val store = ProgressStore(prefs)
+            for (tier in listOf(Tier.EASY, Tier.HARD)) {
+                store.rememberLevel(dailyKey(5, tier), engine.daily(tier, 5))
+            }
+            store.saveDifficulty(Tier.HARD)
+            seedHard(prefs)
+            f101App(prefs)
+            waitForIdle()
+            assertHardHome(prefs)
+            val preview = motionTag("daily-preview")
+            val hard = preview.pixels()
+            f101SelectTier(Tier.EASY)
+            assertNotEquals(hard, preview.pixels())
+            val control = motionTag("difficulty")
+            try {
+                control.performTouchInput {
+                    down(Offset(24f, center.y))
+                    moveTo(Offset(width - 24f, center.y))
+                }
+                mainClock.advanceTimeByFrame()
+                waitForIdle()
+                val expert = store.difficulty()
+                control.performTouchInput {
+                    moveTo(Offset(24f, center.y))
+                    moveTo(Offset(width * .65f, center.y))
+                    up()
+                }
+                waitForIdle()
+                assertHardHome(prefs)
+                assertEquals(hard, preview.pixels())
+                assertEquals("Expert must be selected before reversing", Tier.EXPERT, expert)
+                assertTrue("Expert load started", gate.started.await(5, TimeUnit.SECONDS))
+            } finally {
+                gate.release.countDown()
+            }
+            assertTrue(gate.done.await(10, TimeUnit.SECONDS))
+            waitForIdle()
+            assertHardHome(prefs)
+            assertEquals("Late Daily replaced Hard", hard, preview.pixels())
+        }
+    }
+
     private class PreviewGate : AbstractCoroutineContextElement(Key), ThreadContextElement<Boolean> {
         companion object Key : CoroutineContext.Key<PreviewGate>
         val started = CountDownLatch(1)
@@ -684,6 +743,26 @@ class WeekCardATest {
         assertEquals("Plain, outlined, filled and outlined+filled must all look different",
             4, setOf(plain, outline, fill, both).size)
     }
+}
+
+private fun seedHard(prefs: SharedPreferences) {
+    prefs.edit().putInt("index:HARD", 16).putString("bloom-top:hard", "[[843,\"2026-01-01\"]]")
+        .putString("result:${dailyKey(5, Tier.HARD)}", "[105]").apply()
+}
+
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.assertHardHome(prefs: SharedPreferences) {
+    val slider = motionTag("difficulty").fetchSemanticsNode()
+    assertEquals("Hard", slider.config[SemanticsProperties.StateDescription])
+    assertEquals(2f, slider.config[SemanticsProperties.ProgressBarRangeInfo].current)
+    assertEquals(Tier.HARD, ProgressStore(prefs).difficulty())
+    fun visible(tag: String, text: String) {
+        onNode(hasText(text) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).assertIsDisplayed()
+    }
+    visible("difficulty", "Hard")
+    visible("daily", "Solved · 1:45")
+    visible("mode:endless", "level 17")
+    visible("mode:bloom", "best 843")
 }
 
 @OptIn(ExperimentalTestApi::class)
