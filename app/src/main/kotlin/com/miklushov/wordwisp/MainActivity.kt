@@ -603,7 +603,7 @@ internal class ProgressStore(
         dailyResult.matchEntire(key.removePrefix(prefix))?.destructured?.let { (id, day) -> "daily:$id" to day.toInt() }
     }
 
-    /** Words found in every mode. Of the play before 0.7.5 only the solved Dailies still know theirs. */
+    /** Words found in every mode. Of the play before 1.0.0 only the solved Dailies still know theirs. */
     fun words(): Int = if (prefs.contains(prefKey("words"))) prefs.getInt(prefKey("words"), 0) else dailyResults().sumOf { (key) ->
         (savedLevel(key)?.words?.size ?: 0) + (savedProgress(key)?.bonus?.size ?: 0)
     }

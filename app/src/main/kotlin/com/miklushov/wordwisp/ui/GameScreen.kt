@@ -212,7 +212,7 @@ internal fun App(
     // Leaving Home in mid-drag or mid-spring must not leave the hue between two tiers.
     LaunchedEffect(screen) { slider.snapTo(difficulty.ordinal.toFloat()) }
     CompositionLocalProvider(LocalResources provides resources,
-        LocalGameSettings provides settings, LocalFeedback provides feedback, LocalHue provides hue) {
+        LocalGameSettings provides settings, LocalFeedback provides feedback, LocalHue provides hue, LocalSoundEffect provides NoTouchSound) {
         val palette = rememberPalette()
         val activity = LocalActivity.current
         val dark = settings.dark()

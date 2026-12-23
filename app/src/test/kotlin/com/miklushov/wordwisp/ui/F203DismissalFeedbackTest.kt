@@ -242,7 +242,7 @@ class F203DismissalFeedbackTest {
             release.countDown()
         }
         blocker.get(5, SECONDS)
-        // PCM hash of Warn from the 0.7.5 clips.
+        // PCM hash of Warn from the 1.0.0 clips.
         if (warn) assertEquals("Warn then dismissal Close", listOf(-809000791) + close, settledClips())
         else assertEquals(if (leave) "Only navigation Close" else "Only dismissal Close", close, settledClips())
     }

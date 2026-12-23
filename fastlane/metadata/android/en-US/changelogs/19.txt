@@ -4,3 +4,4 @@
 • The Sound setting has a volume knob.
 • Statistics now count the words you have found.
 • The menu click is a little lower.
+• Buttons no longer click twice when the phone's touch sounds are on.

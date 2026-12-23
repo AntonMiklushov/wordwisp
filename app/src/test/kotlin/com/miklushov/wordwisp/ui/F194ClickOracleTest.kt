@@ -324,7 +324,7 @@ class F194ClickOracleTest {
         val mainWork: List<String>, val clips: List<Int>, val haptics: List<Int>, val crossings: Int,
     )
 
-    // PCM content hashes from the 0.7.5 clips. Keep expectations independent of live synthesis.
+    // PCM content hashes from the 1.0.0 clips. Keep expectations independent of live synthesis.
     private val selectClips = listOf(-2113442308, -106806464)
     private val beatClips = listOf(
         selectClips[1], 2048329505, 1872990081, -1529159957, -1205327740,

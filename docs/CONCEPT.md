@@ -492,6 +492,8 @@ setting and has its own off switch.
 - A miss is a quick low-pitch triple tick, never a buzzer or a thump.
 - Sound uses the media stream and has its own switch and volume.
   The usual 60 % leaves room above for a louder game.
+- A press has one sound, the game's own. The phone's touch sound is kept
+  out of the game.
 - Every sound is paired with a light haptic, and the two are timed
   together.
 

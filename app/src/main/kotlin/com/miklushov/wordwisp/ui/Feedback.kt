@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants as Haptic
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.SoundEffect
 import androidx.lifecycle.Lifecycle
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -39,6 +40,11 @@ internal fun gain(volume: Int) = (volume / 100f).pow(2)
 private val mainThread by lazy { Handler(Looper.getMainLooper()) }
 
 internal val LocalFeedback = staticCompositionLocalOf<((Beat, Int) -> Unit)?> { null }
+
+// Every press has its own beat; the phone's touch sound, which clickable plays when it is on, would double it.
+internal object NoTouchSound : SoundEffect {
+    override fun playClickSound() = Unit
+}
 
 internal val softTick
     get() = if (Build.VERSION.SDK_INT >= 34) Haptic.SEGMENT_FREQUENT_TICK else Haptic.CLOCK_TICK
