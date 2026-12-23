@@ -167,7 +167,7 @@ class F122DailyOracleTest {
 
     @Test
     @Config(shadows = [F122DailyGenerationShadow::class], instrumentedPackages = ["com.miklushov.wordwisp.engine"])
-    fun homeRendersWithBlockedGenerationAndOnlyTheReleasedStopGenerates() = runEmptyComposeUiTest {
+    fun homeRendersWithBlockedGenerationAndEachReachedStopGeneratesOnce() = runEmptyComposeUiTest {
         prepare(8, Tier.EASY)
         val shadow = F122DailyGenerationShadow
         shadow.started.clear()
@@ -185,7 +185,8 @@ class F122DailyOracleTest {
                     moveTo(Offset(width * .43f, bottom - 16f))
                 }
                 repeat(20) { mainClock.advanceTimeByFrame() }
-                assertEquals("An intermediate stop must generate nothing", listOf(Tier.EASY),
+                // The held slider already shows the stop it reached, silhouette included.
+                assertEquals("The reached stop generates its puzzle", listOf(Tier.EASY, Tier.MEDIUM),
                     shadow.started.map { it.first })
                 slider.performTouchInput {
                     moveTo(Offset(width - 24f, bottom - 16f))
@@ -193,12 +194,12 @@ class F122DailyOracleTest {
                 }
                 shadow.block?.countDown()
                 waitUntil(timeoutMillis = 10_000) { stored().values.any { it.tier == Tier.EXPERT } }
-                assertEquals("Only initial and released stops generate", listOf(Tier.EASY, Tier.EXPERT),
+                assertEquals("Each reached stop generates once", listOf(Tier.EASY, Tier.MEDIUM, Tier.EXPERT),
                     shadow.started.map { it.first })
                 tap("archive")
                 tap("home")
                 await("home-screen")
-                assertEquals("A previously shown silhouette is reused", listOf(Tier.EASY, Tier.EXPERT),
+                assertEquals("A previously shown silhouette is reused", listOf(Tier.EASY, Tier.MEDIUM, Tier.EXPERT),
                     shadow.started.map { it.first })
             }
         } finally {
