@@ -3,7 +3,6 @@ package com.miklushov.wordwisp.ui
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -16,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -230,8 +230,12 @@ class StoreShotsTest(private val locale: String) {
         val corner = height * .056f
         Box(modifier.requiredHeight(height).graphicsLayer { rotationZ = turn }.halo(corner, 36.dp, .34f)
             .background(Color(0xFF1C1F24), RoundedCornerShape(corner)).border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(corner)).padding(bezel)) {
-            Image(screen, null, Modifier.fillMaxHeight().aspectRatio(screen.width / screen.height.toFloat())
-                .clip(RoundedCornerShape(corner - bezel)), filterQuality = FilterQuality.High)
+            // A shape filled with the screen: a clipped picture has hard, stepped edges when it is turned.
+            Canvas(Modifier.fillMaxHeight().aspectRatio(screen.width / screen.height.toFloat())) {
+                val fill = ImageShader(screen)
+                fill.setLocalMatrix(android.graphics.Matrix().apply { setScale(size.width / screen.width, size.height / screen.height) })
+                drawRoundRect(ShaderBrush(fill), cornerRadius = CornerRadius((corner - bezel).toPx()))
+            }
         }
     }
 
