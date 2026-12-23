@@ -155,6 +155,8 @@ class F158OverlayTest {
             mainClock.advanceTimeByFrame()
             val first = alpha()
             waitUntil("Fresh run saved", 10_000) {
+                // The run comes back from its own thread through the stopped clock: serve it without passing time.
+                mainClock.advanceTimeBy(0, ignoreFrameDuration = true)
                 runBlocking { store.bloom() }?.run?.seed?.let { it != originalSeed } == true
             }
             if (backDuringFade) {
