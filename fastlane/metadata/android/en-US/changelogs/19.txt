@@ -2,4 +2,5 @@
 • The game also fits a phone held sideways. A setting keeps it upright.
 • The color, the difficulty and the grid on Home change at once while you drag the slider.
 • The Sound setting has a volume knob.
+• Statistics now count the words you have found.
 • The menu click is a little lower.

@@ -46,6 +46,7 @@
     <string name="archive_other_solved">Solved at another difficulty</string>
     <string name="no_past_dailies">No past dailies</string>
     <string name="home">Home</string>
+    <string name="stats_words">Words found</string>
     <string name="stats_daily">Daily</string>
     <string name="stats_played">Played</string>
     <string name="stats_completed">Completed</string>

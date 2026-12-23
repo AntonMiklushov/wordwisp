@@ -621,7 +621,10 @@ Candidate metrics, to be tuned against levels the owner rates:
   visible bonus words in the order the player found them, when present.
   The Bloom result lists unfilled grid words in the same chip panel; each
   chip opens its card.
-- **Stats** shows Daily totals in two tiles, followed by a
+- **Stats** opens with the number of words found: every grid and bonus word
+  the player traced in any mode, except in replays. Words opened by hints or
+  by crossings do not count. It starts from the solved Dailies kept by an
+  older version. Then come the Daily totals in two tiles, followed by a
   Monday-first calendar for the last five weeks and a solve-time histogram.
   Endless shows levels finished by tier. Bloom shows the best score and
   up to ten top runs ordered by date. Charts animate on entry and include

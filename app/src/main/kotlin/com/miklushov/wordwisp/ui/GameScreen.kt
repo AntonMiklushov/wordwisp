@@ -457,7 +457,8 @@ private fun PuzzleScreen(
                     else store.saveProgress(progressKey, stamped, route, currentElapsed())
                 },
                 onSolved = { if (result == null) finish(progress) },
-                onCelebrated = { showResult = result != null }, engine = boardEngine) { word, found, respond ->
+                onCelebrated = { showResult = result != null }, engine = boardEngine,
+                onWord = { if (kind != "replay") store.countWord() }) { word, found, respond ->
                 val bonuses = progress.bonus.map(String::lowercase)
                 respond(boardEngine.classify(level, word, found + bonuses))
             }
@@ -929,6 +930,8 @@ internal fun PlayGame(
     engine: Engine? = null,
     // A card opened from the grid is on screen.
     onGridCard: () -> Unit = {},
+    // The player found a new word, in the grid or beyond it.
+    onWord: () -> Unit = {},
     cardInset: Int = 0, // px at the bottom that a definition card keeps clear
     submit: (String, Set<String>, (Trace) -> Unit) -> Unit,
 ) {
@@ -1199,11 +1202,14 @@ internal fun PlayGame(
                                         duration, i * stagger, start.diameterPx())
                                 }
                             }
+                            // Bloom lists a word as bonus until its slot is solved: it was counted then.
+                            if (word !in progress.bonus) onWord()
                             update(progress.copy(revealed = progress.revealed + hit))
                             if (timed && found.names.size == total) keepBoard()
                             Beat.Grid.takeIf { timed || found.names.size < total }
                         }
                         Trace.Bonus -> {
+                            onWord()
                             update(progress.copy(bonus = progress.bonus + word))
                             Beat.Bonus
                         }

@@ -233,7 +233,7 @@ abstract class FitMatrix {
                                 "settings" -> sweep(listOf("tapMode", "sound", "haptics", "theme", "language", "chaos",
                                     "lockPortrait", "howto").map { "setting:$it" } + listOf("about", "licences"))
                                 "stats" -> sweep((372..400).map { "stats-cal:${dailyDate(it)}" } +
-                                    listOf("played", "completed").map { "stats-tile:$it" } + "stats-bloom-best" +
+                                    listOf("stats-words") + listOf("played", "completed").map { "stats-tile:$it" } + "stats-bloom-best" +
                                     listOf("time", "endless", "bloom").map { "stats-chart:$it" } +
                                     Tier.entries.map { "stats-bar:endless:$it" })
                                 else -> fit()

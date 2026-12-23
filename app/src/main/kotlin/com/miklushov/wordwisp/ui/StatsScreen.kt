@@ -58,12 +58,12 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, dif
     val loaded by key(store, today, difficulty) {
         load(Unit, Dispatchers.Default) {
             store.endBloom(clock, abandon = false)
-            Triple(store.history(), store.dailyActivity(first.dailyIndex()..today.dailyIndex()),
+            Triple(store.words() to store.history(), store.dailyActivity(first.dailyIndex()..today.dailyIndex()),
                 Tier.entries.map(store::endlessSolved) to store.readBloomScores(difficulty))
         }
     }
     Arriving(loaded) { result ->
-        val (history, activity, counts) = result.getOrNull() ?: run {
+        val (totals, activity, counts) = result.getOrNull() ?: run {
             Page("stats-screen", p, stringResource(R.string.stats), home) {
                 Label(stringResource(R.string.stats_unavailable), 17, p.muted, multiline = true)
                 Label(result.exceptionOrNull()?.javaClass?.simpleName.orEmpty(), 13, p.muted, multiline = true)
@@ -71,6 +71,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, dif
             return@Arriving
         }
         val (played, hintFreeByDay) = activity
+        val (words, history) = totals
         val (daily, times) = history
         val (endless, scores) = counts
         val entrance = remember { Animatable(0f) }
@@ -91,6 +92,7 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, dif
             PagedBlocks(p, twoColumns = true) { width, limit ->
               val short = limit < 240.dp
               listOf(
+                { WordsTile(words, p, entrance) },
                 { DailyTiles(daily, p, entrance) },
                 { Calendar(first, today, played, hintFreeByDay, p, entrance, short,
                     minOf((width - 58.dp) / 7 / 1.55f, (limit - 66.dp - 38.dp * scale) / 5)) },
@@ -230,6 +232,14 @@ internal fun BloomHistoryChart(
         }
     }
 }
+
+@Composable
+private fun WordsTile(words: Int, p: Palette, entrance: Animatable<Float, *>) =
+    Row(Modifier.fillMaxWidth().testTag("stats-words").background(p.surface, tileShape).padding(horizontal = 14.dp, vertical = 8.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Label(stringResource(R.string.stats_words), 16, p.ink, Modifier.weight(1f), bold = true, multiline = true)
+        Label((words * entrance.value.phase(0, 0f)).roundToInt().toString(), 24, p.ink, bold = true, multiline = true)
+    }
 
 @Composable
 private fun DailyTiles(stats: DailyStats, p: Palette, entrance: Animatable<Float, *>) {

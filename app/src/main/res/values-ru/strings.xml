@@ -41,6 +41,7 @@
     <string name="archive_other_solved">Решён на другой сложности</string>
     <string name="no_past_dailies">В архиве пока пусто</string>
     <string name="home">Главная</string>
+    <string name="stats_words">Слов отгадано</string>
     <string name="stats_daily">Дейлики</string>
     <string name="stats_played">Сыграно</string>
     <string name="stats_completed">Решено</string>

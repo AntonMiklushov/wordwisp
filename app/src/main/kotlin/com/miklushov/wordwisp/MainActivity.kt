@@ -594,14 +594,20 @@ internal class ProgressStore(
     fun history(): Pair<DailyStats, List<Long>> {
         val played = days("played")
         val completed = days("completed")
-        val results = prefs.all.keys.mapNotNull { key ->
-            if (!key.startsWith(prefix)) return@mapNotNull null
-            val match = dailyResult.matchEntire(key.removePrefix(prefix)) ?: return@mapNotNull null
-            val (id, day) = match.destructured
-            result("daily:$id")?.let { day.toInt() to it.seconds }
-        }
+        val results = dailyResults().mapNotNull { (key, day) -> result(key)?.let { day to it.seconds } }
         return DailyStats(played.size, (completed + results.map { it.first }).size) to results.map { it.second }
     }
+
+    /** The boards of the Dailies that have a result, each with its day. */
+    private fun dailyResults() = prefs.all.keys.filter { it.startsWith(prefix) }.mapNotNull { key ->
+        dailyResult.matchEntire(key.removePrefix(prefix))?.destructured?.let { (id, day) -> "daily:$id" to day.toInt() }
+    }
+
+    /** Words found in every mode. Of the play before 0.7.5 only the solved Dailies still know theirs. */
+    fun words(): Int = if (prefs.contains(prefKey("words"))) prefs.getInt(prefKey("words"), 0) else dailyResults().sumOf { (key) ->
+        (savedLevel(key)?.words?.size ?: 0) + (savedProgress(key)?.bonus?.size ?: 0)
+    }
+    fun countWord() = inSession { prefs.edit().putInt(prefKey("words"), words() + 1).apply() }
 
     fun endlessSolved(tier: Tier): Int {
         val index = endlessIndex(tier)

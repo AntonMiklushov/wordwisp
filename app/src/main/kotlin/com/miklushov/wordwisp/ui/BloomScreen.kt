@@ -341,7 +341,7 @@ private fun BloomContent(
                         hpChange.value?.takeIf { it.seed == run.seed }, p)
                 },
                 bloomReset = stage.kind == BloomKind.RESET, bloomMenu = menu,
-                canHint = canHint(), engine = engine,
+                canHint = canHint(), engine = engine, onWord = { store.countWord() },
                 buyHint = { cell, reply -> hint(Pick(cell, stage.stage, reply)) }) { word, _, respond ->
                 submit(word) { evaluatedStage, trace ->
                     respond(if (evaluatedStage != stage.stage && trace is Trace.Grid) Trace.Found else trace)
