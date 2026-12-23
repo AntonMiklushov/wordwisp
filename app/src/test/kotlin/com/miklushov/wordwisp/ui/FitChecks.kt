@@ -43,14 +43,20 @@ internal fun ComposeUiTest.fitNodes() = onAllNodes(SemanticsMatcher("content") {
         SemanticsActions.GetTextLayoutResult in it.config
 }, true).fetchSemanticsNodes()
 
+/** Called on every settled page before its check, for screenshots. */
+internal var onFit: (ComposeUiTest.() -> Unit)? = null
+
 internal fun ComposeUiTest.checkFit(large: Boolean = false) {
+    onFit?.invoke(this)
     val nodes = fitNodes()
     assertTrue("Empty surface", nodes.isNotEmpty())
     val errors = linkedSetOf<String>()
     for (node in nodes) {
         // Adjacent pages can be precomposed. checkPages visits them after each snap.
-        if (node.boundsInWindow.width == 0f && generateSequence(node.parent) { it.parent }.any {
-                SemanticsProperties.HorizontalScrollAxisRange in it.config }) continue
+        val pager = generateSequence(node.parent) { it.parent }
+            .firstOrNull { SemanticsProperties.HorizontalScrollAxisRange in it.config }?.boundsInWindow
+        val x = node.positionInWindow.x
+        if (pager != null && (x + node.size.width <= pager.left + 1 || x >= pager.right - 1)) continue
         // At large fonts a group can span viewports. Visit its actual content individually.
         if (large && node.children.isNotEmpty() && node.fitText.isEmpty() &&
             SemanticsActions.OnClick !in node.config && SemanticsProperties.ContentDescription !in node.config) continue
@@ -93,7 +99,7 @@ internal fun ComposeUiTest.checkFit(large: Boolean = false) {
             if (layout.didOverflowHeight || (0 until layout.lineCount).any { line ->
                     layout.isLineEllipsized(line) || layout.getLineRight(line) - layout.getLineLeft(line) > layout.size.width + 1
                 } || (layout.lineCount > 0 && layout.getLineEnd(layout.lineCount - 1) < text.length))
-                errors += "$name text overflow"
+                errors += "$name text overflow: $text at ${layout.layoutInput.style.fontSize} in ${layout.size}"
             for (line in 1 until layout.lineCount) {
                 val i = layout.getLineStart(line)
                 if (i in 1 until text.length && text[i - 1].isLetterOrDigit() && text[i].isLetterOrDigit())
@@ -157,4 +163,29 @@ internal fun ComposeUiTest.checkPages(expected: List<String>, tag: String, large
         }
     }
     assertEquals("Unreachable $tag", expected, seen)
+}
+
+/** Checks every page of a surface that holds more than one list; returns what they show, in order, as tag to text. */
+internal fun ComposeUiTest.sweepPages(beats: MutableList<Beat>): List<Pair<String, String>> {
+    val seen = mutableListOf<Pair<String, String>>()
+    for (page in 1..20) {
+        checkFit()
+        seen += fitNodes().filter { it.boundsInWindow.width > 0 && it.boundsInWindow.height > 0 }
+            .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left })).map { it.fitTag to it.fitText }
+        val dot = onAllNodesWithTag("page-dots", true).fetchSemanticsNodes().singleOrNull()
+        if (dot == null) {
+            assertEquals("Page dots vanished", 1, page)
+            return seen
+        }
+        val (at, count) = dot.config[SemanticsProperties.StateDescription].split('/').map(String::toInt)
+        assertEquals("Wrong dot after swipe", page, at)
+        checkDots(page, count)
+        if (page == count) return seen
+        runOnIdle { beats.clear() }
+        onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and !hasTestTag("page-dots"), true)
+            .performTouchInput { swipeLeft() }
+        waitForIdle()
+        assertTrue("Page change without sound/haptic feedback", beats.isNotEmpty())
+    }
+    throw AssertionError("More than 20 pages")
 }

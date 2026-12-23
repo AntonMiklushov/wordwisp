@@ -21,10 +21,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.*
 import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.Engine
@@ -242,7 +246,7 @@ private fun Placed(ask: Ask, bottomInset: Int, placed: (Rect) -> Unit, content: 
         val edge = 8.dp.toPx()
         val window = Rect(edge, edge, constraints.maxWidth - edge,
             constraints.maxHeight - maxOf(edge, bottomInset.toFloat()))
-        val wanted = 324.dp.toPx()
+        val wanted = CARD_WIDTH.toPx()
         val enough = 140.dp.toPx() * fontScale
         fun Rect.minus(other: Rect) = if (!overlaps(other)) listOf(this) else listOf(
             Rect(left, top, right, other.top), Rect(left, other.bottom, right, bottom),
@@ -273,8 +277,8 @@ private fun Placed(ask: Ask, bottomInset: Int, placed: (Rect) -> Unit, content: 
                     ?: (free + areas(ask.word)).maxByOrNull(::size)
             } ?: window
         }
-        val width = minOf(wanted, area.width).roundToInt()
-        val card = measurables.single().measure(Constraints(width, width, 0, area.height.roundToInt()))
+        val card = measurables.single().measure(Constraints(0, area.width.roundToInt(), 0, area.height.roundToInt()))
+        val width = card.width
         // Centred on the screen, as in the approved picture, unless the free area is beside the word.
         val x = (window.center.x - width / 2f).coerceIn(area.left, maxOf(area.left, area.right - width))
         val y = when {
@@ -288,24 +292,64 @@ private fun Placed(ask: Ask, bottomInset: Int, placed: (Rect) -> Unit, content: 
     }
 }
 
+private val CARD_WIDTH = 324.dp
+
+/** Text size [size] in sp and the air that goes with it. */
+private class CardLook(val size: Int) {
+    private val small = size < 12
+    val heading = size + if (small) 2 else 4
+    val edge = if (small) 12.dp else 18.dp
+    val margin = if (small) 6.dp else if (size < 16) 8.dp else 14.dp
+    val gap = if (small) 3.dp else 6.dp
+}
+
+/** The card's width and look. A small area gets a wider card first, then smaller text. */
 @Composable
-private fun DefinitionCard(entries: List<Definition>, p: Palette, modifier: Modifier, close: () -> Unit) {
+private fun cardFit(entries: List<Pair<String, String>>, maxWidth: Dp, maxHeight: Dp): Pair<Dp, CardLook> {
+    val usual = minOf(CARD_WIDTH, maxWidth)
+    if (largeFont) return usual to CardLook(16)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(entries, maxWidth, maxHeight, density) { with(density) {
+        val widest = minOf(maxWidth, 540.dp)
+        fun fits(width: Dp, look: CardLook): Boolean {
+            val limits = Constraints(maxWidth = (width.roundToPx() - 2 * look.edge.roundToPx()).coerceAtLeast(0))
+            fun measured(text: String, size: Int, weight: FontWeight) = measurer.measure(text,
+                TextStyle(fontFamily = appFont, fontWeight = weight, fontSize = size.sp), constraints = limits)
+            val texts = entries.flatMap { (word, text) ->
+                listOf(measured(word, look.heading, FontWeight.SemiBold), measured(text, look.size, FontWeight.Medium))
+            }
+            // Each further entry stands apart by a 4 dp spacer.
+            val gaps = look.gap.roundToPx() * (3 * entries.size - 2) + 4.dp.roundToPx() * (entries.size - 1)
+            return texts.none { it.breaksWord() } &&
+                texts.sumOf { it.size.height } + gaps + 2 * look.margin.roundToPx() <= maxHeight.roundToPx()
+        }
+        val looks = (16 downTo 8).map(::CardLook)
+        looks.firstNotNullOfOrNull { look ->
+            listOf(usual, widest).firstOrNull { fits(it, look) }?.let { it to look }
+        } ?: (widest to looks.last())
+    } }
+}
+
+@Composable
+private fun DefinitionCard(entries: List<Definition>, p: Palette, modifier: Modifier, close: () -> Unit) = BoxWithConstraints(modifier) {
     val none = stringResource(R.string.no_definition)
+    val (width, look) = cardFit(entries.map { it.heading to (it.text ?: none) }, maxWidth, maxHeight)
     val closeLabel = stringResource(R.string.close_definition)
     val shape = RoundedCornerShape(20.dp)
     // The padding sits on an inner node, so that the tagged node's bounds are the card's own.
-    Box(modifier.testTag("definition").background(p.bg, shape).border(1.5.dp, p.accent, shape)
+    Box(Modifier.width(width).testTag("definition").background(p.bg, shape).border(1.5.dp, p.accent, shape)
         .clickable(interactionSource = null, indication = null, onClickLabel = closeLabel, onClick = close)
         .semantics {
             paneTitle = entries.joinToString { it.heading }
             dismiss(closeLabel) { close(); true }
         }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
-            Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = look.edge, vertical = look.margin),
+            Arrangement.spacedBy(look.gap)) {
             entries.forEachIndexed { i, entry ->
                 if (i > 0) Spacer(Modifier.height(4.dp))
-                Label(entry.heading, 20, p.ink, Modifier.testTag("definition-word"), bold = true, multiline = true)
-                Label(entry.text ?: none, 16, if (entry.text == null) p.muted else p.ink,
+                Label(entry.heading, look.heading, p.ink, Modifier.testTag("definition-word"), bold = true, multiline = true)
+                Label(entry.text ?: none, look.size, if (entry.text == null) p.muted else p.ink,
                     Modifier.testTag("definition-text"), multiline = true)
             }
         }

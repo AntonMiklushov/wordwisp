@@ -166,7 +166,7 @@ class F110DefinitionAssetsTest {
         val chip = onNode(hasTestTag("bonus-word") and hasText("NOTES"), useUnmergedTree = true)
         chip.assertHasClickAction()
         assertNoOpens("Daily bonus list")
-        chip.performScrollTo().performTouchInput { click() }
+        chip.performTouchInput { click() }
         waitForDefinition("notes → note")
         assertBackgroundReads("Daily bonus card")
     }

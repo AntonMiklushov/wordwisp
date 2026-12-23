@@ -7,10 +7,13 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
@@ -156,12 +159,15 @@ internal fun CustomScreen(
         }
     }
 
-    val messages: @Composable () -> Unit = {
+    val messages: @Composable (Modifier) -> Unit = { modifier ->
         if (errors.isNotEmpty()) {
             val messages = errors.map { it.localized(resources) }.distinct()
-            EditorMessage("shape-errors", messages.joinToString("\n"), palette)
+            EditorMessage("shape-errors", messages.joinToString("\n"), palette, modifier)
         }
-        codeError?.let { EditorMessage("code-error", it, palette) }
+        codeError?.let { EditorMessage("code-error", it, palette, modifier) }
+    }
+    val noFill: @Composable (Modifier) -> Unit = { modifier ->
+        if (constrained != null) EditorMessage("no-fill", stringResource(R.string.shape_no_fill), palette, modifier)
     }
     val generationActions: @Composable () -> Unit = {
         ActionRow {
@@ -176,94 +182,127 @@ internal fun CustomScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    Page("custom-screen", palette, stringResource(R.string.custom_grid),
-        modifier = modifier.widthIn(max = 456.dp).background(palette.bg), actions = { compact ->
-            if (!compact) messages()
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicTextField(code, Modifier.weight(1f).testTag("code-input")
-                    .semantics { contentDescription = shareCode }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = TextStyle(color = palette.ink, fontSize = 16.sp, fontFamily = appFont), cursorBrush = SolidColor(palette.ink),
-                    decorator = { field ->
-                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.surface, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                            // Kept in layout once text is typed, so the first character does not change the field's height.
-                            Label(shareCode, 16, palette.muted,
-                                Modifier.alpha(if (input.isEmpty()) 1f else 0f).clearAndSetSemantics {}, multiline = true)
-                            field()
-                        }
-                    })
-                Menu("import", stringResource(R.string.import_code), palette, accent = true, enabled = !busy,
-                    modifier = Modifier, alignment = Alignment.Center) {
-                    val decoded = ShareCode.find(input)
-                    if (decoded == null) codeError = resources.getString(R.string.invalid_code)
-                    else if (!allowedChaos(decoded.chaotic))
-                        codeError = resources.getString(R.string.code_unavailable)
-                    else if (!ShareCode.isCurrent(decoded))
-                        codeError = resources.getString(R.string.old_code)
-                    else if (decoded.chaotic && !chaos) {
-                        pending = decoded
-                        confirm.mounted = true
-                        confirm.open = true
-                    } else fill(decoded.cells, decoded.seed, decoded)
-                }
-            }
-            if (!compact) generationActions()
-        }) { compact ->
-        if (compact) messages()
-        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val side = with(LocalDensity.current) { (maxWidth.roundToPx() / EDITOR_COLS).toDp() }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Column(Modifier.pointerInput(busy, side) {
-                    if (busy) return@pointerInput
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        val stride = size.width.toFloat() / EDITOR_COLS
-                        fun cellAt(point: Offset) =
-                            if (point.x in 0f..<size.width.toFloat() && point.y in 0f..<size.height.toFloat())
-                                Cell((point.y / stride).toInt(), (point.x / stride).toInt()) else null
-                        val first = cellAt(down.position) ?: return@awaitEachGesture
-                        val paint = first !in shape
-                        edit(first, paint)
-                        var from = down.position
-                        fun trace(to: Offset) {
-                            val delta = to - from
-                            val steps = ceil(delta.getDistance() * 4 / stride).toInt()
-                            for (step in 1..steps) cellAt(from + delta * (step.toFloat() / steps))?.let { edit(it, paint) }
-                            from = to
-                        }
-                        trackPointer(down) { point -> point.segments { _, to -> trace(to) } }
+    val codeRow: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(code, Modifier.weight(1f).testTag("code-input")
+                .semantics { contentDescription = shareCode }, enabled = !busy, lineLimits = TextFieldLineLimits.SingleLine,
+                textStyle = TextStyle(color = palette.ink, fontSize = 16.sp, fontFamily = appFont), cursorBrush = SolidColor(palette.ink),
+                decorator = { field ->
+                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.surface, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                        // Kept in layout once text is typed, so the first character does not change the field's height.
+                        Label(shareCode, 16, palette.muted,
+                            Modifier.alpha(if (input.isEmpty()) 1f else 0f).clearAndSetSemantics {}, multiline = true)
+                        field()
                     }
-                }.semantics { contentDescription = editorDescription }) {
-                    repeat(EDITOR_ROWS) { r -> Row {
-                        repeat(EDITOR_COLS) { c ->
-                            val cell = Cell(r, c)
-                            val filled = cell in shape
-                            val position = stringResource(R.string.across_row_column, r + 1, c + 1)
-                            val status = when (cell) {
-                                in errorCells -> stringResource(R.string.shape_error)
-                                in constrained.orEmpty() -> stringResource(R.string.shape_constrained)
-                                else -> null
-                            }
-                            val paint by animateFloatAsState(if (filled) 1f else 0f, tween(120))
-                            Box(Modifier.size(side).testTag("ecell:$r:$c").semantics {
-                                role = Role.Button
-                                contentDescription = position
-                                selected = filled
-                                if (status != null) stateDescription = status
-                                if (busy) disabled() else onClick { edit(cell, cell !in shape); true }
-                            }.padding(1.dp).background(lerp(palette.bg, palette.accent, paint), editorCellOutline)
-                                .border(1.4.dp, lerp(palette.hairline, palette.accent, paint), editorCellOutline),
-                                contentAlignment = Alignment.Center) {
-                                if (status != null) Label(if (cell in errorCells) "!" else "×", 20,
-                                    palette.onAccent, Modifier.clearAndSetSemantics {}, bold = true, fixed = true)
-                            }
-                        }
-                    } }
-                }
+                })
+            Menu("import", stringResource(R.string.import_code), palette, accent = true, enabled = !busy,
+                modifier = Modifier, alignment = Alignment.Center) {
+                val decoded = ShareCode.find(input)
+                if (decoded == null) codeError = resources.getString(R.string.invalid_code)
+                else if (!allowedChaos(decoded.chaotic))
+                    codeError = resources.getString(R.string.code_unavailable)
+                else if (!ShareCode.isCurrent(decoded))
+                    codeError = resources.getString(R.string.old_code)
+                else if (decoded.chaotic && !chaos) {
+                    pending = decoded
+                    confirm.mounted = true
+                    confirm.open = true
+                } else fill(decoded.cells, decoded.seed, decoded)
             }
         }
-        if (constrained != null) EditorMessage("no-fill", stringResource(R.string.shape_no_fill), palette)
+    }
+    val editor: @Composable (Dp) -> Unit = { side ->
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Column(Modifier.pointerInput(busy, side) {
+                if (busy) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val stride = size.width.toFloat() / EDITOR_COLS
+                    fun cellAt(point: Offset) =
+                        if (point.x in 0f..<size.width.toFloat() && point.y in 0f..<size.height.toFloat())
+                            Cell((point.y / stride).toInt(), (point.x / stride).toInt()) else null
+                    val first = cellAt(down.position) ?: return@awaitEachGesture
+                    val paint = first !in shape
+                    edit(first, paint)
+                    var from = down.position
+                    fun trace(to: Offset) {
+                        val delta = to - from
+                        val steps = ceil(delta.getDistance() * 4 / stride).toInt()
+                        for (step in 1..steps) cellAt(from + delta * (step.toFloat() / steps))?.let { edit(it, paint) }
+                        from = to
+                    }
+                    trackPointer(down) { point -> point.segments { _, to -> trace(to) } }
+                }
+            }.semantics { contentDescription = editorDescription }) {
+                repeat(EDITOR_ROWS) { r -> Row {
+                    repeat(EDITOR_COLS) { c ->
+                        val cell = Cell(r, c)
+                        val filled = cell in shape
+                        val position = stringResource(R.string.across_row_column, r + 1, c + 1)
+                        val status = when (cell) {
+                            in errorCells -> stringResource(R.string.shape_error)
+                            in constrained.orEmpty() -> stringResource(R.string.shape_constrained)
+                            else -> null
+                        }
+                        val paint by animateFloatAsState(if (filled) 1f else 0f, tween(120))
+                        Box(Modifier.size(side).testTag("ecell:$r:$c").semantics {
+                            role = Role.Button
+                            contentDescription = position
+                            selected = filled
+                            if (status != null) stateDescription = status
+                            if (busy) disabled() else onClick { edit(cell, cell !in shape); true }
+                        }.padding(1.dp).background(lerp(palette.bg, palette.accent, paint), editorCellOutline)
+                            .border(1.4.dp, lerp(palette.hairline, palette.accent, paint), editorCellOutline),
+                            contentAlignment = Alignment.Center) {
+                            if (status != null) Label(if (cell in errorCells) "!" else "×", 20,
+                                palette.onAccent, Modifier.clearAndSetSemantics {}, bold = true, fixed = true)
+                        }
+                    }
+                } }
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    // The editor fits its window; only a very large font, or a window split very short, scrolls.
+    // Asked of the window without the keyboard: the code field must not move, and lose its focus, when that opens.
+    val beside = !largeFont && maxWidth > maxHeight && LocalConfiguration.current.screenHeightDp in 280 until 480
+    val fits = beside || !largeFont && maxHeight >= 300.dp
+    val short = maxHeight < 240.dp
+    // At a large font a long list of errors scrolls, so that it never takes the grid's room.
+    val capped = Modifier.heightIn(max = maxHeight * .25f)
+    Page("custom-screen", palette, stringResource(R.string.custom_grid), scroll = !fits,
+        modifier = modifier.widthIn(max = if (beside) 540.dp else 456.dp).background(palette.bg), actions = { compact ->
+            if (!fits && !compact) messages(capped.verticalScroll(rememberScrollState()))
+            if (!beside) codeRow()
+            if (!compact && !(beside && short)) generationActions()
+        }) { compact ->
+        if (compact) messages(Modifier)
+        BoxWithConstraints(if (fits) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter) {
+            val across = with(LocalDensity.current) { ((if (beside) maxWidth * .56f else maxWidth).roundToPx() / EDITOR_COLS).toDp() }
+            if (!fits) return@BoxWithConstraints editor(across)
+            // Room for the messages is kept while there are none, so the grid never moves under a drawing finger.
+            val kept = if (beside) 0.dp else 8.dp + 58.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val side = with(LocalDensity.current) { minOf(across.roundToPx(), (maxHeight - kept).coerceAtLeast(0.dp).roundToPx() / EDITOR_ROWS).toDp() }
+            // Each message has its share of the room.
+            val share: @Composable ColumnScope.() -> Unit = {
+                messages(Modifier.weight(1f, fill = false))
+                noFill(Modifier.weight(1f, fill = false))
+            }
+            if (beside) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(12.dp)) {
+                editor(side)
+                Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp), content = share)
+                    codeRow()
+                }
+            } else Column(Modifier.fillMaxSize(), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                editor(side)
+                Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(8.dp), content = share)
+            }
+        }
+        if (!fits) noFill(Modifier)
         if (compact) generationActions()
     }
     ChaosConfirm(palette, confirm) {
@@ -293,5 +332,6 @@ private fun ShapeError.localized(resources: Resources): String = resources.getSt
 }, cells.size)
 
 @Composable
-private fun EditorMessage(tag: String, text: String, p: Palette) =
-    Label(text, 16, p.ink, Modifier.testTag(tag).semantics { liveRegion = LiveRegionMode.Polite }, multiline = true)
+private fun EditorMessage(tag: String, text: String, p: Palette, modifier: Modifier) =
+    Label(text, 16, p.ink, modifier.testTag(tag).semantics { liveRegion = LiveRegionMode.Polite }, multiline = true,
+        autoSize = if (largeFont) null else TextAutoSize.StepBased(9.sp, 16.sp, .5.sp))

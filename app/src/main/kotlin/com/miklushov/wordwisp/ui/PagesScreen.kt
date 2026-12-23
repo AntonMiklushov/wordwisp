@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -69,10 +70,12 @@ internal fun SettingsScreen(
     yo: Boolean = false, saveYo: (Boolean) -> Unit = { error("No setter") },
 ) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
   val confirm = remember { GameMenuState() }
-  Page("settings-screen", p, stringResource(R.string.settings), home) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = tileTopPadding)) {
+  Page("settings-screen", p, stringResource(R.string.settings), home, scroll = largeFont) {
+    val large = largeFont
+    BoxWithConstraints((if (large) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(top = tileTopPadding)) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val width = maxWidth
+        val height = maxHeight
         val dark = settings.dark()
         // Turning sound on is heard only once it is on, so its cue follows the change.
         val feedback = rememberFeedback()
@@ -81,14 +84,10 @@ internal fun SettingsScreen(
             if (soundSwitched && settings.sound) feedback(Beat.On, 0)
             soundSwitched = false
         }
-        val titleSize = 16
         val words = listOf(R.string.tap_mode, R.string.sound, R.string.haptics, R.string.theme, R.string.game_language,
-            R.string.chaos_mode).map { stringResource(it) to titleSize } +
+            R.string.chaos_mode, R.string.lock_portrait).map { stringResource(it) to 16 } +
             listOf(R.string.on, R.string.off, R.string.theme_light, R.string.theme_dark, R.string.theme_system,
                 R.string.russian, R.string.english).map { stringResource(it) to 13 }
-        val columns = fitColumns(width, words, settingsTilePadding, 2)
-        val tileHeight = if (columns == 1) Modifier.heightIn(min = 114.dp + 16.dp * (scale - 1f))
-            else Modifier.height(114.dp + 76.dp * (scale - 1f))
         val theme = when (settings.theme) {
             "light" -> R.string.theme_light
             "dark" -> R.string.theme_dark
@@ -120,64 +119,106 @@ internal fun SettingsScreen(
                 if (settings.chaos) update(settings.copy(chaos = false))
                 else { confirm.mounted = true; confirm.open = true }
             },
+            Setting("lockPortrait", R.string.lock_portrait, settings.lockPortrait) {
+                update(settings.copy(lockPortrait = !settings.lockPortrait))
+            },
         )
-        Column {
-            PageTileRows(controls.size, columns) { i, modifier ->
-                val control = controls[i]
-                val on = control.checked
-                val value = control.value?.let { stringResource(it) }
-                val background by animateColorAsState(if (on == false) p.surface else p.tileSurface(dark), tween(160))
-                val glyph by animateColorAsState(if (on == false) p.muted else p.tileGlyph(dark), tween(160))
-                val semantics = Modifier.semantics {
-                    if (value != null) stateDescription = value
-                    if (on != null) {
-                        role = Role.Switch
-                        toggleableState = ToggleableState(on)
-                    }
-                }
-                // The box lets the ё switch lie over the language tile without being part of its button.
-                Box(modifier) {
-                    PageTile(Modifier.fillMaxWidth().then(tileHeight).then(semantics).alpha(if (control.enabled) 1f else .6f),
-                        "setting:${control.tag}", control.tag, background, glyph, padding = settingsTilePadding, iconSize = 28,
-                        enabled = control.enabled,
-                        beat = when (on) {
-                            null -> Beat.Tap
-                            true -> Beat.Off
-                            false -> when (control.tag) { "chaos" -> Beat.Tap; "sound" -> null; else -> Beat.On }
-                        },
-                        onClick = control.onClick) {
-                        Label(stringResource(control.label), titleSize, p.ink, bold = true, multiline = true)
-                        if (value != null) Box(Modifier.clearAndSetSemantics {}) {
-                            if (on == null) Label(value, 13, p.tileDetail, multiline = true)
-                            else Crossfade(value, animationSpec = tween(160)) { text ->
-                                Label(text, 13, p.tileDetail, multiline = true)
-                            }
-                        } else Spacer(Modifier.height(16.dp * scale))
-                    }
-                    if (control.tag == "language" && language == "ru")
-                        YoSwitch(yo, p, dark, Modifier.align(Alignment.TopEnd)) { saveYo(!yo) }
+        // A wide, short window holds more tiles side by side.
+        val wide = !large && width > height
+        val columns = fitColumns(width, words, settingsTilePadding, if (wide) 4 else 2)
+        // Too narrow for two tiles: the icon stands beside the words and the tile is low.
+        val flat = columns == 1 && !large
+        val rows = (controls.size + columns - 1) / columns
+        val pageRow = if (height < 520.dp) 44.dp + 34.dp * scale else 92.dp + 40.dp * (scale - 1f)
+        // Tiles give up height, down to what their words need, before anything pages.
+        val preferred = 114.dp + 76.dp * (scale - 1f)
+        val least = if (flat) 64.dp * scale else 37.dp + 54.dp * scale
+        val tile = if (large) preferred
+            else ((height - pageRow - 12.dp - tileGap * rows) / rows).coerceIn(least, preferred)
+        val compact = !large && tile < preferred - 8.dp
+        val tileHeight = if (columns == 1 && large) Modifier.heightIn(min = 114.dp + 16.dp * (scale - 1f))
+            else Modifier.height(tile)
+        val control: @Composable (Int, Modifier) -> Unit = { i, modifier ->
+            val setting = controls[i]
+            val on = setting.checked
+            val value = setting.value?.let { stringResource(it) }
+            val background by animateColorAsState(if (on == false) p.surface else p.tileSurface(dark), tween(160))
+            val glyph by animateColorAsState(if (on == false) p.muted else p.tileGlyph(dark), tween(160))
+            val semantics = Modifier.semantics {
+                if (value != null) stateDescription = value
+                if (on != null) {
+                    role = Role.Switch
+                    toggleableState = ToggleableState(on)
                 }
             }
-            // The chaos tile is last, so the note takes the last column, right under it.
-            if (!BuildConfig.CHAOS) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(tileGap)) {
-                repeat(columns - 1) { Spacer(Modifier.weight(1f)) }
-                Label(stringResource(R.string.chaos_unavailable), 13, p.tileDetail, Modifier.weight(1f),
-                    multiline = true, textAlign = TextAlign.Center)
+            // The box lets the ё switch lie over the language tile without being part of its button.
+            Box(modifier) {
+                PageTile(Modifier.fillMaxWidth().then(tileHeight).then(semantics).alpha(if (setting.enabled) 1f else .6f),
+                    "setting:${setting.tag}", setting.tag, background, glyph, padding = settingsTilePadding,
+                    iconSize = if (compact) 22 else 28, enabled = setting.enabled, flat = flat,
+                    vertical = if (compact) 5 else settingsTilePadding,
+                    beat = when (on) {
+                        null -> Beat.Tap
+                        true -> Beat.Off
+                        false -> when (setting.tag) { "chaos" -> Beat.Tap; "sound" -> null; else -> Beat.On }
+                    },
+                    onClick = setting.onClick) {
+                    Label(stringResource(setting.label), 16, p.ink, bold = true, multiline = true)
+                    if (value != null) Box(Modifier.clearAndSetSemantics {}) {
+                        if (on == null) Label(value, 13, p.tileDetail, multiline = true)
+                        else Crossfade(value, animationSpec = tween(160)) { text ->
+                            Label(text, 13, p.tileDetail, multiline = true)
+                        }
+                    } else if (!compact) Spacer(Modifier.height(16.dp * scale))
+                }
+                if (setting.tag == "language" && language == "ru")
+                    YoSwitch(yo, p, dark, Modifier.align(Alignment.TopEnd)) { saveYo(!yo) }
             }
-            Spacer(Modifier.height(20.dp))
-            // How to play, About and Licences: one row of three.
-            val pages = listOf(Triple("setting:howto", "howto", R.string.how_to_play) to "tutorial",
-                Triple("about", "about", R.string.about) to "about", Triple("licences", "licences", R.string.licences) to "notices")
-            val bottom = pages.map { stringResource(it.first.third) to 14 }
-            PageTileRows(3, fitColumns(width, bottom, 8, 3)) { i, modifier ->
-                val (tile, route) = pages[i]
-                PageTile(modifier.height(92.dp + 40.dp * (scale - 1f)), tile.first, tile.second,
-                    p.tileSurface(dark), p.tileGlyph(dark), padding = 8, iconSize = 24,
-                    onClick = { open(route) }) {
-                    Label(stringResource(tile.third), 14, p.ink, bold = true, multiline = true)
+        }
+        // The chaos note takes the free slot under the chaos tile, or else follows its row.
+        val noted = controls.indexOfFirst { it.tag == "chaos" }
+        val slot = noted % columns
+        val below = (noted / columns + 1) * columns + slot
+        val inSlot = !BuildConfig.CHAOS && below >= controls.size && below < rows * columns
+        val note: @Composable (Modifier) -> Unit = { modifier ->
+            Label(stringResource(R.string.chaos_unavailable), 13, p.tileDetail, modifier,
+                multiline = true, textAlign = TextAlign.Center)
+        }
+        val row: @Composable (Int) -> Unit = { r ->
+            Column {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tileGap)) {
+                    for (i in r * columns until (r + 1) * columns) {
+                        if (i < controls.size) control(i, Modifier.weight(1f))
+                        else if (inSlot && i == below) note(Modifier.weight(1f))
+                        else Spacer(Modifier.weight(1f))
+                    }
+                }
+                if (!BuildConfig.CHAOS && !inSlot && r == noted / columns) Row(Modifier.padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(tileGap)) {
+                    repeat(slot) { Spacer(Modifier.weight(1f)) }
+                    note(Modifier.weight(1f))
+                    repeat(columns - 1 - slot) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
+        // How to play, About and Licences: one row of three.
+        val pages = listOf(Triple("setting:howto", "howto", R.string.how_to_play) to "tutorial",
+            Triple("about", "about", R.string.about) to "about",
+            Triple("licences", "licences", R.string.licences) to "notices")
+        val pageColumns = fitColumns(width, pages.map { stringResource(it.first.third) to 14 }, 8, 3)
+        val pageTiles: @Composable () -> Unit = {
+            Box(Modifier.padding(top = 12.dp)) {
+                PageTileRows(3, pageColumns) { i, modifier ->
+                    val (entry, route) = pages[i]
+                    PageTile(modifier.height(if (large) 92.dp + 40.dp * (scale - 1f) else pageRow), entry.first,
+                        entry.second, p.tileSurface(dark), p.tileGlyph(dark), padding = 8, iconSize = 24,
+                        onClick = { open(route) }) {
+                        Label(stringResource(entry.third), 14, p.ink, bold = true, multiline = true)
+                    }
+                }
+            }
+        }
+        PagedBlocks(p, tileGap) { _, _ -> List(rows) { r -> @Composable { row(r) } } + pageTiles }
     }
   }
   ChaosConfirm(p, confirm) { update(settings.copy(chaos = true)) }
@@ -201,43 +242,63 @@ internal fun ArchiveScreen(
             else -> 1
         }
         val tilePadding = if (columns == 3 && maxWidth < 300.dp) 5 else 10
-        val tileHeight = if (scale > 1.3f) Modifier.heightIn(min = 136.dp + 40.dp * (scale - 1.3f))
-            else Modifier.height(112.dp + 80.dp * (scale - 1f))
+        val tall = 112.dp + 80.dp * (scale - 1f)
+        val tileHeight = if (largeFont) Modifier.heightIn(min = 136.dp + 40.dp * (scale - 1.3f))
+            else Modifier.height(minOf(tall, maxHeight))
         val otherLabel = stringResource(R.string.archive_other_solved)
         val dark = LocalGameSettings.current.dark()
-        LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(),
+        val tile: @Composable (Int) -> Unit = { offset ->
+            val index = count - offset - 1
+            val solved = store.solvedDaily(index, tier)
+            val started = store.openedDaily(index, tier)
+            val elsewhere = !solved && store.hasDailyResult(index)
+            val state = when {
+                solved -> R.string.solved
+                started -> R.string.archive_started
+                else -> R.string.stats_unplayed
+            }
+            val glyph = when (state) {
+                R.string.solved -> "solved"
+                R.string.archive_started -> "started"
+                else -> "unplayed"
+            }
+            val active = solved || started
+            PageTile(Modifier.fillMaxWidth().then(tileHeight)
+                .then(if (elsewhere) Modifier.semantics { contentDescription = otherLabel } else Modifier),
+                "archive:${index + 1}", glyph,
+                when {
+                    solved -> lerp(p.surface, p.accent, if (dark) .24f else .75f)
+                    active -> p.tileSurface(dark)
+                    else -> p.surface
+                }, if (active) (if (solved) p.ink else p.tileGlyph(dark)) else p.muted,
+                padding = tilePadding, iconSize = 24, mark = p.tileGlyph(dark).takeIf { elsewhere },
+                onClick = { open("archive:${dailyId(index, tier)}") }) {
+                Label(stringResource(R.string.level_number, index + 1), 18, p.ink, bold = true,
+                    autoSize = TextAutoSize.StepBased(13.sp, 18.sp, .5.sp))
+                Label("${weekday(index)} ${dailyDate(index).dayOfMonth}", 13, p.ink, multiline = true)
+                Label(stringResource(state), 12, p.tileDetail, Modifier.heightIn(min = 16.dp * scale),
+                    autoSize = TextAutoSize.StepBased(10.sp, 12.sp, .5.sp))
+            }
+        }
+        if (largeFont) LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(tileGap), horizontalArrangement = Arrangement.spacedBy(tileGap)) {
-            items(count, key = { count - it }) { offset ->
-                val index = count - offset - 1
-                val solved = store.solvedDaily(index, tier)
-                val started = store.openedDaily(index, tier)
-                val elsewhere = !solved && store.hasDailyResult(index)
-                val state = when {
-                    solved -> R.string.solved
-                    started -> R.string.archive_started
-                    else -> R.string.stats_unplayed
+            items(count, key = { count - it }) { tile(it) }
+        } else {
+            // A wide window holds more days side by side.
+            val across = if (maxWidth > maxHeight * 1.5f)
+                maxOf(columns, ((maxWidth + tileGap) / (92.dp * scale + tileGap)).toInt().coerceAtMost(5)) else columns
+            fun held(height: Dp) = ((height + tileGap) / (tall + tileGap)).toInt().coerceAtLeast(1)
+            val all = (count + across - 1) / across
+            val rows = if (all <= held(maxHeight)) held(maxHeight) else held(maxHeight - DOTS_HEIGHT - tileGap)
+            val size = rows * across
+            val state = rememberPages((count + size - 1) / size)
+            Column(Modifier.fillMaxSize(), Arrangement.spacedBy(tileGap), Alignment.CenterHorizontally) {
+                HorizontalPager(state, Modifier.weight(1f).fillMaxWidth(), pageSpacing = 20.dp,
+                    verticalAlignment = Alignment.Top) { page ->
+                    val start = page * size
+                    PageTileRows(minOf(size, count - start), across) { i, modifier -> Box(modifier) { tile(start + i) } }
                 }
-                val glyph = when (state) {
-                    R.string.solved -> "solved"
-                    R.string.archive_started -> "started"
-                    else -> "unplayed"
-                }
-                val active = solved || started
-                PageTile(if (elsewhere) tileHeight.semantics { contentDescription = otherLabel } else tileHeight,
-                    "archive:${index + 1}", glyph,
-                    when {
-                        solved -> lerp(p.surface, p.accent, if (dark) .24f else .75f)
-                        active -> p.tileSurface(dark)
-                        else -> p.surface
-                    }, if (active) (if (solved) p.ink else p.tileGlyph(dark)) else p.muted,
-                    padding = tilePadding, iconSize = 24, mark = p.tileGlyph(dark).takeIf { elsewhere },
-                    onClick = { open("archive:${dailyId(index, tier)}") }) {
-                    Label(stringResource(R.string.level_number, index + 1), 18, p.ink, bold = true,
-                        autoSize = TextAutoSize.StepBased(13.sp, 18.sp, .5.sp))
-                    Label("${weekday(index)} ${dailyDate(index).dayOfMonth}", 13, p.ink, multiline = true)
-                    Label(stringResource(state), 12, p.tileDetail, Modifier.heightIn(min = 16.dp * scale),
-                        autoSize = TextAutoSize.StepBased(10.sp, 12.sp, .5.sp))
-                }
+                if (state.pageCount > 1) PageDots(state, p)
             }
         }
     }
@@ -275,7 +336,7 @@ internal class ResultTile(val caption: Int, val value: Int, val format: (Int) ->
 internal fun ResultTiles(tiles: List<ResultTile>, p: Palette, entrance: State<Float>) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val columns = if (maxWidth < 76.dp * scale * tiles.size) 2 else tiles.size
+        val columns = if (maxWidth < 60.dp * scale * tiles.size) 2 else tiles.size
         val fill = p.tileSurface(LocalGameSettings.current.dark())
         PageTileRows(tiles.size, columns) { i, modifier ->
             val tile = tiles[i]
@@ -326,17 +387,17 @@ private fun PageTileRows(count: Int, columns: Int, tile: @Composable (Int, Modif
 private fun PageTile(
     modifier: Modifier, tag: String, icon: String, fill: Color,
     glyph: Color, padding: Int, iconSize: Int, mark: Color? = null, enabled: Boolean = true,
-    beat: Beat? = Beat.Tap, onClick: () -> Unit,
+    beat: Beat? = Beat.Tap, vertical: Int = padding, flat: Boolean = false, onClick: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.menuClick(tag, enabled, beat, onClick).background(fill, homeTileShape).drawBehind {
+    val surface = modifier.menuClick(tag, enabled, beat, onClick).background(fill, homeTileShape).drawBehind {
         // A dot in the corner: solved, but at another difficulty.
         if (mark != null) drawCircle(mark, 5.dp.toPx(), Offset(size.width - 16.dp.toPx(), 16.dp.toPx()))
-    }.padding(padding.dp),
-        verticalArrangement = Arrangement.SpaceBetween) {
-        HomeGlyph(icon, glyph, Modifier.size(iconSize.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
-    }
+    }.padding(horizontal = padding.dp, vertical = vertical.dp)
+    val glyphs: @Composable () -> Unit = { HomeGlyph(icon, glyph, Modifier.size(iconSize.dp)) }
+    val words: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(2.dp), content = content) }
+    if (flat) Row(surface, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { glyphs(); words() }
+    else Column(surface, Arrangement.SpaceBetween) { glyphs(); words() }
 }
 
 /** The licence file as paragraphs split on blank lines; a `# ` paragraph is a heading, dash rules are hidden. */

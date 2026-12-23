@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,8 +21,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.times
 import com.miklushov.wordwisp.BloomScore
 import com.miklushov.wordwisp.DailyStats
 import com.miklushov.wordwisp.ProgressStore
@@ -80,87 +85,147 @@ internal fun StatsScreen(store: ProgressStore, today: LocalDate, p: Palette, dif
             Tier.entries.mapIndexed { i, tier -> Bar(tier.name, endless[i], tierTitles[i]) }
         }
 
-        Page("stats-screen", p, stringResource(R.string.stats), home) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                DailyTiles(daily, p, entrance)
-                Calendar(first, today, played, hintFreeByDay, p, entrance)
-                Chart("time", R.string.stats_time, R.string.stats_empty_time, timeBars, p) {
-                    VerticalBars("time", timeBars, p, entrance.value, height = 94.dp, labeled = true)
-                }
-                Chart("endless", R.string.endless, R.string.stats_empty_endless, endlessBars, p) {
+        Page("stats-screen", p, stringResource(R.string.stats), home, scroll = largeFont) {
+            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            // On a short page the charts give up height, and what stood in two lines stands in one.
+            PagedBlocks(p, twoColumns = true) { width, limit ->
+              val short = limit < 240.dp
+              listOf(
+                { DailyTiles(daily, p, entrance) },
+                { Calendar(first, today, played, hintFreeByDay, p, entrance, short,
+                    minOf((width - 58.dp) / 7 / 1.55f, (limit - 66.dp - 38.dp * scale) / 5)) },
+                { Chart("time", R.string.stats_time, R.string.stats_empty_time, timeBars, p, short = short) {
+                    VerticalBars("time", timeBars, p, entrance.value, minOf(94.dp, limit - 64.dp - 38.dp * scale), labeled = true)
+                } },
+                { Chart("endless", R.string.endless, R.string.stats_empty_endless, endlessBars, p, short = short) {
                     val (max, peak) = peak(endlessBars)
                     for ((i, bar) in endlessBars.withIndex()) {
                         val progress = entrance.value.phase(i, .08f)
+                        val track: @Composable (Modifier) -> Unit = { modifier ->
+                            BoxWithConstraints(modifier.height(8.dp).background(p.bg, CircleShape)) {
+                                ChartBar("endless", bar, i == peak, p,
+                                    Modifier.width(bar.length(maxWidth, max, progress)).fillMaxHeight())
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                             Label(bar.label, 14, p.ink, Modifier.weight(1f), multiline = true)
+                            if (short) track(Modifier.weight(1f))
                             Label((bar.value * progress).roundToInt().toString(), 14, p.ink, bold = true, multiline = true)
                         }
-                        BoxWithConstraints(Modifier.fillMaxWidth().height(8.dp).background(p.bg, CircleShape)) {
-                            ChartBar("endless", bar, i == peak, p,
-                                Modifier.width(bar.length(maxWidth, max, progress)).fillMaxHeight())
-                        }
+                        if (!short) track(Modifier.fillMaxWidth())
                     }
-                }
-                BloomHistoryChart(scores, p, entrance.asState(), tier = difficulty)
+                } },
+                { BloomHistoryChart(scores, p, entrance.asState(), tier = difficulty, limit = limit) },
+              )
             }
         }
     }
 }
 
+private fun List<BloomScore>.ranked() = withIndex().sortedBy { it.value.date }
+
+@Composable
+private fun List<IndexedValue<BloomScore>>.days(): List<String> {
+    val locale = LocalResources.current.configuration.locales[0]
+    val pattern = stringResource(R.string.score_date_pattern)
+    return remember(this, locale, pattern) {
+        val format = DateTimeFormatter.ofPattern(pattern, locale)
+        map { (_, score) -> runCatching { LocalDate.parse(score.date).format(format) }.getOrDefault(score.date) }
+    }
+}
+
+/** The best runs as chips by date, [highlight] being the run just played. */
+internal class BloomDates(val captions: List<String>, private val ranks: List<Int>, val highlight: Int) {
+    /** The chips in parts: all under the chart if it still fits [limit] with them, else for panels of their own. */
+    @Composable
+    fun parts(width: Dp, limit: Dp): List<IntRange> {
+        val line = with(LocalDensity.current) { rememberTextMeasurer().measure("0", style).size.height.toDp() } + 8.dp
+        val rows = chipRows(captions, width, style, 8.dp, 0.dp)
+        val chart = 112.dp + 24.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        if (chart + (line + CHIP_GAP) * rows.size <= limit) return emptyList()
+        var next = 0
+        return rows.chunked(rowsIn(limit - 2 * PANEL_EDGE, line)).map { rows ->
+            val first = next
+            next += rows.sumOf { it.size }
+            first until next
+        }
+    }
+
+    @Composable
+    fun Chips(part: IntRange, p: Palette, modifier: Modifier = Modifier) {
+        val gap = Arrangement.spacedBy(CHIP_GAP)
+        FlowRow(modifier.fillMaxWidth(), gap, gap) {
+            for (i in part) {
+                val selected = i == highlight
+                Label(captions[i], 12, if (selected) p.onAccent else p.ink, Modifier.testTag("bloom-top:${ranks[i]}")
+                    .semantics { hideFromAccessibility() }
+                    .background(if (selected) p.accent else p.bg, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    bold = selected, multiline = largeFont,
+                    autoSize = if (largeFont) null else TextAutoSize.StepBased(8.sp, 12.sp))
+            }
+        }
+    }
+
+    @Composable
+    fun Panel(part: IntRange, p: Palette) =
+        Chips(part, p, Modifier.background(p.surface, panelShape).padding(PANEL_EDGE))
+
+    private companion object {
+        // The bold chip of this run is the widest.
+        val style = androidx.compose.ui.text.TextStyle(fontFamily = appFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+    }
+}
+
+@Composable
+internal fun bloomDates(scores: List<BloomScore>, current: BloomScore): BloomDates {
+    val ranked = remember(scores) { scores.ranked() }
+    val rank = scores.indexOfLast { it == current }
+    val thisRun = stringResource(R.string.bloom_this_run)
+    val days = ranked.days()
+    return BloomDates(ranked.mapIndexed { i, (index, score) ->
+        val caption = stringResource(R.string.bloom_score_date, score.score, days[i])
+        if (index == rank) "$thisRun · $caption" else caption
+    }, ranked.map { it.index }, ranked.indexOfFirst { it.index == rank })
+}
+
+/** With [dates] it is the chart under a result; [apart]: their chips have a panel of their own. */
 @Composable
 internal fun BloomHistoryChart(
-    scores: List<BloomScore>, p: Palette, entrance: State<Float>, current: BloomScore? = null, tier: Tier? = null,
+    scores: List<BloomScore>, p: Palette, entrance: State<Float>, tier: Tier? = null,
+    limit: Dp = Dp.Infinity, dates: BloomDates? = null, apart: Boolean = false,
 ) {
-    val rankedByDate = remember(scores) { scores.withIndex().sortedBy { it.value.date } }
+    val rankedByDate = remember(scores) { scores.ranked() }
     val bars = remember(rankedByDate) {
         rankedByDate.mapIndexed { i, score -> Bar(i.toString(), score.value.score) }
             .ifEmpty { List(10) { Bar(it.toString(), 0) } }
     }
-    val currentRank = scores.indexOfLast { it == current }
-    val highlight = rankedByDate.indexOfFirst { it.index == currentRank }
-    val locale = LocalResources.current.configuration.locales[0]
-    val pattern = stringResource(R.string.score_date_pattern)
-    val dateFormat = remember(locale, pattern) { DateTimeFormatter.ofPattern(pattern, locale) }
-    val dates = remember(rankedByDate, dateFormat) {
-        rankedByDate.map { (_, score) ->
-            runCatching { LocalDate.parse(score.date).format(dateFormat) }.getOrDefault(score.date)
-        }
-    }
-    val captions = if (current != null) rankedByDate.mapIndexed { i, score ->
-        stringResource(R.string.bloom_score_date, score.value.score, dates[i])
-    } else emptyList()
-    val thisRun = stringResource(R.string.bloom_this_run)
-    val summary = captions.takeIf { it.isNotEmpty() }?.mapIndexed { i, caption ->
-        if (i == highlight) "$thisRun · $caption" else caption
-    }?.joinToString()
-    val title = if (current == null) R.string.bloom else R.string.bloom_scores
-
-    Chart("bloom", title, R.string.stats_empty_bloom, bars, p, empty = scores.isEmpty(), summary = summary,
-        suffix = tier?.let { " · " + it.title() }.orEmpty()) {
-        if (current == null && scores.isNotEmpty()) {
-            Label(stringResource(R.string.stats_bloom_best), 13, p.muted, multiline = true)
+    val days = rankedByDate.days()
+    val title = if (dates == null) R.string.bloom else R.string.bloom_scores
+    val short = limit < 240.dp
+    Chart("bloom", title, R.string.stats_empty_bloom, bars, p, empty = scores.isEmpty(),
+        summary = dates?.captions?.joinToString(),
+        suffix = tier?.let { " · " + it.title() }.orEmpty(), short = short) {
+        if (dates == null && scores.isNotEmpty()) {
             val best = bars.maxOf { it.value }
-            Label((best * entrance.value.phase(0, 0f)).roundToInt().toString(), 33, p.ink,
-                Modifier.testTag("stats-bloom-best"), bold = true, multiline = true)
-        }
-        VerticalBars("bloom", bars, p, entrance.value, height = 68.dp, highlight = highlight)
-        if (captions.isNotEmpty()) {
-            val gap = Arrangement.spacedBy(6.dp)
-            FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), gap, gap) {
-                for ((i, caption) in captions.withIndex()) {
-                    val selected = i == highlight
-                    Label(if (selected) "$thisRun · $caption" else caption, 12, if (selected) p.onAccent else p.ink,
-                        Modifier.testTag("bloom-top:${rankedByDate[i].index}")
-                            .semantics { hideFromAccessibility() }
-                            .background(if (selected) p.accent else p.bg, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        bold = selected, multiline = true)
-                }
+            val number: @Composable () -> Unit = {
+                Label((best * entrance.value.phase(0, 0f)).roundToInt().toString(), if (short) 22 else 33, p.ink,
+                    Modifier.testTag("stats-bloom-best"), bold = true, multiline = true)
             }
-        } else if (dates.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(stringResource(R.string.stats_bloom_best), 13, p.muted, Modifier.weight(1f, fill = false), multiline = true)
+                if (short) number()
+            }
+            if (!short) number()
+        }
+        VerticalBars("bloom", bars, p, entrance.value, highlight = dates?.highlight ?: -1,
+            height = if (short) 40.dp else 68.dp)
+        if (dates != null) {
+            if (!apart) dates.Chips(dates.captions.indices, p, Modifier.padding(top = 4.dp))
+        } else if (days.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Label(dates.first(), 11, p.muted, multiline = true)
-                if (dates.first() != dates.last()) Label(dates.last(), 11, p.muted, multiline = true)
+                Label(days.first(), 11, p.muted, multiline = true)
+                if (days.first() != days.last()) Label(days.last(), 11, p.muted, multiline = true)
             }
         }
     }
@@ -197,14 +262,14 @@ private enum class DayState(val caption: Int) {
 @Composable
 private fun Calendar(
     first: LocalDate, today: LocalDate, played: Set<Int>, hintFreeByDay: Map<Int, Boolean?>,
-    p: Palette, entrance: Animatable<Float, *>,
+    p: Palette, entrance: Animatable<Float, *>, short: Boolean, cell: Dp,
 ) {
     val dark = LocalGameSettings.current.dark()
     val locale = LocalResources.current.configuration.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
     val gap = 5.dp
     Column(Modifier.fillMaxWidth().background(p.surface, panelShape).padding(14.dp), Arrangement.spacedBy(gap)) {
-        Label(stringResource(R.string.stats_calendar), 19, p.ink, bold = true, multiline = true)
+        PanelTitle(stringResource(R.string.stats_calendar), p, short)
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
             for (day in DayOfWeek.values()) {
                 Label(day.getDisplayName(TextStyle.NARROW_STANDALONE, locale), 11, p.muted,
@@ -228,7 +293,7 @@ private fun Calendar(
                     }
                     val description = stringResource(state.caption)
                     val dateLabel = date.format(dateFormat)
-                    Box(Modifier.weight(1f).aspectRatio(1.55f).testTag("stats-cal:$date").semantics {
+                    Box(Modifier.weight(1f).height(cell).testTag("stats-cal:$date").semantics {
                         contentDescription = dateLabel
                         stateDescription = description
                         if (state == DayState.UNAVAILABLE) hideFromAccessibility()
@@ -266,15 +331,21 @@ private fun peak(bars: List<Bar>): Pair<Int, Int> {
 internal fun Float.phase(index: Int, step: Float): Float =
     LinearOutSlowInEasing.transform(((this - index * step) / .4f).coerceIn(0f, 1f))
 
+/** Holds one line on a short page. */
+@Composable
+private fun PanelTitle(text: String, p: Palette, short: Boolean) = Label(text, 19, p.ink, bold = true,
+    multiline = !short, autoSize = if (short) TextAutoSize.StepBased(11.sp, 19.sp) else null)
+
 @Composable
 private fun Chart(
     id: String, titleId: Int, emptyHint: Int, bars: List<Bar>, p: Palette,
-    empty: Boolean = bars.all { it.value == 0 }, summary: String? = null, suffix: String = "", content: @Composable ColumnScope.() -> Unit,
+    empty: Boolean = bars.all { it.value == 0 }, summary: String? = null, suffix: String = "", short: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val title = stringResource(titleId) + suffix
     val values = summary ?: bars.joinToString { if (it.label.isEmpty()) it.value.toString() else "${it.label}: ${it.value}" }
     Column(Modifier.fillMaxWidth().background(p.surface, panelShape).padding(14.dp), Arrangement.spacedBy(6.dp)) {
-        Label(title, 19, p.ink, bold = true, multiline = true)
+        PanelTitle(title, p, short)
         Column(Modifier.fillMaxWidth().testTag("stats-chart:$id").semantics(mergeDescendants = true) {
             contentDescription = "$title. $values"
         }, Arrangement.spacedBy(4.dp), content = content)

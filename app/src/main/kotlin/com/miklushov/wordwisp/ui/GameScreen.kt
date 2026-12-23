@@ -125,6 +125,8 @@ internal fun App(
         capture.running = false
     }
     var date by remember { mutableStateOf(today()) }
+    val window = LocalActivity.current
+    LaunchedEffect(settings.lockPortrait) { window?.lockPortrait(settings.lockPortrait) }
     // Not a BackHandler: that one learns of Home only at the next recomposition and would swallow a quick second Back.
     var onBack by remember { mutableStateOf({}) }
     val back = rememberBackCallback { onBack() }
@@ -477,7 +479,9 @@ private fun PuzzleScreen(
                 val total = level.words.size
                 val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
                 val roomy = maxHeight >= 480.dp * scale
-                val scrollBody = progress.bonus.isEmpty() || !roomy
+                // Fits the window; only a very large font, or a window split very short, scrolls.
+                val fits = !largeFont && (maxHeight >= 360.dp || maxWidth > maxHeight)
+                val scrollBody = !fits && (progress.bonus.isEmpty() || !roomy)
                 // A taller grid keeps its letters readable where the window allows it.
                 val gridHeight = if (maxHeight >= 640.dp * scale) 200.dp else 132.dp
                 val hints = progress.hinted.size
@@ -508,32 +512,75 @@ private fun PuzzleScreen(
                         navigate("endless:${tier.name}:${index + 1}")
                     }
                 }) {
-                    Label(subtitle, 17, palette.muted, multiline = true)
-                    if (kind == "replay") Label(stringResource(R.string.replay_note), 14, palette.muted,
-                        Modifier.testTag("replay-note"), multiline = true)
+                    val header: @Composable () -> Unit = {
+                        Label(subtitle, 17, palette.muted, multiline = true)
+                        if (kind == "replay") Label(stringResource(R.string.replay_note), 14, palette.muted,
+                            Modifier.testTag("replay-note"), multiline = true)
+                    }
                     // Every result has all its words, so the tiles show what varies.
-                    ResultTiles(listOf(
-                        ResultTile(R.string.result_hints, hints) { "$it" },
-                        ResultTile(R.string.result_bonus, progress.bonus.size) { "+$it" },
-                        ResultTile(R.string.result_time, solved.seconds.toInt()) { it.toLong().minutesSeconds() },
-                    ), palette, entrance.asState())
-                    val solvedGrid: @Composable () -> Unit = {
-                        SolvedGrid(level, gridHeight, palette, entrance.asState()) { words, grid, cells ->
+                    val summary: @Composable () -> Unit = {
+                        ResultTiles(listOf(
+                            ResultTile(R.string.result_hints, hints) { "$it" },
+                            ResultTile(R.string.result_bonus, progress.bonus.size) { "+$it" },
+                            ResultTile(R.string.result_time, solved.seconds.toInt()) { it.toLong().minutesSeconds() },
+                        ), palette, entrance.asState())
+                    }
+                    val solvedGrid: @Composable (Dp) -> Unit = { height ->
+                        SolvedGrid(level, height, palette, entrance.asState()) { words, grid, cells ->
                             layer?.let { outer ->
                                 val origin = outer.localBoundingBoxOf(grid, false).topLeft
                                 feedback(definitions.show(words, cells.map { it.translate(origin) }), 0)
                             }
                         }
                     }
-                    if (roomy) solvedGrid()
-                    if (progress.bonus.isNotEmpty()) BonusWords(progress.bonus, palette,
-                        Modifier.fillMaxWidth().testTag("result-bonus")
-                            .then(if (scrollBody) Modifier else Modifier.weight(1f, fill = false)),
-                        scroll = !scrollBody, wordTag = "result-bonus-word") {
-                        feedback(definitions.show(listOf(it), bonus = true), 0)
+                    val bonus: @Composable (Modifier) -> Unit = { modifier ->
+                        if (progress.bonus.isNotEmpty()) BonusWords(progress.bonus, palette,
+                            modifier.fillMaxWidth().testTag("result-bonus"),
+                            scroll = !scrollBody, wordTag = "result-bonus-word") {
+                            feedback(definitions.show(listOf(it), bonus = true), 0)
+                        }
                     }
-                    // A short window keeps the bonus words in sight; the grid is a scroll away.
-                    if (!roomy) solvedGrid()
+                    if (!fits) {
+                        header()
+                        summary()
+                        if (roomy) solvedGrid(gridHeight)
+                        bonus(if (scrollBody) Modifier else Modifier.weight(1f, fill = false))
+                        // A short window keeps the bonus words in sight; the grid is a scroll away.
+                        if (!roomy) solvedGrid(gridHeight)
+                    } else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        val side = maxWidth > maxHeight * 1.6f
+                        // The words keep at least one row; the grid has the rest, up to its own height.
+                        val words = if (progress.bonus.isEmpty()) 0.dp else 80.dp + 23.dp * scale
+                        // The grid and the words keep the order they have on a page that scrolls.
+                        val gridAndWords: @Composable (Modifier) -> Unit = { modifier ->
+                            BoxWithConstraints(modifier) {
+                                val room = maxHeight
+                                val height = (room - words).coerceIn(0.dp, gridHeight)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (roomy) solvedGrid(height)
+                                    bonus(if (roomy) Modifier.weight(1f, fill = false)
+                                        else Modifier.heightIn(max = maxOf(0.dp, room - height - 8.dp)))
+                                    if (!roomy) solvedGrid(height)
+                                }
+                            }
+                        }
+                        // A wide, short body shows two columns, read left then right.
+                        if (side) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(8.dp)) {
+                                header()
+                                summary()
+                                if (roomy) BoxWithConstraints(Modifier.weight(1f)) {
+                                    solvedGrid(minOf(maxHeight, gridHeight))
+                                }
+                            }
+                            if (roomy) Column(Modifier.weight(1f).fillMaxHeight()) { bonus(Modifier) }
+                            else gridAndWords(Modifier.weight(1f).fillMaxHeight())
+                        } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            header()
+                            summary()
+                            gridAndWords(Modifier.weight(1f, fill = false))
+                        }
+                    }
                 }
             }
             }
@@ -562,7 +609,7 @@ private fun SolvedGrid(
         val columns = letters.keys.maxOf(Cell::c) - left + 1
         // The same fit as drawGridPreview.
         val unit = minOf(maxWidth / (columns + 1), height / (rows + 1), 32.dp)
-        if (unit < 14.dp) return@BoxWithConstraints
+        if (unit < 12.dp) return@BoxWithConstraints
         val side = unit * .84f
         val x = (maxWidth - unit * columns) / 2
         val y = (height - unit * rows) / 2
@@ -739,7 +786,8 @@ internal fun Page(
 ) = BoxWithConstraints(modifier.widthIn(max = 540.dp).fillMaxSize().testTag(tag)) {
     val compact = scroll && maxHeight < 240.dp
     val heading: @Composable () -> Unit = { Label(title, 27, p.ink, bold = true, multiline = true) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = if (compact) 4.dp else 16.dp),
+    val edge = if (compact) 4.dp else if (!scroll && maxHeight < 420.dp) 8.dp else 16.dp
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = edge),
         Arrangement.spacedBy(8.dp)) {
         if (!compact) heading()
         val body = Modifier.weight(1f).fillMaxWidth()
@@ -813,7 +861,9 @@ private fun LanguagePicker(p: Palette, choose: (String) -> Unit) {
 
 @Composable
 private fun YoQuestion(p: Palette, answer: (Boolean) -> Unit) {
-    Page("yo-question", p, stringResource(R.string.yo_title), modifier = Modifier.widthIn(max = 360.dp), actions = {
+    // A short window gives the text its width.
+    val short = !largeFont && LocalConfiguration.current.screenHeightDp < 480
+    Page("yo-question", p, stringResource(R.string.yo_title), modifier = Modifier.widthIn(max = if (short) 540.dp else 360.dp), actions = {
         Menu("yo:on", stringResource(R.string.yo_on), p, alignment = Alignment.Center) { answer(true) }
         Menu("yo:off", stringResource(R.string.yo_off), p, alignment = Alignment.Center) { answer(false) }
     }) {
@@ -842,7 +892,7 @@ private fun Tier.levelTitle(index: Int) = stringResource(R.string.tier_level, ti
 
 internal data class GameSettings(
     val tapMode: Boolean = false, val sound: Boolean = true, val haptics: Boolean = true,
-    val theme: String = "system", val chaos: Boolean = false,
+    val theme: String = "system", val chaos: Boolean = false, val lockPortrait: Boolean = false,
 ) {
     @Composable fun dark() = when (theme) {
         "light" -> false
@@ -1184,25 +1234,6 @@ internal fun PlayGame(
         }
     }
     if (onHome != null) GameMenuSheet(p, menu, onHome, onRestart)
-}
-
-/** A panel that holds words (bonus, or not found) as chips wrapping into rows. */
-@Composable
-internal fun BonusWords(
-    words: List<String>, p: Palette, modifier: Modifier, scroll: Boolean = true, wordTag: String = "bonus-word",
-    title: Int = R.string.bonus_words, define: (String) -> Unit,
-) {
-    val panel = modifier.clip(RoundedCornerShape(20.dp)).background(p.surface)
-    Column((if (scroll) panel.verticalScroll(rememberScrollState()) else panel).padding(14.dp), Arrangement.spacedBy(8.dp)) {
-        Label(stringResource(title), 17, p.ink, bold = true)
-        if (words.isEmpty()) Label(stringResource(R.string.no_bonus_words), 15, p.muted, multiline = true)
-        else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (word in words) Label(word, 15, p.ink,
-                Modifier.menuClick(wordTag, beat = null) { define(word) }
-                    .background(p.bg, RoundedCornerShape(10.dp)).wrapContentSize(Alignment.Center)
-                    .padding(horizontal = 9.dp, vertical = 4.dp))
-        }
-    }
 }
 
 private data class Flight(

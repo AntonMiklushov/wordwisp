@@ -246,11 +246,12 @@ class F111DefinitionWindowTest {
             waitForDefinition("stone")
             motionTag("definition").performSemanticsAction(SemanticsActions.Dismiss) { assertTrue(it()) }
             val scroll = motionTag("result-bonus").assertIsDisplayed()
-            fun offset() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-            val originalOffset = offset()
-            scroll.performTouchInput { swipeUp() }
-            assertTrue("The result bonus content should scroll after using a solved cell", offset() > originalOffset)
-            assertEquals("Next stays pinned during scrolling", before, bounds(next))
+            fun page() = motionTag("page-dots").fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+            assertTrue("The bonus words open on their first page", page().startsWith("1/"))
+            scroll.performTouchInput { swipeLeft() }
+            waitForIdle()
+            assertTrue("The bonus words should page after using a solved cell", page().startsWith("2/"))
+            assertEquals("Next stays pinned while the words page", before, bounds(next))
             next.performTouchInput { click() }
             waitUntilAtLeastOneExists(hasTestTag("wheel"), 5_000, useUnmergedTree = true)
         }

@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -111,12 +112,17 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(entrance) { entrance.animateTo(1f, tween(240, easing = LinearEasing)) }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("home-screen"), contentAlignment = Alignment.TopCenter) {
-        val wide = maxWidth >= 600.dp
         val viewport = maxHeight
+        // Up to font scale 1.3 Home fits its window: a short one gets less air, a short wide one two columns.
+        val fits = !largeFont
+        val short = fits && viewport < 480.dp
+        val tight = fits && viewport < 720.dp
+        val cramped = crampedWindow
+        val wide = maxWidth >= 600.dp || fits && maxWidth > maxHeight
         // Null: the silhouette takes the height that is left.
         val hero: @Composable (Modifier, Dp?) -> Unit = { modifier, preview ->
             Box(modifier.testTag("daily-card").tileEnter(entrance, 0f)) {
-                DailyCard(day, daily, status, times, preview, palette, dark, { dailyKind(it, date) == "replay" },
+                DailyCard(day, daily, status, times, preview, tight, cramped, short && wide, palette, dark, { dailyKind(it, date) == "replay" },
                     { colors, oneRow -> WeekPicker(today, day, colors, solved, oneRow) { chosen -> picked = chosen } }) { open("day:$day") }
             }
         }
@@ -124,29 +130,41 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
             val index = store.endlessIndex(difficulty)
             Row(modifier.tileEnter(entrance, .1f), Arrangement.spacedBy(12.dp)) {
                 ModeTile("endless", R.string.endless, stringResource(R.string.home_level, index + 1), palette, dark,
-                    Modifier.weight(1f).heightIn(min = floor)) { open("endless:${difficulty.name}:$index") }
+                    Modifier.weight(1f).heightIn(min = floor), tight, short && wide) { open("endless:${difficulty.name}:$index") }
                 ModeTile("bloom", R.string.bloom, best?.let { stringResource(R.string.home_best, it) }, palette, dark,
-                    Modifier.weight(1f).heightIn(min = floor)) { open("bloom") }
+                    Modifier.weight(1f).heightIn(min = floor), tight, short && wide) { open("bloom") }
             }
         }
         val choice: @Composable () -> Unit = {
             DifficultySlider(difficulty, slider, palette, dark, Modifier.tileEnter(entrance, .22f), choose)
         }
         val utilities: @Composable () -> Unit = {
-            Utilities(palette, Modifier.tileEnter(entrance, .34f), open)
+            Utilities(palette, Modifier.tileEnter(entrance, .34f), cramped, open)
         }
         val header: @Composable () -> Unit = {
-            Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                HomeGlyph("mark", if (dark) palette.accent else palette.strong, Modifier.size(32.dp))
-                Label(stringResource(R.string.wordmark), 31, palette.ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, 31.sp))
+            val size = if (cramped) 24 else 31
+            Row(Modifier.heightIn(min = if (cramped) 32.dp else 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                HomeGlyph("mark", if (dark) palette.accent else palette.strong, Modifier.size((size + 1).dp))
+                Label(stringResource(R.string.wordmark), size, palette.ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, size.sp))
             }
         }
+        val edge = if (cramped) 6.dp else 12.dp
         val page = Modifier.widthIn(max = 1080.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-        if (wide) Column(page.heightIn(min = viewport).padding(horizontal = 32.dp, vertical = 38.dp),
+        if (short && wide) Row(page.height(viewport).padding(horizontal = 16.dp, vertical = 8.dp),
+            Arrangement.spacedBy(12.dp)) {
+            // The card takes the height of the window; the rest of Home stands beside it.
+            hero(Modifier.weight(1f).fillMaxHeight(), null)
+            Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(6.dp)) {
+                header()
+                tiles(Modifier.weight(1f), 56.dp)
+                choice()
+                utilities()
+            }
+        } else if (wide) Column(page.heightIn(min = viewport).padding(horizontal = 32.dp, vertical = if (tight) 12.dp else 38.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             header()
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                hero(Modifier.weight(1f), minOf(236.dp, viewport * .35f))
+                hero(Modifier.weight(1f), minOf(236.dp, viewport * if (tight) .25f else .35f))
                 Column(Modifier.weight(1f), Arrangement.spacedBy(16.dp)) {
                     tiles(Modifier.height(IntrinsicSize.Max), TILE_HEIGHT)
                     choice()
@@ -156,22 +174,23 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
         } else Layout({
             header()
             hero(Modifier.fillMaxWidth(), null)
-            tiles(Modifier, TILE_FLOOR)
+            tiles(Modifier, if (tight) TILE_LOW else TILE_FLOOR)
             choice()
             utilities()
-        }, page.padding(horizontal = 22.dp, vertical = 12.dp)) { (top, card, modes, stops, bottom), constraints ->
+        }, page.padding(horizontal = 22.dp, vertical = edge)) { (top, card, modes, stops, bottom), constraints ->
             val free = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
-            val gap = 16.dp.roundToPx()
+            val gap = (if (cramped) 5.dp else if (tight) 8.dp else 16.dp).roundToPx()
+            val least = if (tight) TILE_LOW else TILE_FLOOR
             val head = top.measure(free)
             val slider = stops.measure(free)
             val row = bottom.measure(free)
-            val screen = (viewport - 24.dp).roundToPx()
+            val screen = (viewport - edge * 2).roundToPx()
             // What the card and the mode tiles share.
             val room = screen - head.height - slider.height - row.height - 4 * gap
             val floor = modes.maxIntrinsicHeight(constraints.maxWidth)
             // The card reads its share from the height limit, less what the tiles cannot give up.
             val hero = card.measure(free.copy(maxHeight =
-                (ROOM + room - (floor - TILE_FLOOR.roundToPx())).coerceAtLeast(0)))
+                (ROOM + room - (floor - least.roundToPx())).coerceAtLeast(0)))
             val tile = (room - hero.height).coerceAtMost(TILE_HEIGHT.roundToPx()).coerceAtLeast(floor)
             val pair = modes.measure(Constraints.fixed(constraints.maxWidth, tile))
             val height = maxOf(screen, head.height + hero.height + tile + slider.height + row.height + 4 * gap)
@@ -189,6 +208,7 @@ internal fun HomeScreen(engine: Engine, store: ProgressStore, date: LocalDate, p
 
 private val TILE_HEIGHT = 168.dp
 private val TILE_FLOOR = 136.dp
+private val TILE_LOW = 72.dp
 // Added to a height limit so that a card larger than its share is still measured in full.
 private const val ROOM = 10_000
 
@@ -198,7 +218,8 @@ private fun Modifier.tileEnter(entrance: Animatable<Float, *>, delay: Float) = g
 }
 
 @Composable
-private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List<String>, preview: Dp?, p: Palette, dark: Boolean,
+private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List<String>, preview: Dp?, tight: Boolean, cramped: Boolean, fill: Boolean,
+                      p: Palette, dark: Boolean,
                       replay: (Int) -> Boolean, picker: @Composable (DayColors, Boolean) -> Unit, play: () -> Unit) {
     val ink = if (dark) p.ink else p.onAccent
     val surface = if (dark) lerp(p.surface, p.accent, .19f) else p.accent
@@ -217,10 +238,10 @@ private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List
     val note = stringResource(R.string.replay_note).replaceFirstChar(Char::lowercase)
     val names = (0..6).map { weekday(it, DateTextStyle.FULL_STANDALONE) }
     val longest = names.maxBy { it.length } + " · " + note
-    val oneLine = LocalDensity.current.fontScale <= 1f
+    val oneLine = LocalDensity.current.fontScale <= 1f || tight
     val line: @Composable (String, Modifier) -> Unit = { text, modifier ->
         Label(text, 15, ink.copy(alpha = .87f), modifier, multiline = !oneLine,
-            autoSize = if (oneLine) TextAutoSize.StepBased(11.sp, 15.sp) else null)
+            autoSize = if (oneLine) TextAutoSize.StepBased(if (tight) 8.sp else 11.sp, 15.sp) else null)
     }
     Layout({
         val side = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
@@ -229,8 +250,9 @@ private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List
                 val number = stringResource(R.string.daily_number, shown + 1)
                 Box {
                     // Holds the line's height at full size, so a shrunk number moves nothing below it.
-                    Label(number, 34, ink, Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {}, bold = true)
-                    Label(number, 34, ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, 34.sp))
+                    val size = if (cramped) 23 else if (tight) 26 else 34
+                    Label(number, size, ink, Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {}, bold = true)
+                    Label(number, size, ink, bold = true, autoSize = TextAutoSize.StepBased(16.sp, size.sp))
                 }
                 val name = weekday(shown, DateTextStyle.FULL_STANDALONE)
                 Box {
@@ -270,7 +292,7 @@ private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List
             val room = maxWidth - DAY_SIZE * 3 - 8.dp - 6.dp
             val beside = !oneRow && with(LocalDensity.current) { widest <= room.roundToPx() }
             val pill: @Composable (Modifier) -> Unit = { modifier ->
-                val limit = if (beside) room else maxWidth
+                val limit = if (beside) room else if (cramped) maxWidth * .6f else maxWidth
                 Box(modifier.padding(end = 6.dp).widthIn(max = limit)
                     .menuClick("daily", onClick = play).background(ink, CircleShape)
                     .semantics { contentDescription = description }.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -287,16 +309,31 @@ private fun DailyCard(day: Int, data: DailyPreview?, status: String, times: List
             if (beside) Box(Modifier.fillMaxWidth()) {
                 picker(colors, oneRow)
                 pill(Modifier.align(Alignment.BottomEnd))
-            } else Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            } else Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(if (cramped) 4.dp else 8.dp)) {
                 picker(colors, oneRow)
                 pill(Modifier.align(Alignment.End))
             }
         }
-    }, Modifier.fillMaxWidth().pressScale(interaction, taps).background(surface, RoundedCornerShape(28.dp)).padding(vertical = 20.dp)) { (title, grid, bottom), constraints ->
+    }, Modifier.fillMaxWidth().pressScale(interaction, taps).background(surface, RoundedCornerShape(28.dp))
+        .padding(vertical = if (cramped) 6.dp else if (tight) 8.dp else 20.dp)) { (title, grid, bottom), constraints ->
         val free = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
         val top = title.measure(free)
         val low = bottom.measure(free)
-        val height = preview?.roundToPx() ?: run {
+        // No room for a silhouette of its own: it stands beside the button, when that has a row to itself.
+        val left = constraints.maxHeight - top.height - low.height
+        if (cramped && low.height > (DAY_SIZE * 2).roundToPx() && (!fill || left < 48.dp.roundToPx())) {
+            val side = grid.measure(Constraints.fixed((constraints.maxWidth * .4f).toInt(), 48.dp.roundToPx()))
+            return@Layout layout(constraints.maxWidth, top.height + low.height) {
+                top.placeRelative(0, 0)
+                low.placeRelative(0, top.height)
+                side.placeRelative(0, top.height + low.height - side.height)
+            }
+        }
+        val height = preview?.roundToPx() ?: if (fill) left.coerceAtLeast(0) else if (tight) {
+            // The silhouette has what the tiles can give up.
+            (constraints.maxHeight - ROOM - top.height - low.height - TILE_LOW.roundToPx())
+                .coerceIn(32.dp.roundToPx(), 164.dp.roundToPx())
+        } else run {
             // Full tiles first; below 110 dp the tiles give way, then the silhouette again.
             val left = constraints.maxHeight - ROOM - top.height - low.height
             (left - TILE_HEIGHT.roundToPx()).coerceAtLeast(minOf(110.dp.roundToPx(), left - TILE_FLOOR.roundToPx()))
@@ -388,41 +425,55 @@ internal fun DrawScope.drawGridPreview(
 
 @Composable
 private fun ModeTile(name: String, label: Int, detail: String?, p: Palette, dark: Boolean, modifier: Modifier,
-                     open: () -> Unit) {
-    Column(modifier.fillMaxHeight().menuClick("mode:$name", onClick = open)
-        .background(p.tileSurface(dark), RoundedCornerShape(26.dp)).padding(horizontal = 14.dp, vertical = 16.dp)) {
+                     low: Boolean, short: Boolean, open: () -> Unit) {
+    val glyph = p.tileGlyph(dark)
+    val words: @Composable (Modifier) -> Unit = { placed ->
+        Column(placed) {
+            // Every mode name is at most two words; a third line would count in the tile's intrinsic height.
+            // In a tile of a set height the detail keeps its line and the name gives way.
+            Label(stringResource(label), 20, p.ink, if (short) Modifier.weight(1f, fill = false) else Modifier,
+                bold = true, multiline = true, autoSize = WholeWords(20), maxLines = 2)
+            Crossfade(detail, animationSpec = tween(145)) {
+                if (it != null) Label(it, 13, p.tileDetail, multiline = true, autoSize = WholeWords(13),
+                    maxLines = if (low) 1 else Int.MAX_VALUE)
+            }
+        }
+    }
+    val surface = modifier.fillMaxHeight().menuClick("mode:$name", onClick = open)
+        .background(p.tileSurface(dark), RoundedCornerShape(26.dp))
+    if (low) Row(surface.padding(horizontal = 10.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically) {
+        HomeGlyph(name, glyph, Modifier.size(28.dp))
+        words(Modifier.weight(1f))
+    } else Column(surface.padding(horizontal = 14.dp, vertical = 16.dp)) {
         // A tight tile gives up glyph size, never its words.
-        val glyph = p.tileGlyph(dark)
         Spacer(Modifier.weight(1f).width(60.dp).heightIn(min = 32.dp).drawBehind {
             val side = minOf(size.width, size.height)
             inset(0f, 0f, size.width - side, size.height - side) { drawGlyph(name, glyph) }
         })
-        Column(Modifier.padding(top = 8.dp)) {
-            // Every mode name is at most two words; a third line would count in the tile's intrinsic height.
-            Label(stringResource(label), 20, p.ink, bold = true, multiline = true, autoSize = WholeWords(20), maxLines = 2)
-            Crossfade(detail, animationSpec = tween(145)) {
-                if (it != null) Label(it, 13, p.tileDetail, multiline = true, autoSize = WholeWords(13))
-            }
-        }
+        words(Modifier.padding(top = 8.dp))
     }
 }
 
 @Composable
-private fun Utilities(p: Palette, modifier: Modifier, open: (String) -> Unit) {
+private fun Utilities(p: Palette, modifier: Modifier, oneRow: Boolean, open: (String) -> Unit) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val columns = if (maxWidth >= 260.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) 4 else 2
+        // Four labels side by side keep one size between them.
+        val size = if (oneRow) (12 / LocalDensity.current.fontScale).toInt().coerceAtMost(12) else 12
+        val columns = if (oneRow || maxWidth >= 260.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) 4 else 2
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (row in listOf("custom" to R.string.custom_grid, "archive" to R.string.archive,
                 "stats" to R.string.stats, "settings" to R.string.settings).chunked(columns)) {
                 Row(Modifier.fillMaxWidth()) {
                     for ((name, label) in row) {
                         Column(Modifier.weight(1f).menuClick(name) { open(name) },
-                            Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+                            Arrangement.spacedBy(if (oneRow) 3.dp else 6.dp), Alignment.CenterHorizontally) {
                             Box(Modifier.size(50.dp).background(p.surface, CircleShape), contentAlignment = Alignment.Center) {
                                 HomeGlyph(name, p.ink, Modifier.size(24.dp))
                             }
                             Label(stringResource(label), 12, p.ink, bold = true, multiline = true,
-                                autoSize = WholeWords(12), textAlign = TextAlign.Center)
+                                autoSize = WholeWords(size), textAlign = TextAlign.Center,
+                                maxLines = if (oneRow) 1 else Int.MAX_VALUE)
                         }
                     }
                 }
@@ -436,13 +487,16 @@ internal data class WholeWords(val max: Int) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         for (size in max downTo 7) {
             val layout = performLayout(constraints, text, size.sp)
-            if (!layout.hasVisualOverflow && (1 until layout.lineCount).none { line ->
-                    val at = layout.getLineStart(line)
-                    text[at - 1].isLetterOrDigit() && text[at].isLetterOrDigit()
-                }) return size.sp
+            if (!layout.hasVisualOverflow && !layout.breaksWord()) return size.sp
         }
         return 6.sp
     }
+}
+
+internal fun TextLayoutResult.breaksWord() = (1 until lineCount).any { line ->
+    val at = getLineStart(line)
+    val text = layoutInput.text
+    text[at - 1].isLetterOrDigit() && text[at].isLetterOrDigit()
 }
 
 @Composable
@@ -456,6 +510,12 @@ internal fun DrawScope.drawGlyph(name: String, ink: Color) {
         when (name) {
             // Five round drops joined by necks into one W.
             "mark" -> drawPath(wordmarkPath, ink)
+            // A phone standing upright with a padlock on its screen.
+            "lockPortrait" -> {
+                drawRoundRect(ink, Offset(5.5f, 2f), Size(13f, 20f), CornerRadius(3f), style = line)
+                drawRoundRect(ink, Offset(8.5f, 11.5f), Size(7f, 5.5f), CornerRadius(1.2f))
+                drawArc(ink, 180f, 180f, false, Offset(9.8f, 8.5f), Size(4.4f, 5.5f), style = line)
+            }
             "endless" -> drawPath(Path().apply {
                 moveTo(12f, 12f)
                 cubicTo(9.5f, 8.8f, 8.2f, 7.8f, 6.3f, 7.8f); cubicTo(3.9f, 7.8f, 2f, 9.7f, 2f, 12f)

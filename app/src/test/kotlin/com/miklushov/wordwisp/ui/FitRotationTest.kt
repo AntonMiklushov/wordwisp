@@ -32,7 +32,8 @@ class FitRotationTest {
 
     private fun lock(language: String, label: String) {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("wordwisp", 0)
-        check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language).commit())
+        check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language)
+            .putBoolean("yo", false).commit())
         runEmptyComposeUiTest {
             fun await(tag: String) =
                 waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis = 10000, useUnmergedTree = true)
@@ -52,8 +53,11 @@ class FitRotationTest {
                 openSettings()
                 scenario.verify(false)
                 tile().assertIsDisplayed().assertHasClickAction().assertIsOff()
-                assertEquals("Tile size differs", onNodeWithTag("setting:sound").fetchSemanticsNode().size,
-                    tile().fetchSemanticsNode().size)
+                val sound = onNodeWithTag("setting:sound").fetchSemanticsNode().size
+                val lock = tile().fetchSemanticsNode().size
+                // Two columns share an odd width, so one of them is a pixel wider.
+                assertTrue("Tile size differs $sound $lock",
+                    sound.height == lock.height && kotlin.math.abs(sound.width - lock.width) <= 1)
                 tile().performClick()
                 waitForIdle()
                 scenario.verify(true)

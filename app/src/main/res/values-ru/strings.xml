@@ -57,6 +57,7 @@
     <string name="tap_mode">Ввод касаниями</string>
     <string name="sound">Звук</string>
     <string name="haptics">Виброотклик</string>
+    <string name="lock_portrait">Только вертикально</string>
     <string name="theme">Тема</string>
     <string name="theme_system">Системная</string>
     <string name="theme_light">Светлая</string>

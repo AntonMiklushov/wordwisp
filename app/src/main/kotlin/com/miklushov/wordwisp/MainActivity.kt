@@ -1,6 +1,8 @@
 package com.miklushov.wordwisp
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.SharedPreferences
 import android.content.res.AssetManager
 import android.icu.util.Calendar
@@ -38,6 +40,7 @@ class MainActivity : ComponentActivity() {
         val state = savedInstanceState?.takeIf { it.getInt(GENERATOR_KEY) == GEN_VERSION }
         super.onCreate(state)
         enableEdgeToEdge()
+        lockPortrait(prefs.getBoolean(LOCK_KEY, false))
         volumeControlStream = AudioManager.STREAM_MUSIC
         val app = applicationContext
         val bloomPrefs = bloomPreferences(prefs)
@@ -64,6 +67,10 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+internal fun Activity.lockPortrait(on: Boolean) {
+    requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 }
 
 internal fun wallTimeMillis() = Calendar.getInstance().timeInMillis
@@ -96,6 +103,7 @@ private const val DIFFICULTY_KEY = "difficulty"
 internal const val PROGRESS_PREFS = "wordwisp"
 internal const val ENDLESS_SALT_KEY = "endless-salt"
 private const val CHAOS_KEY = "chaos"
+internal const val LOCK_KEY = "lock-portrait"
 private const val YO_KEY = "yo"
 private const val SESSION_GENERATION = "session-generation"
 private const val GENERATOR_KEY = "generator"
@@ -351,7 +359,8 @@ internal class ProgressStore(
     }
 
     fun settings() = GameSettings(prefs.getBoolean("tapMode", false), prefs.getBoolean("sound", true),
-        prefs.getBoolean("haptics", true), prefs.getString("theme", "system") ?: "system", chaos())
+        prefs.getBoolean("haptics", true), prefs.getString("theme", "system") ?: "system", chaos(),
+        prefs.getBoolean(LOCK_KEY, false))
 
     /** Chaotic mode: the chaos words may appear on Endless, Custom and Bloom boards. */
     fun chaos() = BuildConfig.CHAOS && prefs.getBoolean(CHAOS_KEY, false)
@@ -373,7 +382,7 @@ internal class ProgressStore(
 
     fun saveSettings(settings: GameSettings) = prefs.edit().putBoolean("tapMode", settings.tapMode)
         .putBoolean("sound", settings.sound).putBoolean("haptics", settings.haptics)
-        .putString("theme", settings.theme)
+        .putString("theme", settings.theme).putBoolean(LOCK_KEY, settings.lockPortrait)
         // A build without chaos keeps the stored switch for one that has it.
         .apply { if (BuildConfig.CHAOS) putBoolean(CHAOS_KEY, settings.chaos) }.apply()
 

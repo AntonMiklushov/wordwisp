@@ -146,7 +146,7 @@ class F42UiOracleTest {
             val actions = nodes.filterNot { it.isInteractiveContent(screen.route) }
             if (screen.route == "bloom") {
                 val mislabeled = actions.filter { it.tag?.startsWith("unfound-word") == true }
-                for (node in mislabeled) failures += "${node.tag} is a screen action outside the scrolling Bloom panel"
+                for (node in mislabeled) failures += "${node.tag} is a screen action outside the Bloom result pages"
                 val actionTop = actions.minOfOrNull { it.positionInWindow.y }
                 val heading = onAllNodes(hasText("Not found"), useUnmergedTree = true)
                     .fetchSemanticsNodes().singleOrNull()
@@ -157,7 +157,7 @@ class F42UiOracleTest {
                         failures += "Unfound panel ends at y=${panel.bottom} and overlaps the action row starting at y=$actionTop"
                     }
                     if (viewport == null || viewport.bottom > actionTop) {
-                        failures += "Unfound panel scroll viewport must end above the action row: $viewport vs y=$actionTop"
+                        failures += "Unfound panel page must end above the action row: $viewport vs y=$actionTop"
                     }
                 }
             }
@@ -208,7 +208,7 @@ class F42UiOracleTest {
 
     private fun SemanticsNode.bloomScrollAncestor() = generateSequence(parent) { it.parent }
         .takeWhile { it.tag != "bloom-result" }
-        .firstOrNull { SemanticsProperties.VerticalScrollAxisRange in it.config }
+        .firstOrNull { SemanticsProperties.HorizontalScrollAxisRange in it.config }
 
     @Test
     @Config(qualifiers = "en-rUS-w390dp-h2200dp-port-notnight-mdpi")

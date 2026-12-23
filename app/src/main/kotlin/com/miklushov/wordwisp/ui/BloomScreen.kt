@@ -370,31 +370,48 @@ private fun BloomContent(
         Page("bloom-result", p, stringResource(R.string.bloom) + " · " + run.tier.title(), dismiss, Modifier.align(Alignment.TopCenter).graphicsLayer {
             alpha = (entrance.value * 3f).coerceAtMost(1f)
             translationY = 24.dp.toPx() * (1f - alpha)
-        }, tiles = {
+        }, scroll = largeFont, tiles = {
             ShareMenu(p, stringResource(R.string.bloom_share, run.score, stage, words), main = false)
             ActionTile("bloom-again", "restart", stringResource(R.string.bloom_again), p, main = true, onClick = again)
         }) {
             val scores = remember(run) { store.bloomScores(run.tier) }
-            Label((run.score * entrance.value.phase(0, 0f)).roundToInt().toString(), 30, p.ink, Modifier.testTag("score"), bold = true)
-            Label(stringResource(R.string.bloom_best, scores.firstOrNull()?.score ?: run.score), 18, p.muted, Modifier.testTag("best"))
-            if (save.personalBest) {
-                LaunchedEffect(run.seed) { feedback(Beat.Best, 0) }
-                val pop = eventMotion(run.seed, .7f, 1f, spring(.48f, 430f))
-                Label(stringResource(R.string.bloom_personal_best), 20, p.strong, Modifier.graphicsLayer { uniformScale(pop.value) }, bold = true)
+            val date = remember(end) { Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault()).toLocalDate() }
+            if (save.personalBest) LaunchedEffect(run.seed) { feedback(Beat.Best, 0) }
+            val pop = eventMotion(run.seed, .7f, 1f, spring(.48f, 430f))
+            val points: @Composable () -> Unit = {
+                Label((run.score * entrance.value.phase(0, 0f)).roundToInt().toString(), 30, p.ink, Modifier.testTag("score"), bold = true)
+                Label(stringResource(R.string.bloom_best, scores.firstOrNull()?.score ?: run.score), 18, p.muted, Modifier.testTag("best"))
+                if (save.personalBest) Label(stringResource(R.string.bloom_personal_best), 20, p.strong,
+                    Modifier.graphicsLayer { uniformScale(pop.value) }, bold = true)
+                Label(stage, 17, p.ink, Modifier.testTag("stage"))
             }
-            Label(stage, 17, p.ink, Modifier.testTag("stage"))
-            Label(words, 17, p.ink)
-            Label(stringResource(R.string.bloom_longest, run.longest.uppercase().ifEmpty { "–" }), 17, p.ink, multiline = true)
-            Label(stringResource(R.string.bloom_best_flow, (run.bestFlow * 100).roundToInt()), 17, p.ink)
-            val seconds = ((end - run.startedAt) / 1000).coerceAtLeast(0)
-            Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
-            if (unfound.isNotEmpty()) BonusWords(unfound, p, Modifier.fillMaxWidth(), scroll = false,
-                wordTag = "unfound-word", title = R.string.bloom_not_found) {
-                feedback(definitions.show(listOf(it)), 0)
+            val details: @Composable () -> Unit = {
+                Label(words, 17, p.ink)
+                Label(stringResource(R.string.bloom_longest, run.longest.uppercase().ifEmpty { "–" }), 17, p.ink, multiline = true)
+                Label(stringResource(R.string.bloom_best_flow, (run.bestFlow * 100).roundToInt()), 17, p.ink)
+                val seconds = ((end - run.startedAt) / 1000).coerceAtLeast(0)
+                Label(stringResource(R.string.bloom_time, seconds.minutesSeconds()), 17, p.ink)
             }
-            if (scores.isNotEmpty()) {
-                val date = remember(end) { Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault()).toLocalDate() }
-                BloomHistoryChart(scores, p, entrance, current = BloomScore(run.score, date.toString()))
+            PagedBlocks(p, 8.dp) { width, limit ->
+                val panels = if (unfound.isEmpty()) emptyList() else wordPanels(unfound, R.string.bloom_not_found, width, limit)
+                val dates = bloomDates(scores, BloomScore(run.score, date.toString()))
+                val dateParts = dates.parts(width, limit)
+                buildList<@Composable () -> Unit> {
+                    val gap = Arrangement.spacedBy(8.dp)
+                    // A wide, short page has two columns, read left then right.
+                    if (width > maxOf(limit, 400.dp)) add { Row(horizontalArrangement = gap) {
+                        Column(Modifier.weight(1f), gap) { points() }
+                        Column(Modifier.weight(1f), gap) { details() }
+                    } } else for (part in listOf(points, details)) add { Column(verticalArrangement = gap) { part() } }
+                    for (panel in panels) add {
+                        BonusWords(panel, p, Modifier.fillMaxWidth(), scroll = false, wordTag = "unfound-word",
+                            title = R.string.bloom_not_found) { feedback(definitions.show(listOf(it)), 0) }
+                    }
+                    if (scores.isNotEmpty()) {
+                        add { BloomHistoryChart(scores, p, entrance, dates = dates, apart = dateParts.isNotEmpty()) }
+                        for (part in dateParts) add { dates.Panel(part, p) }
+                    }
+                }
             }
         }
         if (exiting) TouchShield()

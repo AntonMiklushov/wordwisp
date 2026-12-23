@@ -86,12 +86,16 @@ internal fun ActionTile(
     // The tagged node is the label itself; the icon is drawn into room left beside it.
     val surface = Modifier.layoutId(TileSlot(if (main) 1.7f else 1f)).menuClick(tag, enabled, beat, onClick)
         .background(if (highlighted) p.accent else p.tileSurface(dark), tileShape).then(semantics)
-    val placed = if (line) surface.heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 6.dp)
-        .wrapContentSize(Alignment.Center).drawBehind { icon(name = icon, glyph, 24.dp.toPx(), (size.height - 24.dp.toPx()) / 2) }
-        .padding(start = 32.dp)
-    else surface.heightIn(min = 92.dp).padding(12.dp)
-        .drawBehind { icon(name = icon, glyph, 28.dp.toPx(), 0f) }
-        .padding(top = 36.dp).wrapContentSize(Alignment.BottomStart)
+    // A cramped window leaves the tiles less air.
+    val cramped = crampedWindow
+    val edge = if (cramped) 8.dp else 12.dp
+    val side = if (cramped) 22.dp else if (line) 24.dp else 28.dp
+    val placed = if (line) surface.heightIn(min = 56.dp).padding(horizontal = edge, vertical = 6.dp)
+        .wrapContentSize(Alignment.Center).drawBehind { icon(name = icon, glyph, side.toPx(), (size.height - side.toPx()) / 2) }
+        .padding(start = side + edge * 2 / 3)
+    else surface.heightIn(min = if (cramped) 72.dp else 92.dp).padding(edge)
+        .drawBehind { icon(name = icon, glyph, side.toPx(), 0f) }
+        .padding(top = side + edge * 2 / 3).wrapContentSize(Alignment.BottomStart)
     Label(text, if (line) 16 else 15, ink, placed, bold = true, multiline = true)
 }
 

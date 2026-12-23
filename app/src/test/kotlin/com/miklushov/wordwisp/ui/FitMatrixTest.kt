@@ -1,14 +1,17 @@
 package com.miklushov.wordwisp.ui
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.core.view.WindowCompat
 import com.miklushov.wordwisp.*
 import com.miklushov.wordwisp.engine.*
+import java.io.File
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -18,10 +21,37 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
 
+// One class per part of the matrix, so that test JVMs can share it.
+class FitSmallPhoneTest : FitMatrix() {
+    @Test fun fits() = matrix(listOf(320 to 533), scales = listOf(1f))
+}
+
+class FitPortraitSmallTest : FitMatrix() {
+    @Test fun fits() = matrix(listOf(320 to 533), scales = listOf(1.3f))
+    @Test fun fitsEveryScaleAndTheme() = matrix(listOf(360 to 640), themes = listOf("light", "dark"), scales = listOf(.85f, 1f, 1.15f, 1.3f))
+}
+
+class FitPortraitTest : FitMatrix() {
+    @Test fun fits() = matrix(listOf(393 to 873, 411 to 914, 600 to 960, 800 to 1280))
+}
+
+class FitLandscapeSmallTest : FitMatrix() {
+    @Test fun fits() = matrix(listOf(533 to 320))
+    @Test fun fitsEveryScaleAndTheme() = matrix(listOf(640 to 360), themes = listOf("light", "dark"), scales = listOf(.85f, 1f, 1.15f, 1.3f))
+}
+
+class FitLandscapeTest : FitMatrix() {
+    @Test fun fits() = matrix(listOf(873 to 393, 914 to 411, 960 to 600, 1280 to 800))
+}
+
+class FitLargeFontTest : FitMatrix() {
+    @Test fun scrollsToEverything() = matrix(listOf(320 to 533), scales = listOf(1.5f, 1.8f, 2f))
+}
+
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class FitMatrixTest {
+abstract class FitMatrix {
     private val context get() = RuntimeEnvironment.getApplication()
     private val languages = listOf("en", "ru")
     private val engines by lazy { languages.associateWith(context.assets::readEngine) }
@@ -30,6 +60,9 @@ class FitMatrixTest {
     private val fixtures = mutableMapOf<String, F52ResultLayoutOracleTest.Fixture>()
     private val wall = 1796256000000L
     private val beats = mutableListOf<Beat>()
+    // For work on one surface: -Dwordwisp.fit=<regex on the case id> in the test JVM. Unset: every case.
+    private val only = System.getProperty("wordwisp.fit")?.toRegex()
+    private var depth = 0
 
     // Review #2. Maximize occupied cells over a reproducible sample, and unfound words over 40 stages.
     private val boards by lazy { languages.associateWith { language ->
@@ -61,28 +94,10 @@ class FitMatrixTest {
         }
     } }
 
-    @Test fun smallPhone() {
-        window(320, 533, 1f, "light")
-        report()
-    }
-
-    @Test fun portraitWindows() = matrix(landscape = false)
-
-    @Test fun landscapeWindows() = matrix(landscape = true)
-
-    @Test fun largeFonts() {
-        for (scale in listOf(1.5f, 1.8f, 2f)) window(320, 533, scale, "light")
-        report()
-    }
-
-    private fun matrix(landscape: Boolean) {
-        for ((a, b) in listOf(320 to 533, 360 to 640, 393 to 873, 411 to 914, 600 to 960, 800 to 1280)) {
-            val (w, h) = if (landscape) b to a else a to b
-            for (theme in if (a == 360) listOf("light", "dark") else listOf("light"))
-                for (scale in if (a == 360) listOf(.85f, 1f, 1.15f, 1.3f) else listOf(1f, 1.3f))
-                    if (w != 320 || scale != 1f) window(w, h, scale, theme)
-        }
-        report()
+    protected fun matrix(windows: List<Pair<Int, Int>>, themes: List<String> = listOf("light"),
+                         scales: List<Float> = listOf(1f, 1.3f)) {
+        for ((w, h) in windows) for (theme in themes) for (scale in scales) window(w, h, scale, theme)
+        assertTrue(failures.take(8).joinToString("\n"), failures.isEmpty())
     }
 
     private fun ComposeUiTest.reachDays(days: Int) {
@@ -106,8 +121,6 @@ class FitMatrixTest {
             assertTrue("Unreachable " + expected[before], seen.size > before)
         }
     }
-
-    private fun report() = assertTrue(failures.take(8).joinToString("\n"), failures.isEmpty())
 
     private fun window(w: Int, h: Int, scale: Float, theme: String) {
         val qualifiers = RuntimeEnvironment.getQualifiers()
@@ -138,6 +151,17 @@ class FitMatrixTest {
                     val engine = engines.getValue(language)
                     fun verify(name: String, body: () -> Unit) {
                         val id = "$w/$h/$scale/$theme/$language/$name"
+                        if (depth == 0 && only?.containsMatchIn(id) == false) return
+                        depth++
+                        // Screenshots of every checked page: -Dwordwisp.fitShots=<folder> in the test JVM.
+                        var page = 0
+                        onFit = System.getProperty("wordwisp.fitShots")?.let { folder -> {
+                            val file = File(folder, id.replace('/', '-') + (if (page++ > 0) "-$page" else "") + ".png")
+                            file.outputStream().use { out ->
+                                onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+                                    .compress(Bitmap.CompressFormat.PNG, 100, out)
+                            }
+                        } }
                         try {
                             watchdog(id) { body() }
                             println("GREEN $id")
@@ -146,6 +170,8 @@ class FitMatrixTest {
                             val error = "$id " + e.toString().lineSequence().first().take(225)
                             failures += error
                             println("RED $error")
+                        } finally {
+                            depth--
                         }
                     }
                     fun show(content: @Composable () -> Unit) = runOnIdle { screen = content }
@@ -164,6 +190,13 @@ class FitMatrixTest {
                         await(target)
                     }
                     fun fit() = checkFit(large)
+                    /** Fits every page and finds [tags] on them. */
+                    fun sweep(tags: List<String>): List<Pair<String, String>> {
+                        if (large) return emptyList<Pair<String, String>>().also { fit() }
+                        val seen = sweepPages(beats)
+                        assertEquals("On no page", emptyList<String>(), tags - seen.map { it.first }.toSet())
+                        return seen
+                    }
                     fun sideBySide(name: String) {
                         if (w > h) verify("landscape-$name") {
                             val wheel = tag("wheel").fetchSemanticsNode().boundsInRoot
@@ -196,7 +229,15 @@ class FitMatrixTest {
                                     }
                                 }
                             }
-                            fit()
+                            when (page) {
+                                "settings" -> sweep(listOf("tapMode", "sound", "haptics", "theme", "language", "chaos",
+                                    "lockPortrait", "howto").map { "setting:$it" } + listOf("about", "licences"))
+                                "stats" -> sweep((372..400).map { "stats-cal:${dailyDate(it)}" } +
+                                    listOf("played", "completed").map { "stats-tile:$it" } + "stats-bloom-best" +
+                                    listOf("time", "endless", "bloom").map { "stats-chart:$it" } +
+                                    Tier.entries.map { "stats-bar:endless:$it" })
+                                else -> fit()
+                            }
                         }
                     }
                     verify("custom-errors") {
@@ -269,14 +310,23 @@ class FitMatrixTest {
                         open("bloom", if (ended) "bloom-result" else "hp") {
                             val start = runs.getValue(language)
                             val run = if (ended) start.advance(wall + 300000) else start
-                            runBlocking { saveBloom(BloomSave(run, Stamp(run.at, 0, null)), false, null) }
+                            runBlocking {
+                                // Nine more finished runs: the chart under the result is at its largest.
+                                if (ended) repeat(9) { i ->
+                                    val old = run.copy(score = 1000 + i, ended = wall + i * 86400000L)
+                                    saveBloom(BloomSave(old, Stamp(wall, 0, null)), true, null)
+                                }
+                                saveBloom(BloomSave(run, Stamp(run.at, 0, null)), ended, null)
+                            }
                         }
                         if (!ended) sideBySide("bloom")
-                        else if (!large) verify("paging-unfound") {
+                        else if (!large) {
                             val run = runs.getValue(language)
                             val expected = run.stage.words.filterIndexed { i, _ -> i !in run.solved }
                                 .sortedWith(compareBy({ it.r }, { it.c })).map { it.word.uppercase() }
-                            checkPages(expected, "unfound-word", beats = beats)
+                            val seen = sweep(listOf("score", "best", "stage", "stats-chart:bloom") + (0..9).map { "bloom-top:$it" })
+                            assertEquals(expected, seen.filter { it.first == "unfound-word" }.map { it.second })
+                            return@verify
                         }
                         fit()
                     }
