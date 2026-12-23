@@ -1,0 +1,2 @@
+• In Bloom, a hint now opens a letter on every stage. Before, the game refused it once you moved on to the next stage.
+• The health bar no longer has a stray corner on the left.
