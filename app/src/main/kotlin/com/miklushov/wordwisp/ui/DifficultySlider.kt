@@ -1,8 +1,13 @@
 package com.miklushov.wordwisp.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -34,7 +39,8 @@ import kotlinx.coroutines.launch
 // The first and last stops sit this far inside the track.
 private val stopInset = 24.dp
 
-/** [position] runs from 0 to 3 and gives the whole app its hue; it follows the finger and rests on [tier]. */
+/** [position] runs from 0 to 3 and gives the whole app its hue; it follows the finger and rests on [tier].
+ *  [choose] runs as soon as another stop is the nearest, before the finger lifts. */
 @Composable
 internal fun DifficultySlider(
     tier: Tier, position: Animatable<Float, AnimationVector1D>, p: Palette, dark: Boolean, modifier: Modifier,
@@ -45,7 +51,7 @@ internal fun DifficultySlider(
     val chosen by rememberUpdatedState(tier)
     val save by rememberUpdatedState(choose)
     val last = Tier.entries.lastIndex
-    // The stop under the finger, or the chosen one.
+    // The last stop landed on; it is chosen, and unlike [tier] never waits for a recomposition.
     val under = remember { intArrayOf(tier.ordinal) }
 
     fun cross(stop: Int) {
@@ -53,11 +59,11 @@ internal fun DifficultySlider(
         if (under[0] != stop) {
             under[0] = stop
             feedback(Beat.Select, stop)
+            save(Tier.entries[stop])
         }
     }
     fun settle(stop: Int) {
         cross(stop)
-        if (Tier.entries[stop] != chosen) save(Tier.entries[stop])
         scope.launch {
             if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) position.snapTo(stop.toFloat())
             else position.animateTo(stop.toFloat(), spring(.62f, 420f))
@@ -86,13 +92,19 @@ internal fun DifficultySlider(
         detectHorizontalDragGestures(
             onDragStart = { follow(it.x) },
             onDragEnd = { settle(finger.roundToInt()) },
-            onDragCancel = { settle(chosen.ordinal) },
+            onDragCancel = { settle(under[0]) },
         ) { change, _ -> follow(change.position.x) }
     }, Arrangement.spacedBy(4.dp)) {
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically) {
             Label(caption, 14, p.muted, multiline = true, autoSize = WholeWords(14))
-            Label(name, 22, p.ink, bold = true, multiline = true, autoSize = WholeWords(22))
+            // Only the new name takes up space, so it stands in its final place while the old one fades.
+            AnimatedContent(name, transitionSpec = { fadeIn(tween(145)) togetherWith fadeOut(tween(145)) using null },
+                contentAlignment = Alignment.CenterEnd, label = "tier") { shown ->
+                Label(shown, 22, p.ink, if (shown == name) Modifier
+                    else Modifier.size(0.dp).wrapContentSize(Alignment.CenterEnd, unbounded = true),
+                    bold = true, multiline = true, autoSize = WholeWords(22))
+            }
         }
         Canvas(Modifier.fillMaxWidth().height(56.dp)) {
             val inset = stopInset.toPx()
