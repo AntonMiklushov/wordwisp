@@ -48,8 +48,10 @@ class F138SettledTraversalTest {
             if (grouped.value) Arriving(Unit) { page() } else page()
         }
 
-        val tags = listOf("tapMode", "sound", "haptics", "theme", "language", "chaos", "howto")
+        val tags = listOf("tapMode", "sound", "haptics", "theme", "language", "chaos", "lockPortrait", "howto")
             .map { "setting:$it" } + listOf("about", "licences", "home")
+        // TalkBack also stops at the volume knob, right after its tile.
+        val stops = tags.flatMap { if (it == "setting:sound") listOf(it, "setting:volume") else listOf(it) }
         fun keyboardOrder(): List<String?> {
             val first = onNodeWithTag(tags.first()).fetchSemanticsNode()
             val view = (first.root as ViewRootForTest).view
@@ -69,7 +71,7 @@ class F138SettledTraversalTest {
             }
         }
         fun accessibilitySuccessors(): List<String?> {
-            val nodes = tags.associateWith { onNodeWithTag(it).fetchSemanticsNode() }
+            val nodes = stops.associateWith { onNodeWithTag(it).fetchSemanticsNode() }
             val tagsById = nodes.entries.associate { (tag, node) -> node.id to tag }
             val view = (nodes.values.first().root as ViewRootForTest).view
             return runOnIdle {
@@ -86,7 +88,7 @@ class F138SettledTraversalTest {
         val beforeKeyboard = keyboardOrder()
         val beforeAccessibility = accessibilitySuccessors()
         assertEquals(tags, beforeKeyboard)
-        assertEquals(tags.drop(1) + listOf(null), beforeAccessibility)
+        assertEquals(stops.drop(1) + listOf(null), beforeAccessibility)
         runOnIdle { grouped.value = true }
         waitForIdle()
         assertEquals("Tab order changes inside the settled focus group", beforeKeyboard, keyboardOrder())

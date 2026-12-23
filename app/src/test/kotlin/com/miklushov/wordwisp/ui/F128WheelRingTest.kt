@@ -167,12 +167,12 @@ class F128WheelRingTest {
             monitor.shuffleInMotion()
             motionTag("bonus words").performClick()
             monitor.frames("open bonus panel during shuffle", 15)
-            val scroll = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
-                useUnmergedTree = true).assertExists()
-            val initialScroll = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-            scroll.performTouchInput { swipeUp() }
-            monitor.frames("bonus panel scroll", 30, settled = true)
-            check(scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > initialScroll)
+            fun page() = motionTag("page-dots").fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+            check(page().startsWith("1/"))
+            onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and !hasTestTag("page-dots"),
+                useUnmergedTree = true).performTouchInput { swipeLeft() }
+            monitor.frames("bonus panel page turn", 30, settled = true)
+            check(page().startsWith("2/"))
             monitor.finish()
         }
     }

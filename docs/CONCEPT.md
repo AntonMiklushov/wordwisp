@@ -490,7 +490,8 @@ setting and has its own off switch.
 - A found word is a tick with a short ring. A solved grid is a rising run
   of such plinks.
 - A miss is a quick low-pitch triple tick, never a buzzer or a thump.
-- Sound uses the media stream and has its own switch.
+- Sound uses the media stream and has its own switch and volume.
+  The usual 60 % leaves room above for a louder game.
 - Every sound is paired with a light haptic, and the two are timed
   together.
 
@@ -556,7 +557,13 @@ small phone to a tablet, in split screen, and on foldables.
   or replays animations. The layout animates to the new size. In tabletop
   posture (half folded, hinge horizontal), the grid sits above the hinge
   and the wheel below it. Nothing interactive sits on a hinge.
-- Rotation and multi-window resizing behave the same way.
+- Rotation and multi-window resizing behave the same way. Lock portrait in
+  Settings keeps the app upright.
+- **No vertical scrolling.** Up to font scale 1.3 every screen fits its
+  window: spacing and tiles shrink first, then the rest goes to pages that
+  turn to the side, with a row of dots below or beside them (at most seven;
+  a smaller end dot means more pages that way). Only the licences scroll.
+  Above 1.3 a screen may scroll, and everything on it can be reached.
 - JVM screenshot tests cover a fixed matrix of window sizes: small phone,
   phone, phone landscape, fold cover, fold open, tabletop, split screen,
   and tablet.
@@ -618,13 +625,18 @@ Candidate metrics, to be tuned against levels the owner rates:
   Monday-first calendar for the last five weeks and a solve-time histogram.
   Endless shows levels finished by tier. Bloom shows the best score and
   up to ten top runs ordered by date. Charts animate on entry and include
-  TalkBack summaries. The Home button stays visible while the charts scroll.
+  TalkBack summaries. What does not fit the window goes to further pages;
+  the Home button stays in place.
 - **Archive:** newest-first tiles for past dailies show the puzzle number,
   short date, and whether the puzzle of the chosen difficulty is solved,
-  started, or unplayed; a corner dot marks a day solved only at another one. The grid
-  scrolls with Home pinned below it.
+  started, or unplayed; a corner dot marks a day solved only at another one. The
+  grid turns pages to the side, with Home pinned below it.
 - **Settings:** two columns of pastel tiles show tap mode, sound, haptics,
-  theme, language and chaos, and their current values, alongside How to play.
+  theme, language, chaos and Lock portrait, and their current values,
+  alongside How to play. The Sound tile holds a knob for the overall volume:
+  a finger circling it turns it two full turns from 0 to 100 %. It moves in
+  soft clicks, one per 2 %, each with a light haptic and the menu click at
+  the new volume. At 0 the sound is off. A tap on the knob is the tile's own.
   In Russian the language tile holds a small
   «Ё» switch: crossed out and grey when off, accent-filled when on. About
   and Licences sit below in smaller tiles, with Home pinned at the bottom.

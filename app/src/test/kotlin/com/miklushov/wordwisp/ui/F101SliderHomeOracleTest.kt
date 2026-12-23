@@ -379,7 +379,7 @@ class F101SliderHomeOracleTest {
                 if (abs(endless.y - bloom.y) > 1 || endless.x >= bloom.x) failures += "$window mode tiles do not share a row"
                 // Guard the utility order below the slider, including the large-text two-row layout.
                 val utilities = tags.drop(4).map(positions::getValue)
-                val columns = if (window.font >= 2f || window.width == 360 && window.font == 1.3f) 2 else 4
+                val columns = if (window.font >= 2f) 2 else 4
                 val rows = utilities.chunked(columns)
                 if (rows.any { row -> row.zipWithNext().any { (a, b) -> a.x >= b.x || abs(a.y - b.y) > 1 } } ||
                     rows.zipWithNext().any { (a, b) -> a.first().y >= b.first().y || abs(a.first().x - b.first().x) > 1 }

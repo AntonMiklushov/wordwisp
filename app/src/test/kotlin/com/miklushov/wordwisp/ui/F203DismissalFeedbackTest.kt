@@ -143,8 +143,8 @@ class F203DismissalFeedbackTest {
             // F194 Select fingerprints distinguish which of the two requests actually played.
             val expected = when {
                 leave -> emptyList()
-                expireFirst -> listOf(-1232494529)
-                else -> listOf(-1519166913)
+                expireFirst -> listOf(-106806464)
+                else -> listOf(-2113442308)
             }
             assertEquals("leave=$leave expireFirst=$expireFirst", expected, F194Trace.clips.toList())
         } finally { F194Trace.onStop = null }
@@ -242,8 +242,8 @@ class F203DismissalFeedbackTest {
             release.countDown()
         }
         blocker.get(5, SECONDS)
-        // PCM hash of Warn from the trial palette.
-        if (warn) assertEquals("Warn then dismissal Close", listOf(472363531) + close, settledClips())
+        // PCM hash of Warn from the 0.7.5 clips.
+        if (warn) assertEquals("Warn then dismissal Close", listOf(-809000791) + close, settledClips())
         else assertEquals(if (leave) "Only navigation Close" else "Only dismissal Close", close, settledClips())
     }
 

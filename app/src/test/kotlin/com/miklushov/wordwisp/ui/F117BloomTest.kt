@@ -6,6 +6,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -173,8 +176,17 @@ class F117BloomTest {
             ?.config?.get(SemanticsProperties.Text)?.single()?.text?.toInt() ?: 0
         button.performClick()
         waitForIdle()
-        val listed = onAllNodes(hasTestTag("bonus-word"), useUnmergedTree = true)
-            .fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].single().text }
+        val listed = mutableListOf<String>()
+        while (true) {
+            listed += onAllNodes(hasTestTag("bonus-word"), useUnmergedTree = true).fetchSemanticsNodes()
+                .filter { it.boundsInRoot.width > 0 }.map { it.config[SemanticsProperties.Text].single().text }
+            val (page, pages) = (onAllNodesWithTag("page-dots", true).fetchSemanticsNodes().singleOrNull()
+                ?.config?.get(SemanticsProperties.StateDescription) ?: "1/1").split('/').map(String::toInt)
+            if (page == pages) break
+            onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and
+                !hasTestTag("page-dots"), useUnmergedTree = true).performTouchInput { swipeLeft() }
+            waitForIdle()
+        }
         assertEquals(checkpoint, expected, listed.toSet())
         assertEquals(checkpoint, expected.size, listed.size)
         assertEquals(checkpoint, expected.size, count)

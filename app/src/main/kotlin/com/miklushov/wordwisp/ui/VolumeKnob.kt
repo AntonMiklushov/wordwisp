@@ -30,13 +30,16 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// Degrees clockwise from three o'clock: the dial is open at the bottom, quietest at the lower left.
+// Degrees clockwise from three o'clock. The ring is open at the bottom; the dial itself starts at the ring's lower
+// left end and makes two full turns from silence to the full volume.
 private const val FIRST = 135f
-private const val SWEEP = 270f
-private val stepAngle = SWEEP / (VOLUMES.last - VOLUMES.first)
+private const val RING = 270f
+private const val TURN = 720f / 100
+// Percent between two clicks of the dial.
+private const val STEP = 2
 
-/** The overall volume as a dial that follows a finger circling it. [turn] runs at each new step; a touch that never
- *  turns is a [tap]. */
+/** The overall volume as a dial that a finger turns by circling it, click by click. [turn] runs at each click; a touch
+ *  that never turns is a [tap]. */
 @Composable
 internal fun VolumeKnob(volume: Int, on: Boolean, side: Dp, p: Palette, dark: Boolean, modifier: Modifier,
                         tap: () -> Unit, turn: (Int) -> Unit) {
@@ -46,16 +49,16 @@ internal fun VolumeKnob(volume: Int, on: Boolean, side: Dp, p: Palette, dark: Bo
     val turned by rememberUpdatedState(turn)
     var held by remember { mutableStateOf(false) }
     val lift by animateFloatAsState(if (held) 1.08f else 1f, spring(.6f, 600f))
-    val at by animateFloatAsState((volume - VOLUMES.first) * stepAngle, spring(.7f, 900f))
+    // Stiff enough to land before the next click: the dial jerks softly from one to the next.
+    val at by animateFloatAsState(volume.toFloat(), spring(.55f, 2200f))
     val body by animateColorAsState(if (on) lerp(p.surface, p.accent, if (dark) .3f else .65f) else p.bg, tween(160))
     val mark by animateColorAsState(if (on) p.tileGlyph(dark) else p.muted, tween(160))
     Canvas(modifier.testTag("setting:volume").semantics {
         contentDescription = title
-        stateDescription = "${volume * 100 / VOLUMES.last}%"
-        progressBarRangeInfo = ProgressBarRangeInfo(volume.toFloat(), VOLUMES.first.toFloat()..VOLUMES.last.toFloat(),
-            VOLUMES.count() - 2)
+        stateDescription = "$volume%"
+        progressBarRangeInfo = ProgressBarRangeInfo(volume.toFloat(), 0f..100f, 100 / STEP - 1)
         setProgress { value ->
-            val step = value.roundToInt().coerceIn(VOLUMES)
+            val step = click(value)
             if (step != current) turned(step)
             true
         }
@@ -64,23 +67,23 @@ internal fun VolumeKnob(volume: Int, on: Boolean, side: Dp, p: Palette, dark: Bo
             val down = awaitFirstDown()
             var level = current.toFloat()
             var shown = current
-            var from: Float? = null
+            // Near the middle a small move is a wild turn.
+            fun angle(at: Offset) = (at - Offset(size.width / 2f, size.height / 2f))
+                .takeIf { it.getDistance() >= 8.dp.toPx() }?.let { atan2(it.y, it.x) * 180 / PI.toFloat() }
+            var from = angle(down.position)
             var moved = false
             held = true
             try {
                 val end = trackPointer(down) { point ->
                     if ((point.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
-                    val arm = point.position - Offset(size.width / 2f, size.height / 2f)
-                    // Near the middle a small move is a wild turn.
-                    val angle = if (arm.getDistance() < 8.dp.toPx()) null else atan2(arm.y, arm.x) * 180 / PI.toFloat()
                     val last = from
-                    from = angle
-                    if (angle == null || last == null) return@trackPointer
-                    val delta = (angle - last + 540) % 360 - 180
-                    level = (level + delta / stepAngle).coerceIn(VOLUMES.first.toFloat(), VOLUMES.last.toFloat())
-                    // Past the midpoint, so that a resting finger does not flicker between two steps.
-                    if (abs(level - shown) > .6f) {
-                        shown = level.roundToInt()
+                    from = angle(point.position)
+                    val delta = ((from ?: return@trackPointer) - (last ?: return@trackPointer) + 540) % 360 - 180
+                    level = (level + delta / TURN).coerceIn(0f, 100f)
+                    // Past the midpoint, so that a resting finger does not flicker between two clicks.
+                    if (abs(level - shown) > STEP * .6f) {
+                        shown = click(level)
+                        moved = true
                         turned(shown)
                     }
                 }
@@ -95,12 +98,14 @@ internal fun VolumeKnob(volume: Int, on: Boolean, side: Dp, p: Palette, dark: Bo
         val arc = Size(radius * 2, radius * 2)
         val corner = Offset(center.x - radius, center.y - radius)
         val stroke = Stroke(ring, cap = StrokeCap.Round)
-        drawArc(mark.copy(alpha = .25f), FIRST, SWEEP, false, corner, arc, style = stroke)
-        drawArc(mark, FIRST, at.coerceIn(.1f, SWEEP), false, corner, arc, style = stroke)
+        drawArc(mark.copy(alpha = .25f), FIRST, RING, false, corner, arc, style = stroke)
+        if (volume > 0) drawArc(mark, FIRST, RING * (at / 100).coerceIn(.001f, 1f), false, corner, arc, style = stroke)
         val dial = radius - ring * 1.9f
         drawCircle(body, dial)
-        val angle = (FIRST + at) * PI.toFloat() / 180
+        val angle = (FIRST + at * TURN) * PI.toFloat() / 180
         val arm = Offset(cos(angle), sin(angle))
         drawLine(mark, center + arm * (dial * .4f), center + arm * (dial * .78f), ring, StrokeCap.Round)
     }
 }
+
+private fun click(level: Float) = ((level / STEP).roundToInt() * STEP).coerceIn(VOLUMES)

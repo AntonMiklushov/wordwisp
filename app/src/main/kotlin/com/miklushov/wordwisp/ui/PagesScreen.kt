@@ -78,15 +78,16 @@ internal fun SettingsScreen(
         val height = maxHeight
         val dark = settings.dark()
         // Sound turned on, or to another volume, is heard only after the change, so the cue follows it.
+        // At volume 0 the sound is off.
         val feedback = rememberFeedback()
         var cue by remember { mutableStateOf<Beat?>(null) }
         LaunchedEffect(settings.sound, settings.volume) {
-            cue?.let { if (settings.sound) feedback(it, 0) }
+            cue?.let { feedback(it, 0) }
             cue = null
         }
         fun switchSound() {
-            cue = Beat.On
-            update(settings.copy(sound = !settings.sound))
+            cue = Beat.On.takeUnless { settings.sound }
+            update(settings.copy(sound = !settings.sound, volume = settings.volume.takeIf { it > 0 } ?: USUAL_VOLUME))
         }
         val words = listOf(R.string.tap_mode, R.string.sound, R.string.haptics, R.string.theme, R.string.game_language,
             R.string.chaos_mode, R.string.lock_portrait).map { stringResource(it) to 16 } +
@@ -131,12 +132,24 @@ internal fun SettingsScreen(
         val flat = columns == 1 && !large
         val rows = (controls.size + columns - 1) / columns
         val pageRow = if (height < 520.dp) 44.dp + 34.dp * scale else 92.dp + 40.dp * (scale - 1f)
-        // Tiles give up height, down to what their words need, before anything pages.
+        // Tiles give up height, down to what their words need, before anything pages: names that hold one line
+        // at 13 sp or more, all at one size, take one line.
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val names = controls.map { stringResource(it.label) }
+        val lineSize = if (large || flat) null else remember(names, width, columns, density) { with(density) {
+            val room = (width.roundToPx() - tileGap.roundToPx() * (columns - 1)) / columns - 2 * settingsTilePadding.dp.roundToPx()
+            (16 downTo 13).firstOrNull { size ->
+                val style = TextStyle(fontFamily = appFont, fontWeight = FontWeight.SemiBold, fontSize = size.sp)
+                names.all { measurer.measure(it, style, softWrap = false).size.width <= room }
+            }
+        } }
         val preferred = 114.dp + 76.dp * (scale - 1f)
-        val least = if (flat) 64.dp * scale else 37.dp + 54.dp * scale
+        val least = if (flat) 64.dp * scale else 37.dp + (if (lineSize == null) 54.dp else 36.dp) * scale
         val tile = if (large) preferred
             else ((height - pageRow - 12.dp - tileGap * rows) / rows).coerceIn(least, preferred)
         val compact = !large && tile < preferred - 8.dp
+        val nameSize = lineSize?.takeIf { tile < 37.dp + 54.dp * scale } ?: 16
         val tileHeight = if (columns == 1 && large) Modifier.heightIn(min = 114.dp + 16.dp * (scale - 1f))
             else Modifier.height(tile)
         val control: @Composable (Int, Modifier) -> Unit = { i, modifier ->
@@ -164,20 +177,21 @@ internal fun SettingsScreen(
                         false -> when (setting.tag) { "chaos" -> Beat.Tap; "sound" -> null; else -> Beat.On }
                     },
                     onClick = setting.onClick) {
-                    Label(stringResource(setting.label), 16, p.ink, bold = true, multiline = true)
+                    Label(names[i], nameSize, p.ink, bold = true, multiline = true)
                     if (value != null) Box(Modifier.clearAndSetSemantics {}) {
                         if (on == null) Label(value, 13, p.tileDetail, multiline = true)
-                        else Crossfade(value, animationSpec = tween(160)) { text ->
-                            Label(text, 13, p.tileDetail, multiline = true)
+                        else Crossfade(on, animationSpec = tween(160)) { shown ->
+                            val loud = if (shown && setting.tag == "sound") " · ${settings.volume}%" else ""
+                            Label(stringResource(if (shown) R.string.on else R.string.off) + loud, 13, p.tileDetail, multiline = true)
                         }
                     } else if (!compact) Spacer(Modifier.height(16.dp * scale))
                 }
-                // Turning the knob is a wish to hear: it switches the sound on.
                 if (setting.tag == "sound") VolumeKnob(settings.volume, settings.sound,
-                    if (compact || flat || large) 48.dp else 64.dp, p, dark, Modifier.align(Alignment.TopEnd),
+                    if (compact || flat || large) 48.dp else 64.dp, p, dark,
+                    Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp),
                     tap = { if (settings.sound) feedback(Beat.Off, 0); switchSound() }) {
                     cue = Beat.Tap
-                    update(settings.copy(sound = true, volume = it))
+                    update(settings.copy(sound = it > 0, volume = it))
                 }
                 if (setting.tag == "language" && language == "ru")
                     YoSwitch(yo, p, dark, Modifier.align(Alignment.TopEnd)) { saveYo(!yo) }
