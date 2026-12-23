@@ -3,26 +3,39 @@ package com.miklushov.wordwisp.ui
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.miklushov.wordwisp.*
+import com.miklushov.wordwisp.R
 import com.miklushov.wordwisp.engine.*
 import java.awt.image.BufferedImage
 import java.io.File
@@ -50,99 +63,198 @@ class StoreShotsTest(private val locale: String) {
     }
 
     private val language = locale.take(2)
-    private val prefix = if (language == "ru") "ru:" else ""
-    // Days whose Medium Daily has ordinary bonus words.
-    private val day = if (language == "ru") 19 else 9
+    private val ru = language == "ru"
+    private val prefix = if (ru) "ru:" else ""
+    // Days whose Daily has ordinary words.
+    private val day = if (ru) 20 else 16
     private val date = dailyDate(day)
     private val wall = date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    private val dailyKey = dailyKey(day, Tier.MEDIUM)
-    private val endlessKey = "endless:MEDIUM:23"
     private val settings = GameSettings(theme = "light", sound = false, haptics = false)
+    private fun <T> pick(english: T, russian: T) = if (ru) russian else english
 
-    @Test fun home() = phone("01-home", "home-screen") { engine, store ->
-        val daily = store.daily(engine, Tier.MEDIUM, day, dailyKey)
-        store.markPlayed(day, Tier.MEDIUM)
-        val found = daily.words.take(3).flatMap { it.cells() }.toSet()
-        store.saveProgress(dailyKey, GameProgress(found, inputDate = date), dailyKey, 40_000)
+    @Test fun trace() {
+        val (index, word) = pick(24 to "solid", 20 to "мечта")
+        val screen = screen(Tier.EASY, "wheel", index = index, act = { trace(word.dropLast(1), toward = word.last()) }) { engine, store ->
+            store.endless(engine, Tier.EASY, index, open = setOf(word) + pick(setOf("oil", "sod"), setOf("тема")))
+        }
+        poster("01-trace", Tier.EASY, pick("Connect\nthe letters", "Соединяйте\nбуквы"), listOf(screen), letters = word)
+    }
+
+    @Test fun difficulties() = poster("02-difficulties", null, pick("Four levels\nof difficulty", "Четыре\nсложности"),
+        Tier.entries.map { tier -> screen(tier, "home-screen", seed = ::home) })
+
+    @Test fun daily() = poster("03-daily", Tier.MEDIUM, pick("A new crossword\nevery day", "Новый кроссворд\nкаждый день"),
+        listOf(screen(Tier.MEDIUM, "home-screen", seed = ::home)))
+
+    @Test fun bloom() = poster("04-bloom", Tier.HARD, pick("The grid grows\nas you play", "Сетка растёт,\nпока вы играете"),
+        listOf(screen(Tier.HARD, "wheel") { engine, store -> saveBloom(store, bloomRun(engine)) }))
+
+    @Test fun customGrid() = poster("05-custom-grid", Tier.EXPERT, pick("Draw\nyour own grid", "Нарисуйте\nсвою сетку"),
+        listOf(screen(Tier.EXPERT, "custom-screen") { engine, store ->
+            // Three words across and three down, like a window frame.
+            val shape = (0..6).flatMap { r -> (1..7).map { c -> Cell(r, c) } }
+                .filter { it.r in 1..5 && (it.r % 2 == 1 || it.c % 3 == 1) }.toSet()
+            assertEquals(emptyList<ShapeError>(), engine.shapeErrors(shape))
+            store.saveEditorShape(shape)
+            store.openBoard("custom")
+        }))
+
+    @Test fun definition() {
+        val (index, word) = pick(31 to "tourist", 21 to "креветка")
+        val key = "endless:EXPERT:$index"
+        val screen = screen(Tier.EXPERT, "wheel", "dark", index, act = { store ->
+            val words = checkNotNull(store.level(key)).words
+            val cell = words.first { it.word == word }.cells().first { cell -> words.count { cell in it.cells() } == 1 }
+            onNodeWithTag("cell:${cell.r}:${cell.c}", true).performClick()
+        }) { engine, store -> store.endless(engine, Tier.EXPERT, index, open = pick(setOf("trust", "stir"), setOf("ветер", "вера"))) }
+        poster("06-definition", Tier.EXPERT, pick("Tap a word,\nlearn its meaning", "Узнайте,\nчто значит слово"), listOf(screen), theme = "dark")
+    }
+
+    @Test fun bloomResult() = poster("07-bloom-result", Tier.HARD, pick("Beat\nyour best", "Побейте\nсвой рекорд"),
+        listOf(screen(Tier.HARD, "bloom-result") { engine, store ->
+            val run = bloomRun(engine).let { it.advance(it.at + 600_000) }
+            assertTrue(run.stage.words.size - run.solved.size in 2..4)
+            saveBloom(store, run)
+        }))
+
+    @Test fun offline() = poster("08-offline", Tier.EASY, pick("No internet\nNo ads, no sign-up", "Без интернета\nи без рекламы"),
+        listOf(screen(Tier.EASY, "settings-screen") { _, store ->
+            store.saveSettings(settings.copy(sound = true, haptics = true))
+            store.openBoard("settings")
+        }))
+
+    /** Today's Daily half done on every difficulty. */
+    private suspend fun home(engine: Engine, store: ProgressStore) {
+        for (tier in Tier.entries) {
+            val key = dailyKey(day, tier)
+            val level = store.daily(engine, tier, day, key)
+            store.markPlayed(day, tier)
+            store.saveProgress(key, GameProgress(level.words.take(level.words.size / 2).flatMap { it.cells() }.toSet(), inputDate = date), key, 40_000)
+        }
         store.closeBoard()
     }
 
-    @Test fun puzzle() = phone("02-puzzle", "wheel", act = { store ->
-        val word = checkNotNull(store.level(endlessKey)).words.maxBy { it.word.length }.word
-        trace(word.dropLast(1), toward = word.last())
-    }) { engine, store ->
-        val level = store.endless({ engine }, Tier.MEDIUM, 23)
-        // The longest word stays open for the finger; every other one of the rest is filled.
-        val open = level.words.maxBy { it.word.length }
-        val found = (level.words - open).filterIndexed { i, _ -> i % 2 == 0 }.flatMap { it.cells() }.toSet()
-        val bonus = bonusWords(engine, level.wheel, level.words, 2).map(String::uppercase)
-        store.saveProgress(endlessKey, GameProgress(found, bonus = bonus), endlessKey, 70_000)
+    /** Opens an Endless board with every word but [open] filled. */
+    private suspend fun ProgressStore.endless(engine: Engine, tier: Tier, index: Int, open: Set<String>) {
+        val key = "endless:${tier.name}:$index"
+        val found = endless({ engine }, tier, index).words.filter { it.word !in open }.flatMap { it.cells() }.toSet()
+        saveProgress(key, GameProgress(found), key, 40_000)
+        openBoard(key)
     }
 
-    @Test fun bloom() = phone("03-bloom", "wheel") { engine, store -> saveBloom(store, bloomRun(engine)) }
-
-    @Test fun bloomResult() = phone("04-bloom-result", "bloom-result") { engine, store ->
-        val run = bloomRun(engine).let { it.advance(it.at + 600_000) }
-        assertTrue(run.stage.words.size - run.solved.size in 2..4)
-        saveBloom(store, run)
-    }
-
-    @Test fun customGrid() = phone("05-custom-grid", "custom-screen") { engine, store ->
-        // Three words across and three down, like a window frame.
-        val shape = (0..6).flatMap { r -> (1..7).map { c -> Cell(r, c) } }
-            .filter { it.r in 1..5 && (it.r % 2 == 1 || it.c % 3 == 1) }.toSet()
-        assertEquals(emptyList<ShapeError>(), engine.shapeErrors(shape))
-        store.saveEditorShape(shape)
-        store.openBoard("custom")
-    }
-
-    @Test fun result() = phone("06-result", "result") { engine, store ->
-        val level = store.daily(engine, Tier.MEDIUM, day, dailyKey)
-        store.markPlayed(day, Tier.MEDIUM)
-        val bonus = bonusWords(engine, level.wheel, level.words, 4).map(String::uppercase)
-        val cells = level.words.flatMap { it.cells() }.toSet()
-        store.finish(dailyKey, day, date, GameProgress(cells, bonus = bonus, inputDate = date, dailyEligible = true), 154_000)
-        store.openBoard(dailyKey)
-    }
-
-    private fun phone(
-        name: String, tag: String, act: ComposeUiTest.(ProgressStore) -> Unit = {},
+    /** The app's own screen, 800 x 1660. */
+    private fun screen(
+        tier: Tier, tag: String, theme: String = "light", index: Int = 23, act: ComposeUiTest.(ProgressStore) -> Unit = {},
         seed: suspend (Engine, ProgressStore) -> Unit,
-    ) = shot("phoneScreenshots/$name.png", "w450dp-h800dp-port-notnight-384dpi", 1080, 1920) { engine, write ->
-        val prefs = requireNotNull(activity).getSharedPreferences("store-shot", Context.MODE_PRIVATE)
-        check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language)
-            .putBoolean("yo", false).putBoolean("tutorial-done", true).putLong(ENDLESS_SALT_KEY, 7)
-            .putInt("${prefix}index:MEDIUM", 23)
-            .putString("${prefix}bloom-top", """[[2140,"2026-12-09"],[1685,"2026-12-06"],[1210,"2026-12-03"],[760,"2026-12-01"]]""")
-            .commit())
-        val store = ProgressStore(prefs, language)
-        store.saveSettings(settings)
-        // A streak of five days up to yesterday.
-        for (past in day - 5 until day) {
-            store.markPlayed(past)
-            store.finish("daily:$past", past, dailyDate(past), GameProgress(emptySet()), 95_000)
+    ): ImageBitmap {
+        var image: ImageBitmap? = null
+        render("w400dp-h830dp-port-notnight-xhdpi") { engine ->
+            val prefs = requireNotNull(activity).getSharedPreferences("store-shot", Context.MODE_PRIVATE)
+            check(prefs.edit().clear().currentTestInstall().putString(LANGUAGE_KEY, language)
+                .putBoolean("yo", false).putBoolean("tutorial-done", true).putLong(ENDLESS_SALT_KEY, 7)
+                .apply { for (t in Tier.entries) putInt("${prefix}index:${t.name}", if (t == tier) index else 23) }
+                .putString("${prefix}bloom-top", """[[2140,"2026-12-09"],[1685,"2026-12-06"],[1210,"2026-12-03"],[760,"2026-12-01"]]""")
+                .putString("${prefix}bloom-top:hard", """[[430,"2026-12-09"],[385,"2026-12-06"],[310,"2026-12-03"],[240,"2026-12-01"]]""")
+                .commit())
+            val store = ProgressStore(prefs, language)
+            store.saveSettings(settings.copy(theme = theme))
+            store.saveDifficulty(tier)
+            for (past in day - 5 until day) for (t in Tier.entries) {
+                store.markPlayed(past, t)
+                store.finish(dailyKey(past, t), past, dailyDate(past), GameProgress(emptySet()), 95_000)
+            }
+            runBlocking { seed(engine, store) }
+            setContent { App(engine, prefs, { date }, { wall }, { 0L }, { null }) }
+            waitUntil("'$tag' shows", 30_000) { onAllNodesWithTag(tag, true).fetchSemanticsNodes().isNotEmpty() }
+            settle()
+            act(store)
+            settle()
+            image = onAllNodes(isRoot()).onLast().captureToImage()
         }
-        runBlocking { seed(engine, store) }
-        setContent { App(engine, prefs, { date }, { wall }, { 0L }, { null }) }
-        waitUntil("'$tag' shows", 30_000) { onAllNodesWithTag(tag, true).fetchSemanticsNodes().isNotEmpty() }
-        settle()
-        act(store)
-        settle()
-        write()
+        return checkNotNull(image)
+    }
+
+    /** A listing image: what the player gets in words, over the [screens] that show it, in the color of its difficulty. */
+    private fun poster(name: String, tier: Tier?, headline: String, screens: List<ImageBitmap>, theme: String = "light", letters: String = "") =
+        shot("phoneScreenshots/$name.png", "w540dp-h960dp-port-notnight-xhdpi", 1080, 1920) { _, write ->
+            setContent {
+                CompositionLocalProvider(LocalGameSettings provides settings.copy(theme = theme)) { Poster(tier, headline, screens, letters) }
+            }
+            settle()
+            write()
+        }
+
+    @Composable
+    private fun Poster(tier: Tier?, headline: String, screens: List<ImageBitmap>, letters: String) {
+        val p = rememberPalette((tier ?: Tier.MEDIUM).ordinal)
+        val all = Tier.entries.map { rememberPalette(it.ordinal) }
+        val names = listOf(R.string.easy, R.string.medium, R.string.hard, R.string.expert).map { stringResource(it) }
+        val dark = p.lightInk
+        val back = if (tier == null) Brush.linearGradient(all.map { lerp(it.bg, it.accent, .75f) })
+            else Brush.radialGradient(listOf(lerp(p.bg, p.accent, if (dark) .04f else .25f), lerp(p.bg, p.accent, if (dark) .2f else .85f)),
+                Offset(300f, 500f), 1700f)
+        Box(Modifier.fillMaxSize().background(back)) {
+            Column(Modifier.fillMaxWidth().padding(top = if (tier == null) 52.dp else 44.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+                if (tier != null) Chip(names[tier.ordinal], p)
+                BasicText(headline, Modifier.padding(horizontal = 24.dp), TextStyle(p.ink, 54.sp, FontWeight.SemiBold, fontFamily = appFont,
+                    textAlign = TextAlign.Center, lineHeight = 60.sp, letterSpacing = (-1).sp), maxLines = 2, softWrap = false,
+                    autoSize = TextAutoSize.StepBased(36.sp, 54.sp, 1.sp))
+                if (tier == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((name, look) in names.zip(all)) Chip(name, look, 15) }
+            }
+            val single = screens.singleOrNull()
+            if (single != null) Device(single, if (letters.isEmpty()) 648.dp else 620.dp,
+                Modifier.align(Alignment.TopCenter).offset(y = if (letters.isEmpty()) 262.dp else 290.dp), if (tier!!.ordinal % 2 == 0) -2.5f else 2.5f)
+            // Several phones stand behind each other like cards in a hand.
+            else for ((i, screen) in screens.withIndex()) Device(screen, 500.dp, Modifier.align(Alignment.TopCenter)
+                .offset((-114 + 76 * i).dp, (304 + 40 * i).dp), -9f + 6 * i)
+            if (letters.isNotEmpty()) Row(Modifier.align(Alignment.TopCenter).offset(y = 246.dp), Arrangement.spacedBy(9.dp)) {
+                for ((i, letter) in letters.uppercase().withIndex()) Box(Modifier.offset(y = (if (i % 2 == 0) 5 else -5).dp)
+                    .graphicsLayer { rotationZ = if (i % 2 == 0) -5f else 4f }.halo(14.dp, 18.dp, .22f)
+                    .size(74.dp).background(p.accent, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+                    Label(letter.toString(), 42, p.onAccent, bold = true, fixed = true)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Chip(name: String, p: Palette, size: Int = 19) = Row(Modifier.background(p.accent, CircleShape)
+        .padding(horizontal = (size * .75f).dp, vertical = (size * .4f).dp), Arrangement.spacedBy((size * .45f).dp), Alignment.CenterVertically) {
+        Box(Modifier.size((size * .55f).dp).background(p.onAccent, CircleShape))
+        Label(name, size, p.onAccent, bold = true, fixed = true)
+    }
+
+    @Composable
+    private fun Device(screen: ImageBitmap, height: Dp, modifier: Modifier, turn: Float) {
+        val bezel = height * .012f
+        val corner = height * .056f
+        Box(modifier.requiredHeight(height).graphicsLayer { rotationZ = turn }.halo(corner, 36.dp, .34f)
+            .background(Color(0xFF1C1F24), RoundedCornerShape(corner)).border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(corner)).padding(bezel)) {
+            Image(screen, null, Modifier.fillMaxHeight().aspectRatio(screen.width / screen.height.toFloat())
+                .clip(RoundedCornerShape(corner - bezel)), filterQuality = FilterQuality.High)
+        }
+    }
+
+    /** A soft shadow; elevation draws none in a software capture. */
+    private fun Modifier.halo(corner: Dp, blur: Dp, alpha: Float) = drawBehind {
+        drawIntoCanvas {
+            it.nativeCanvas.drawRoundRect(0f, blur.toPx() * .5f, size.width, size.height + blur.toPx() * .5f, corner.toPx(), corner.toPx(),
+                android.graphics.Paint().apply {
+                    isAntiAlias = true
+                    color = Color(.05f, .08f, .14f, alpha).toArgb()
+                    maskFilter = android.graphics.BlurMaskFilter(blur.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                })
+        }
     }
 
     private fun shot(
         file: String, window: String, width: Int, height: Int, retouch: (BufferedImage) -> Unit = {},
         body: AndroidComposeUiTest<ComponentActivity>.(Engine, () -> Unit) -> Unit,
     ) {
-        assumeTrue("Set -Dwordwisp.storeShots=true to render", System.getProperty("wordwisp.storeShots") == "true")
         val target = File("../fastlane/metadata/android/$locale/images/$file").absoluteFile
         target.parentFile!!.mkdirs()
-        RuntimeEnvironment.setQualifiers("${if (language == "ru") "ru-rRU" else "en-rUS"}-$window")
-        runAndroidComposeUiTest<ComponentActivity> {
-            val host = requireNotNull(activity)
-            runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
-            body(host.assets.readEngine(language)) {
+        render(window) { engine ->
+            body(engine) {
                 onRoot().captureRoboImage(target, RoborazziOptions(taskType = RoborazziTaskType.Record))
             }
         }
@@ -153,6 +265,16 @@ class StoreShotsTest(private val locale: String) {
         opaque.createGraphics().apply { drawImage(image, 0, 0, null); dispose() }
         retouch(opaque)
         check(ImageIO.write(opaque, "png", target))
+    }
+
+    private fun render(window: String, body: AndroidComposeUiTest<ComponentActivity>.(Engine) -> Unit) {
+        assumeTrue("Set -Dwordwisp.storeShots=true to render", System.getProperty("wordwisp.storeShots") == "true")
+        RuntimeEnvironment.setQualifiers("${pick("en-rUS", "ru-rRU")}-$window")
+        runAndroidComposeUiTest<ComponentActivity> {
+            val host = requireNotNull(activity)
+            runOnUiThread { WindowCompat.setDecorFitsSystemWindows(host.window, false) }
+            body(host.assets.readEngine(language))
+        }
     }
 
     private fun ComposeUiTest.settle() {
@@ -195,8 +317,8 @@ class StoreShotsTest(private val locale: String) {
     /** Four cleared stages and part of the fifth, with two or three words left and the bar partly drained. */
     private fun bloomRun(engine: Engine): BloomRun {
         for (seed in 1L..2_000L) {
-            var run = BloomRun.start(engine, seed, wall - 200_000)
-            fun ordinary() = run.stage.words.all { it.word !in setOf("мат", "раб") && engine.wordRank(it.word) in 1..if (language == "ru") 12_000 else 6_000 }
+            var run = BloomRun.start(engine, seed, wall - 200_000, Tier.HARD)
+            fun ordinary() = run.stage.words.all { it.word !in setOf("мат", "раб") && engine.wordRank(it.word) in 1..pick(6_000, 12_000) }
             fun submit(word: String) { run = run.submit(engine, word, run.at + 4_000).first }
             while (run.stage.stage < 5 && run.ended == null) {
                 val stage = run.stage
@@ -218,10 +340,9 @@ class StoreShotsTest(private val locale: String) {
     }
 
     @Test fun featureGraphic() = shot("featureGraphic.png", "w512dp-h250dp-land-notnight-xhdpi", 1024, 500, ::glow) { _, write ->
-        val russian = language == "ru"
-        val word = if (russian) "слово" else "wisp"
-        val wheel = if (russian) "СЛОВО" else "WISPE"
-        val grid = if (russian) listOf(Placed(word, 0, 0, 0), Placed("соло", 0, 0, 1), Placed("вол", 0, 3, 1))
+        val word = if (ru) "слово" else "wisp"
+        val wheel = if (ru) "СЛОВО" else "WISPE"
+        val grid = if (ru) listOf(Placed(word, 0, 0, 0), Placed("соло", 0, 0, 1), Placed("вол", 0, 3, 1))
             else listOf(Placed(word, 0, 0, 0), Placed("wise", 0, 0, 1), Placed("pew", 0, 3, 1), Placed("spew", 2, 0, 0))
         setContent {
             CompositionLocalProvider(LocalGameSettings provides settings) { FeatureGraphic(wheel, word, grid) }
