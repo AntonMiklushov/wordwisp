@@ -108,11 +108,11 @@
     <string name="shape_editor">Shape editor</string>
     <string name="shape_error">error</string>
     <string name="shape_constrained">constrained</string>
-    <string name="shape_empty">empty shape</string>
-    <string name="shape_too_large">larger than the 9x7 box</string>
-    <string name="shape_run_length">run of %1$d</string>
-    <string name="shape_isolated_cell">cell in no run</string>
-    <string name="shape_disconnected">not connected</string>
+    <string name="shape_empty">Draw a grid.</string>
+    <string name="shape_too_large">The grid must fit 9 × 7 cells.</string>
+    <string name="shape_run_length">A row of %1$d cells. It takes 3 to 8.</string>
+    <string name="shape_isolated_cell">Every cell must be part of a word.</string>
+    <string name="shape_disconnected">Connect all parts of the grid.</string>
     <string name="shape_invalid">Check the shape.</string>
     <string name="shape_no_fill">No words fit this shape. Try changing the marked cells.</string>
     <string name="generating">Generating…</string>
