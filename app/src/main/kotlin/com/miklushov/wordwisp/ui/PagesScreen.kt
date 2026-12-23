@@ -197,26 +197,27 @@ internal fun SettingsScreen(
                     YoSwitch(yo, p, dark, Modifier.align(Alignment.TopEnd)) { saveYo(!yo) }
             }
         }
-        // The chaos note takes the free slot under the chaos tile, or else follows its row up to the edge.
+        // The chaos note takes the free slot under the chaos tile if that is on the same page, or else follows its row.
         val noted = controls.indexOfFirst { it.tag == "chaos" }
         val slot = noted % columns
         val below = (noted / columns + 1) * columns + slot
-        val inSlot = !BuildConfig.CHAOS && below >= controls.size && below < rows * columns
-        val note: @Composable (Modifier) -> Unit = { modifier ->
-            Label(stringResource(R.string.chaos_unavailable), 13, p.tileDetail, modifier,
-                multiline = true, textAlign = if (inSlot || columns == 1) TextAlign.Center else TextAlign.Start)
+        val free = below >= controls.size && below < rows * columns
+        val note: @Composable (Modifier, TextAlign) -> Unit = { modifier, align ->
+            Label(stringResource(R.string.chaos_unavailable), 13, p.tileDetail, modifier, multiline = true, textAlign = align)
         }
-        val row: @Composable (Int) -> Unit = { r ->
+        val row: @Composable (Int, Boolean) -> Unit = { r, inSlot ->
             Column {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tileGap)) {
                     for (i in r * columns until (r + 1) * columns) {
                         if (i < controls.size) control(i, Modifier.weight(1f))
-                        else if (inSlot && i == below) note(Modifier.weight(1f))
+                        else if (!BuildConfig.CHAOS && inSlot && i == below) note(Modifier.weight(1f), TextAlign.Center)
                         else Spacer(Modifier.weight(1f))
                     }
                 }
-                if (!BuildConfig.CHAOS && !inSlot && r == noted / columns)
-                    note(Modifier.fillMaxWidth().padding(start = (width + tileGap) / columns * slot, top = 6.dp))
+                if (!BuildConfig.CHAOS && !inSlot && r == noted / columns) {
+                    if (slot == columns - 1) note(Modifier.fillMaxWidth().padding(top = 6.dp), if (slot == 0) TextAlign.Center else TextAlign.End)
+                    else note(Modifier.fillMaxWidth().padding(start = (width + tileGap) / columns * slot, top = 6.dp), TextAlign.Start)
+                }
             }
         }
         // How to play, About and Licences: one row of three.
@@ -236,7 +237,11 @@ internal fun SettingsScreen(
                 }
             }
         }
-        PagedBlocks(p, tileGap) { _, _ -> List(rows) { r -> @Composable { row(r) } } + pageTiles }
+        PagedBlocks(p, tileGap) { _, limit ->
+            val perPage = ((limit + tileGap) / (tile + tileGap)).toInt().coerceAtLeast(1)
+            val inSlot = free && (noted / columns + 1) % perPage != 0
+            List(rows) { r -> @Composable { row(r, inSlot) } } + pageTiles
+        }
     }
   }
   ChaosConfirm(p, confirm) { update(settings.copy(chaos = true)) }
