@@ -98,10 +98,12 @@ internal fun DifficultySlider(
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically) {
             Label(caption, 14, p.muted, multiline = true, autoSize = WholeWords(14))
-            // Aligned to the end, so that the name does not jump when the wider old one leaves.
+            // Only the new name takes up space, so it stands in its final place while the old one fades.
             AnimatedContent(name, transitionSpec = { fadeIn(tween(145)) togetherWith fadeOut(tween(145)) using null },
                 contentAlignment = Alignment.CenterEnd, label = "tier") { shown ->
-                Label(shown, 22, p.ink, bold = true, multiline = true, autoSize = WholeWords(22))
+                Label(shown, 22, p.ink, if (shown == name) Modifier
+                    else Modifier.size(0.dp).wrapContentSize(Alignment.CenterEnd, unbounded = true),
+                    bold = true, multiline = true, autoSize = WholeWords(22))
             }
         }
         Canvas(Modifier.fillMaxWidth().height(56.dp)) {
