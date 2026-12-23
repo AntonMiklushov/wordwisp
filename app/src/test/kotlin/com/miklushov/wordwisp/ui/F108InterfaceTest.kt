@@ -534,6 +534,8 @@ class F108InterfaceTest {
             mainClock.advanceTimeBy(48)
             motionTag("menu-continue").assertExists()
             waitUntil("The fresh run is saved before the menu exit", 5_000) {
+                // The run comes back from its own thread through the stopped clock: serve it without passing time.
+                mainClock.advanceTimeBy(0, ignoreFrameDuration = true)
                 runBlocking { store.bloom() }?.run?.seed?.let { it != fixture.run.seed } == true
             }
             assertEquals(listOf(175), store.bloomScores().map { it.score })
