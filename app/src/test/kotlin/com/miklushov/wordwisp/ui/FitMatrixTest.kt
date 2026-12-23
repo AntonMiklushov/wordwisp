@@ -299,10 +299,11 @@ class FitMatrixTest {
                     }
                     verify("definition") {
                         val word = longest.getValue(language)
-                        // Review #2. Leave a fixed 147 dp strip above a simulated wheel.
+                        // D8: the smallest strip the app keeps for a card (Definitions.kt `enough`), above a simulated wheel.
                         val card = Definitions()
                         show { DefinitionLayer(card, language, rememberPalette(), engine = engine) {} }
-                        runOnIdle { card.show(listOf(word), keep = Rect(0f, 155f, w.toFloat(), h.toFloat())) }
+                        val top = 8f + maxOf(147f, 140f * scale)
+                        runOnIdle { card.show(listOf(word), keep = Rect(0f, top, w.toFloat(), h.toFloat())) }
                         await("definition-text")
                         fit()
                     }
